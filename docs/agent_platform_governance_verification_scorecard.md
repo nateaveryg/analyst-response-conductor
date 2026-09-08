@@ -1,6 +1,6 @@
 # Gemini Enterprise Agent Platform Governance: Verification scorecard
 
-> **Evaluation timestamp:** `2026-09-08T19:12:07.176264+00:00`  
+> **Evaluation timestamp:** `2026-09-08T19:49:44.891067+00:00`  
 > **Target project:** `riccardo-blog-test-v1`  
 > **Target region:** `us-central1`  
 > **Execution mode:** `LIVE (Google Cloud Platform & Agent Platform Governance)`  
