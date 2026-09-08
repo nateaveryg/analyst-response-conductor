@@ -11,6 +11,9 @@ metadata:
   annotations:
     run.googleapis.com/ingress: all
     run.googleapis.com/launch-stage: GA
+    run.googleapis.com/functional-type: agent
+    run.googleapis.com/identity-type: agent-identity
+    run.googleapis.com/identity-certificate-enabled: "true"
     apphub.cloud.google.com/functional-type: agent
     apphub.cloud.google.com/display-name: "The Conductor v3 - Production"
     apphub.cloud.google.com/description: "Production environment for Go serverless multi-agent platform"

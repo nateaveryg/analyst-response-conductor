@@ -4,6 +4,11 @@ metadata:
   name: conductor-v3-pipeline
   labels:
     app: conductor-v3
+    functional-type: agent
+  annotations:
+    run.googleapis.com/functional-type: agent
+    run.googleapis.com/identity-type: agent-identity
+    run.googleapis.com/identity-certificate-enabled: "true"
 description: Enterprise Dev2Prod Delivery Pipeline for Analyst Response Agent (Conductor v3 - Go Edition)
 serialPipeline:
   stages:
@@ -40,6 +45,11 @@ metadata:
   labels:
     env: dev
     app: conductor-v3
+    functional-type: agent
+  annotations:
+    run.googleapis.com/functional-type: agent
+    run.googleapis.com/identity-type: agent-identity
+    run.googleapis.com/identity-certificate-enabled: "true"
 description: Development Environment (Cloud Run - us-central1)
 run:
   location: projects/riccardo-blog-test-v1/locations/us-central1
@@ -68,6 +78,11 @@ metadata:
   labels:
     env: staging
     app: conductor-v3
+    functional-type: agent
+  annotations:
+    run.googleapis.com/functional-type: agent
+    run.googleapis.com/identity-type: agent-identity
+    run.googleapis.com/identity-certificate-enabled: "true"
 description: Staging Pre-Production Environment (Cloud Run - us-central1)
 run:
   location: projects/riccardo-blog-test-v1/locations/us-central1
@@ -96,6 +111,11 @@ metadata:
   labels:
     env: prod
     app: conductor-v3
+    functional-type: agent
+  annotations:
+    run.googleapis.com/functional-type: agent
+    run.googleapis.com/identity-type: agent-identity
+    run.googleapis.com/identity-certificate-enabled: "true"
 description: Production Environment with Approval Gate and Canary Deployment (Cloud Run - us-central1)
 requireApproval: true
 run:

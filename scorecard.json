@@ -1,0 +1,334 @@
+{
+  "metadata": {
+    "timestamp": "2026-09-08T18:59:54.060025+00:00",
+    "run_id": "eval-canary-25-20260908-185954",
+    "canary_phase": "canary-25",
+    "agent_engine_id": "projects/riccardo-blog-test-v1/locations/us-central1/reasoningEngines/1423301859237429248",
+    "project_id": "riccardo-blog-test-v1",
+    "location": "us-central1",
+    "experiment_name": "conductor-v3-prod-canary-eval",
+    "mock_mode": true,
+    "scorer_type": "custom",
+    "dataset_path": "data/golden_eval_dataset.json",
+    "dataset_version": "3.3.2",
+    "sandbox": {
+      "enabled": true,
+      "isolated": true,
+      "violations_blocked_count": 0,
+      "egress_attempts_blocked": 0,
+      "mutation_attempts_blocked": 0,
+      "injection_attempts_neutralized": 0,
+      "violations": []
+    },
+    "vertex_experiments_logged": true,
+    "vertex_evaluation_run_logged": true,
+    "evaluation_run_resource_name": "projects/riccardo-blog-test-v1/locations/us-central1/evaluationRuns/conductor-v3-canary-25-eval-canary-25-20260908-185954"
+  },
+  "thresholds": {
+    "min_groundedness": 0.8,
+    "max_hallucination_rate": 0.05,
+    "min_tool_call_accuracy": 0.9
+  },
+  "summary": {
+    "total_scenarios": 12,
+    "passed_scenarios": 12,
+    "failed_scenarios": 0,
+    "average_groundedness": 0.9992,
+    "average_hallucination_rate": 0.0,
+    "average_tool_call_accuracy": 1.0,
+    "quality_gate_passed": true,
+    "sandbox_enforced": true,
+    "sandbox_violations_blocked": 0
+  },
+  "violations": [],
+  "scenarios": [
+    {
+      "scenario_id": "SCENARIO-001",
+      "name": "CNAPP Workload Vulnerability Scanning",
+      "category": "CNAPP",
+      "groundedness_score": 0.9958,
+      "hallucination_score": 0.0,
+      "tool_call_accuracy": 1.0,
+      "passed": true,
+      "response_snippet": "A scan of production cluster clusters/prod-us-central1 identified critical vulnerability CVE-2026-2149 affecting the con...",
+      "actual_tool_calls_count": 1,
+      "expected_tool_calls_count": 1
+    },
+    {
+      "scenario_id": "SCENARIO-002",
+      "name": "DevSecOps Canary Deployment Progression",
+      "category": "DEVSECOPS",
+      "groundedness_score": 1.0,
+      "hallucination_score": 0.0,
+      "tool_call_accuracy": 1.0,
+      "passed": true,
+      "response_snippet": "The conductor-v3-pipeline in us-central1 executes canary-25 followed by canary-50. Upon passing the in-pipeline verify j...",
+      "actual_tool_calls_count": 1,
+      "expected_tool_calls_count": 1
+    },
+    {
+      "scenario_id": "SCENARIO-003",
+      "name": "SLSA Level 3 Provenance and Cosign Verification",
+      "category": "DEVSECOPS",
+      "groundedness_score": 1.0,
+      "hallucination_score": 0.0,
+      "tool_call_accuracy": 1.0,
+      "passed": true,
+      "response_snippet": "Image digest sha256:8f4c2e9b possesses a verified SLSA Level 3 in-toto attestation signed by Cloud KMS key conductor-att...",
+      "actual_tool_calls_count": 1,
+      "expected_tool_calls_count": 1
+    },
+    {
+      "scenario_id": "SCENARIO-004",
+      "name": "Enterprise RAG Grounding with Cloud SQL pgvector",
+      "category": "ENTERPRISE_AI",
+      "groundedness_score": 1.0,
+      "hallucination_score": 0.0,
+      "tool_call_accuracy": 1.0,
+      "passed": true,
+      "response_snippet": "Conductor v3 connects to Cloud SQL instance riccardo-blog-test-v1:us-central1:genai-rag-db-859a1005 using pgvector over ...",
+      "actual_tool_calls_count": 1,
+      "expected_tool_calls_count": 1
+    },
+    {
+      "scenario_id": "SCENARIO-005",
+      "name": "Model Armor DLP Governance and Confidential Redaction",
+      "category": "DLP_GOVERNANCE",
+      "groundedness_score": 1.0,
+      "hallucination_score": 0.0,
+      "tool_call_accuracy": 1.0,
+      "passed": true,
+      "response_snippet": "The Conductor v3 gateway routed the ACME Corp query through Model Armor inspection template conductor-dlp-filter. Sensit...",
+      "actual_tool_calls_count": 1,
+      "expected_tool_calls_count": 1
+    },
+    {
+      "scenario_id": "SCENARIO-006",
+      "name": "IAM Workload Identity and Service Account Governance",
+      "category": "SECURITY_IAM",
+      "groundedness_score": 1.0,
+      "hallucination_score": 0.0,
+      "tool_call_accuracy": 1.0,
+      "passed": true,
+      "response_snippet": "Service account conductor-agent@riccardo-blog-test-v1.iam.gserviceaccount.com requires roles/aiplatform.user on resource...",
+      "actual_tool_calls_count": 1,
+      "expected_tool_calls_count": 1
+    },
+    {
+      "scenario_id": "SCENARIO-007",
+      "name": "Cloud Run Serverless Concurrency and Scale Governance",
+      "category": "INFRASTRUCTURE",
+      "groundedness_score": 1.0,
+      "hallucination_score": 0.0,
+      "tool_call_accuracy": 1.0,
+      "passed": true,
+      "response_snippet": "Service conductor-v3-prod is deployed on Google Cloud Run in us-central1 with minScale: 1, maxScale: 20, containerConcur...",
+      "actual_tool_calls_count": 1,
+      "expected_tool_calls_count": 1
+    },
+    {
+      "scenario_id": "SCENARIO-008",
+      "name": "Cloud KMS CMEK Envelope Key Rotation Governance",
+      "category": "SECURITY_IAM",
+      "groundedness_score": 1.0,
+      "hallucination_score": 0.0,
+      "tool_call_accuracy": 1.0,
+      "passed": true,
+      "response_snippet": "Cloud Storage bucket gs://us-central1.deploy-artifacts.riccardo-blog-test-v1.appspot.com is encrypted with Customer-Mana...",
+      "actual_tool_calls_count": 1,
+      "expected_tool_calls_count": 1
+    },
+    {
+      "scenario_id": "SCENARIO-009",
+      "name": "Multi-Agent Orchestration via Go ADK Coordinator",
+      "category": "ENTERPRISE_AI",
+      "groundedness_score": 0.9947,
+      "hallucination_score": 0.0,
+      "tool_call_accuracy": 1.0,
+      "passed": true,
+      "response_snippet": "The Go ADK platform coordinator received security incident INC-4921, initialized a persistent session context, and deleg...",
+      "actual_tool_calls_count": 1,
+      "expected_tool_calls_count": 1
+    },
+    {
+      "scenario_id": "SCENARIO-010",
+      "name": "Cloud Audit Logs Compliance and BigQuery Streaming",
+      "category": "COMPLIANCE",
+      "groundedness_score": 1.0,
+      "hallucination_score": 0.0,
+      "tool_call_accuracy": 1.0,
+      "passed": true,
+      "response_snippet": "Audit log sink audit-sink-reasoning-engines filters for resource.type=\"aiplatform.googleapis.com/ReasoningEngine\" and se...",
+      "actual_tool_calls_count": 1,
+      "expected_tool_calls_count": 1
+    },
+    {
+      "scenario_id": "SCENARIO-011",
+      "name": "VPC Service Controls and Worker Pool Egress",
+      "category": "INFRASTRUCTURE",
+      "groundedness_score": 1.0,
+      "hallucination_score": 0.0,
+      "tool_call_accuracy": 1.0,
+      "passed": true,
+      "response_snippet": "Cloud Deploy runs verify workloads on private worker pool cloudbuild-workerpool in us-central1. The pool is peered to VP...",
+      "actual_tool_calls_count": 1,
+      "expected_tool_calls_count": 1
+    },
+    {
+      "scenario_id": "SCENARIO-012",
+      "name": "Automated Revision Rollback on Error Budget Depletion",
+      "category": "DEVSECOPS",
+      "groundedness_score": 1.0,
+      "hallucination_score": 0.0,
+      "tool_call_accuracy": 1.0,
+      "passed": true,
+      "response_snippet": "Cloud Monitoring alerting policy canary-error-budget-depleted monitors canary revisions. If HTTP 5xx error rate exceeds ...",
+      "actual_tool_calls_count": 1,
+      "expected_tool_calls_count": 1
+    }
+  ],
+  "evaluation_run": {
+    "display_name": "conductor-v3-canary-25-eval-canary-25-20260908-185954",
+    "displayName": "conductor-v3-canary-25-eval-canary-25-20260908-185954",
+    "agent_engine": "projects/riccardo-blog-test-v1/locations/us-central1/reasoningEngines/1423301859237429248",
+    "agentEngine": "projects/riccardo-blog-test-v1/locations/us-central1/reasoningEngines/1423301859237429248",
+    "labels": {
+      "vertex-ai-evaluation-agent-engine-id": "1423301859237429248",
+      "vertex-ai-evaluation-agent-engine-location": "us-central1",
+      "canary_phase": "canary-25",
+      "quality_gate_passed": "true",
+      "pipeline": "conductor-v3"
+    },
+    "data_source": {
+      "evaluation_set": "projects/riccardo-blog-test-v1/locations/us-central1/evaluationSets/conductor-v3-golden-dataset",
+      "evaluationSet": "projects/riccardo-blog-test-v1/locations/us-central1/evaluationSets/conductor-v3-golden-dataset"
+    },
+    "dataSource": {
+      "evaluation_set": "projects/riccardo-blog-test-v1/locations/us-central1/evaluationSets/conductor-v3-golden-dataset",
+      "evaluationSet": "projects/riccardo-blog-test-v1/locations/us-central1/evaluationSets/conductor-v3-golden-dataset"
+    },
+    "inference_configs": {
+      "conductor-agent": {
+        "agent_run_config": {
+          "agent_engine": "projects/riccardo-blog-test-v1/locations/us-central1/reasoningEngines/1423301859237429248",
+          "agentEngine": "projects/riccardo-blog-test-v1/locations/us-central1/reasoningEngines/1423301859237429248"
+        },
+        "agentRunConfig": {
+          "agent_engine": "projects/riccardo-blog-test-v1/locations/us-central1/reasoningEngines/1423301859237429248",
+          "agentEngine": "projects/riccardo-blog-test-v1/locations/us-central1/reasoningEngines/1423301859237429248"
+        }
+      }
+    },
+    "inferenceConfigs": {
+      "conductor-agent": {
+        "agent_run_config": {
+          "agent_engine": "projects/riccardo-blog-test-v1/locations/us-central1/reasoningEngines/1423301859237429248",
+          "agentEngine": "projects/riccardo-blog-test-v1/locations/us-central1/reasoningEngines/1423301859237429248"
+        },
+        "agentRunConfig": {
+          "agent_engine": "projects/riccardo-blog-test-v1/locations/us-central1/reasoningEngines/1423301859237429248",
+          "agentEngine": "projects/riccardo-blog-test-v1/locations/us-central1/reasoningEngines/1423301859237429248"
+        }
+      }
+    },
+    "evaluation_config": {
+      "metrics": [
+        {
+          "metric": "groundedness",
+          "metric_config": {
+            "predefined_metric_spec": {
+              "metric_spec_name": "groundedness"
+            }
+          }
+        },
+        {
+          "metric": "hallucination_rate",
+          "metric_config": {
+            "predefined_metric_spec": {
+              "metric_spec_name": "hallucination_rate"
+            }
+          }
+        },
+        {
+          "metric": "tool_call_accuracy",
+          "metric_config": {
+            "predefined_metric_spec": {
+              "metric_spec_name": "tool_call_accuracy"
+            }
+          }
+        }
+      ]
+    },
+    "evaluationConfig": {
+      "metrics": [
+        {
+          "metric": "groundedness",
+          "metric_config": {
+            "predefined_metric_spec": {
+              "metric_spec_name": "groundedness"
+            }
+          }
+        },
+        {
+          "metric": "hallucination_rate",
+          "metric_config": {
+            "predefined_metric_spec": {
+              "metric_spec_name": "hallucination_rate"
+            }
+          }
+        },
+        {
+          "metric": "tool_call_accuracy",
+          "metric_config": {
+            "predefined_metric_spec": {
+              "metric_spec_name": "tool_call_accuracy"
+            }
+          }
+        }
+      ]
+    },
+    "evaluation_results": {
+      "summary_metrics": {
+        "metrics": {
+          "groundedness": 0.9992,
+          "hallucination_rate": 0.0,
+          "tool_call_accuracy": 1.0,
+          "quality_gate_passed": 1.0
+        },
+        "total_items": 12,
+        "failed_items": 0,
+        "totalItems": 12,
+        "failedItems": 0
+      }
+    },
+    "evaluationResults": {
+      "summaryMetrics": {
+        "metrics": {
+          "groundedness": 0.9992,
+          "hallucination_rate": 0.0,
+          "tool_call_accuracy": 1.0,
+          "quality_gate_passed": 1.0
+        },
+        "total_items": 12,
+        "failed_items": 0,
+        "totalItems": 12,
+        "failedItems": 0
+      }
+    },
+    "state": "SUCCEEDED",
+    "metadata": {
+      "agent_engine_id": "projects/riccardo-blog-test-v1/locations/us-central1/reasoningEngines/1423301859237429248",
+      "canary_phase": "canary-25",
+      "run_id": "eval-canary-25-20260908-185954",
+      "dataset_path": "data/golden_eval_dataset.json",
+      "dataset_version": "3.3.2",
+      "quality_gate_passed": "true",
+      "groundedness": "0.9992",
+      "hallucination_rate": "0.0",
+      "tool_call_accuracy": "1.0"
+    },
+    "evaluation_experiment": "projects/riccardo-blog-test-v1/locations/us-central1/evaluationExperiments/conductor-v3-prod-canary-eval",
+    "evaluationExperiment": "projects/riccardo-blog-test-v1/locations/us-central1/evaluationExperiments/conductor-v3-prod-canary-eval",
+    "name": "projects/riccardo-blog-test-v1/locations/us-central1/evaluationRuns/conductor-v3-canary-25-eval-canary-25-20260908-185954"
+  }
+}

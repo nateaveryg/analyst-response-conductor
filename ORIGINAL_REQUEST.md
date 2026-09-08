@@ -904,3 +904,48 @@ Execute progressive promotion and verification across Google Cloud Deploy target
 - [ ] Production rollout approval gate is approved.
 - [ ] Canary rollout phases (`canary-25`, `canary-50`, `stable`) reach status `SUCCEEDED`.
 - [ ] Production Cloud Run service revision is 100% active and running under Binary Authorization admission enforcement.
+
+
+## 2026-09-08T18:11:15Z
+
+This is a single self-contained implementation and verification; keep it small and focused. Requested team: Small focused team.
+
+Configure and implement the Full Agentic Governance Suite for Conductor v3, incorporating Cloud Run Agent Identity (`--functional-type AGENT`, system-managed SPIFFE identity), canary evaluation sandboxing in Cloud Deploy verify phases, and automated adversarial verification.
+
+Working directory: /usr/local/google/home/averyn/agentdemos/rficonductorv2
+Integrity mode: development
+
+## Reference material
+* Architectural decision record: `docs/adr/ADR-20260908-10-cloud-run-functional-type-agent-and-identity.md`
+* Parameterized Cloud Run template: `infra/cloudrun/service-v3.yaml.template`
+* Canary evaluation runner: `scripts/evaluate_production_agent.py`
+* Cloud Deploy pipeline: `clouddeploy-v3.yaml`
+* Skaffold verify manifest: `skaffold-v3.yaml`
+* Binary Authorization policy: `infra/binary_authorization/`
+
+## Requirements
+
+### R1. Cloud Run Agent Platform & SPIFFE Identity Configuration
+Configure Cloud Run declarative manifests and templates (`service-v3.yaml.template`, `clouddeploy-v3.yaml`, `skaffold-v3.yaml`) to declare `run.googleapis.com/functional-type: agent`, `run.googleapis.com/identity-type: agent-identity`, and `run.googleapis.com/identity-certificate-enabled: "true"`. Ensure deployment artifacts support automated registration in Google Cloud Agent Registry and native SPIFFE credentials.
+
+### R2. Isolated Canary Evaluation Sandboxing
+Enhance the production evaluation runner (`scripts/evaluate_production_agent.py`) and Cloud Deploy verification action to enforce runtime sandboxing. Ensure model evaluation queries against golden datasets execute within an isolated sandbox environment, preventing prompt injection side effects, state mutations, or unauthorized egress during canary rollout gates.
+
+### R3. Automated Test Suite & Verification Harness
+Create an automated test suite in `tests/test_agent_platform_governance.py` covering functional type parsing, SPIFFE identity token validation, evaluation sandbox constraints, and adversarial resilience. Author an automated verification runner `scripts/verify_agent_platform_governance.py` and output an empirical verification scorecard.
+
+## Acceptance Criteria
+
+### Declarative manifests and configuration
+- [ ] `infra/cloudrun/service-v3.yaml.template` declares `run.googleapis.com/functional-type: agent` and `run.googleapis.com/identity-type: agent-identity`.
+- [ ] Manifest templates compile cleanly across `dev`, `staging`, and `prod` targets in `clouddeploy-v3.yaml`.
+
+### Canary evaluation sandboxing
+- [ ] `scripts/evaluate_production_agent.py` supports sandboxed evaluation execution (`--sandbox`), preventing unvetted side effects during canary verify phases.
+- [ ] Skaffold verify action in `skaffold-v3.yaml` executes evaluation within the sandboxed context.
+
+### Automated testing and verification
+- [ ] Automated test suite `tests/test_agent_platform_governance.py` passes 100%.
+- [ ] Adversarial tests assert that invalid functional types, unauthenticated callers, and sandbox escape attempts are blocked.
+- [ ] Full repository test suite passes with zero regressions.
+- [ ] `scripts/verify_agent_platform_governance.py` executes successfully and generates a verification scorecard.

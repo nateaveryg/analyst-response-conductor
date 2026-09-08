@@ -2,6 +2,12 @@ apiVersion: skaffold/v4beta7
 kind: Config
 metadata:
   name: conductor-v3-agent-eval
+  labels:
+    functional-type: agent
+  annotations:
+    run.googleapis.com/functional-type: agent
+    run.googleapis.com/identity-type: agent-identity
+    run.googleapis.com/identity-certificate-enabled: "true"
 profiles:
   - name: dev
   - name: staging
@@ -34,6 +40,8 @@ customActions:
             value: "canary-25"
           - name: MOCK_AGENT
             value: "true"
+          - name: SANDBOX_MODE
+            value: "true"
         command:
           - /bin/bash
           - -c
@@ -44,6 +52,7 @@ customActions:
             echo "Phase:     ${CANARY_PHASE:-canary-25}"
             echo "Target ID: ${CLOUD_DEPLOY_TARGET:-prod}"
             echo "Mock Mode: ${MOCK_AGENT:-true}"
+            echo "Sandbox:   ${SANDBOX_MODE:-true}"
             echo "================================================================="
             for candidate in "." ".." "/workspace" "/workspace/source" "/app"; do
               if [ -f "$candidate/scripts/evaluate_production_agent.py" ]; then
@@ -68,6 +77,7 @@ customActions:
               --min-groundedness="${THRESHOLD_GROUNDEDNESS:-0.80}" \
               --max-hallucination-rate="${THRESHOLD_HALLUCINATION_RATE:-0.05}" \
               --min-tool-call-accuracy="${THRESHOLD_TOOL_CALL_ACCURACY:-0.90}" \
+              --sandbox \
               ${EXTRA_ARGS}
             echo "Verify action completed successfully."
 verify:
@@ -98,6 +108,8 @@ verify:
           value: "0.90"
         - name: MOCK_AGENT
           value: "true"
+        - name: SANDBOX_MODE
+          value: "true"
       command:
         - /bin/bash
         - -c
@@ -126,4 +138,5 @@ verify:
             --max-hallucination-rate="${THRESHOLD_HALLUCINATION_RATE:-0.05}" \
             --min-tool-call-accuracy="${THRESHOLD_TOOL_CALL_ACCURACY:-0.90}" \
             --phase="${CANARY_PHASE:-canary-25}" \
+            --sandbox \
             ${EXTRA_ARGS}
