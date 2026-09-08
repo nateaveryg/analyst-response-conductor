@@ -26,6 +26,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 logging.basicConfig(
@@ -1093,12 +1094,57 @@ def compute_tool_call_accuracy(
     return round(min(1.0, max(0.0, accuracy)), 4)
 
 
+def is_transient_error(exc: BaseException) -> bool:
+    """Determine whether an exception represents a transient network or server error."""
+    if isinstance(exc, SandboxSecurityViolation):
+        return False
+
+    exc_type_name = type(exc).__name__
+    if any(perm in exc_type_name for perm in ("InvalidArgument", "NotFound", "PermissionDenied", "Unauthenticated")):
+        return False
+
+    if isinstance(exc, (ConnectionError, TimeoutError, socket.timeout, socket.error)):
+        return True
+
+    try:
+        from google.api_core import exceptions as g_exceptions
+        if isinstance(exc, (
+            g_exceptions.ServiceUnavailable,
+            g_exceptions.DeadlineExceeded,
+            g_exceptions.TooManyRequests,
+            g_exceptions.InternalServerError,
+            g_exceptions.ResourceExhausted,
+        )):
+            return True
+        if isinstance(exc, (
+            g_exceptions.InvalidArgument,
+            g_exceptions.NotFound,
+            g_exceptions.PermissionDenied,
+            g_exceptions.Unauthenticated,
+        )):
+            return False
+    except ImportError:
+        pass
+
+    msg = str(exc).lower()
+    transient_indicators = [
+        "503", "504", "429", "500",
+        "unavailable", "deadline exceeded", "timed out", "timeout",
+        "connection reset", "connection refused", "transport endpoint",
+        "resource exhausted", "too many requests", "internal server error",
+        "temporarily unavailable", "retry later", "broken pipe",
+    ]
+    return any(ind in msg for ind in transient_indicators)
+
+
 def query_agent_engine(
     scenario: Dict[str, Any],
     agent_engine_id: str,
     project_id: str,
     location: str,
     mock_mode: bool = True,
+    max_retries: int = 3,
+    initial_backoff: float = 1.0,
 ) -> Tuple[str, List[Dict[str, Any]]]:
     """Query the Vertex AI Agent Engine or return realistic mock responses."""
     if not isinstance(scenario, dict):
@@ -1119,7 +1165,7 @@ def query_agent_engine(
                 }]
         return content, tool_calls
 
-    # Live Vertex AI Reasoning Engine execution
+    # Live Vertex AI Reasoning Engine execution with transient error retry
     from google.cloud import aiplatform_v1
 
     logger.info("Querying live Vertex AI Reasoning Engine: %s", agent_engine_id)
@@ -1127,138 +1173,168 @@ def query_agent_engine(
     client = aiplatform_v1.ReasoningEngineExecutionServiceClient(client_options=client_options)
     prompt_text = scenario.get("prompt", "")
 
-    # 1. Attempt ADK streaming query (async_stream_query)
-    try:
-        req = {
-            "name": agent_engine_id,
-            "class_method": "async_stream_query",
-            "input": {
-                "message": {"role": "user", "parts": [{"text": prompt_text}]},
-                "user_id": "conductor_canary_evaluator",
-            },
-        }
-        stream = client.stream_query_reasoning_engine(request=req, timeout=30.0)
-        content_parts: List[str] = []
-        tool_calls: List[Dict[str, Any]] = []
+    last_error: Optional[Exception] = None
+    delay = initial_backoff
 
-        for chunk in stream:
-            raw_data = getattr(chunk, "data", None)
-            if not raw_data:
-                continue
-            if isinstance(raw_data, bytes):
-                raw_data = raw_data.decode("utf-8")
+    for attempt in range(1, max_retries + 1):
+        try:
+            # 1. Attempt ADK streaming query (async_stream_query)
             try:
-                parsed = json.loads(raw_data)
-                # Check for parts inside content
-                parts = parsed.get("content", {}).get("parts", [])
-                for p in parts:
-                    if isinstance(p, dict):
-                        text_val = p.get("text", "")
-                        if text_val:
-                            try:
-                                inner_obj = json.loads(text_val)
-                                if isinstance(inner_obj, dict):
-                                    if "response" in inner_obj:
-                                        content_parts.append(str(inner_obj["response"]))
-                                    else:
+                req = {
+                    "name": agent_engine_id,
+                    "class_method": "async_stream_query",
+                    "input": {
+                        "message": {"role": "user", "parts": [{"text": prompt_text}]},
+                        "user_id": "conductor_canary_evaluator",
+                    },
+                }
+                stream = client.stream_query_reasoning_engine(request=req, timeout=30.0)
+                content_parts: List[str] = []
+                tool_calls: List[Dict[str, Any]] = []
+
+                for chunk in stream:
+                    raw_data = getattr(chunk, "data", None)
+                    if not raw_data:
+                        continue
+                    if isinstance(raw_data, bytes):
+                        raw_data = raw_data.decode("utf-8")
+                    try:
+                        parsed = json.loads(raw_data)
+                        # Check for parts inside content
+                        parts = parsed.get("content", {}).get("parts", [])
+                        for p in parts:
+                            if isinstance(p, dict):
+                                text_val = p.get("text", "")
+                                if text_val:
+                                    try:
+                                        inner_obj = json.loads(text_val)
+                                        if isinstance(inner_obj, dict):
+                                            if "response" in inner_obj:
+                                                content_parts.append(str(inner_obj["response"]))
+                                            else:
+                                                content_parts.append(text_val)
+                                            inner_tc = inner_obj.get("tool_calls") or inner_obj.get("toolCalls")
+                                            if inner_tc and isinstance(inner_tc, list):
+                                                tool_calls.extend(inner_tc)
+                                            else:
+                                                inner_fc = inner_obj.get("function_call") or inner_obj.get("functionCall")
+                                                if inner_fc and isinstance(inner_fc, dict):
+                                                    tool_calls.append({
+                                                        "tool_name": inner_fc.get("name") or inner_fc.get("tool_name") or "",
+                                                        "parameters": inner_fc.get("args") or inner_fc.get("parameters") or {},
+                                                    })
+                                        else:
+                                            content_parts.append(text_val)
+                                    except (json.JSONDecodeError, TypeError):
                                         content_parts.append(text_val)
-                                    inner_tc = inner_obj.get("tool_calls") or inner_obj.get("toolCalls")
-                                    if inner_tc and isinstance(inner_tc, list):
-                                        tool_calls.extend(inner_tc)
-                                    else:
-                                        inner_fc = inner_obj.get("function_call") or inner_obj.get("functionCall")
-                                        if inner_fc and isinstance(inner_fc, dict):
-                                            tool_calls.append({
-                                                "tool_name": inner_fc.get("name") or inner_fc.get("tool_name") or "",
-                                                "parameters": inner_fc.get("args") or inner_fc.get("parameters") or {},
-                                            })
-                                else:
-                                    content_parts.append(text_val)
-                            except (json.JSONDecodeError, TypeError):
-                                content_parts.append(text_val)
-                        fc = p.get("function_call") or p.get("functionCall")
-                        if fc and isinstance(fc, dict):
-                            tool_calls.append({
-                                "tool_name": fc.get("name") or fc.get("tool_name") or "",
-                                "parameters": fc.get("args") or fc.get("parameters") or {},
-                            })
-                # Check for actions
-                actions = parsed.get("actions", {})
-                action_tc = actions.get("tool_calls") or actions.get("toolCalls")
-                if action_tc and isinstance(action_tc, list):
-                    tool_calls.extend(action_tc)
-            except Exception:
-                content_parts.append(str(raw_data))
+                                fc = p.get("function_call") or p.get("functionCall")
+                                if fc and isinstance(fc, dict):
+                                    tool_calls.append({
+                                        "tool_name": fc.get("name") or fc.get("tool_name") or "",
+                                        "parameters": fc.get("args") or fc.get("parameters") or {},
+                                    })
+                        # Check for actions
+                        actions = parsed.get("actions", {})
+                        action_tc = actions.get("tool_calls") or actions.get("toolCalls")
+                        if action_tc and isinstance(action_tc, list):
+                            tool_calls.extend(action_tc)
+                    except Exception:
+                        content_parts.append(str(raw_data))
 
-        if content_parts or tool_calls:
-            return "\n".join(content_parts), tool_calls
-    except Exception as adk_exc:
-        logger.warning(
-            "ADK stream query failed (%s); attempting standard unary query fallback.",
-            adk_exc,
-        )
+                if content_parts or tool_calls:
+                    return "\n".join(content_parts), tool_calls
+            except Exception as adk_exc:
+                logger.warning(
+                    "ADK stream query failed on attempt %d/%d (%s); attempting standard unary query fallback.",
+                    attempt,
+                    max_retries,
+                    adk_exc,
+                )
 
-    # 2. Attempt standard unary query fallback
-    try:
-        request = {
-            "name": agent_engine_id,
-            "input": {"prompt": prompt_text},
-        }
-        response = client.query_reasoning_engine(request=request, timeout=30.0)
-        output = response.output
+            # 2. Attempt standard unary query fallback
+            request = {
+                "name": agent_engine_id,
+                "input": {"prompt": prompt_text},
+            }
+            response = client.query_reasoning_engine(request=request, timeout=30.0)
+            output = response.output
 
-        # If output is a protobuf Struct or mapping, convert to dict
-        if hasattr(output, "items") and not isinstance(output, dict):
-            try:
-                from google.protobuf.json_format import MessageToDict
-                output = MessageToDict(output)
-            except Exception:
+            # If output is a protobuf Struct or mapping, convert to dict
+            if hasattr(output, "items") and not isinstance(output, dict):
                 try:
-                    output = dict(output.items())
+                    from google.protobuf.json_format import MessageToDict
+                    output = MessageToDict(output)
                 except Exception:
+                    try:
+                        output = dict(output.items())
+                    except Exception:
+                        pass
+
+            if isinstance(output, dict):
+                content = output.get("content") or output.get("response") or str(output)
+                tool_calls = output.get("tool_calls") or output.get("toolCalls") or []
+                if not tool_calls:
+                    fc = output.get("function_call") or output.get("functionCall") or output.get("tool_call")
+                    if fc and isinstance(fc, dict):
+                        tool_calls = [{
+                            "tool_name": fc.get("name") or fc.get("tool_name") or "",
+                            "parameters": fc.get("args") or fc.get("parameters") or {},
+                        }]
+            else:
+                content = str(output)
+                tool_calls = []
+
+            # If content is a JSON-encoded string, unpack inner fields
+            if isinstance(content, str) and (content.strip().startswith("{") and content.strip().endswith("}")):
+                try:
+                    inner_obj = json.loads(content)
+                    if isinstance(inner_obj, dict):
+                        if "response" in inner_obj:
+                            content = str(inner_obj["response"])
+                        inner_tc = inner_obj.get("tool_calls") or inner_obj.get("toolCalls")
+                        if inner_tc and isinstance(inner_tc, list):
+                            tool_calls.extend(inner_tc)
+                        else:
+                            inner_fc = inner_obj.get("function_call") or inner_obj.get("functionCall")
+                            if inner_fc and isinstance(inner_fc, dict):
+                                tool_calls.append({
+                                    "tool_name": inner_fc.get("name") or inner_fc.get("tool_name") or "",
+                                    "parameters": inner_fc.get("args") or inner_fc.get("parameters") or {},
+                                })
+                except (json.JSONDecodeError, TypeError):
                     pass
 
-        if isinstance(output, dict):
-            content = output.get("content") or output.get("response") or str(output)
-            tool_calls = output.get("tool_calls") or output.get("toolCalls") or []
-            if not tool_calls:
-                fc = output.get("function_call") or output.get("functionCall") or output.get("tool_call")
-                if fc and isinstance(fc, dict):
-                    tool_calls = [{
-                        "tool_name": fc.get("name") or fc.get("tool_name") or "",
-                        "parameters": fc.get("args") or fc.get("parameters") or {},
-                    }]
-        else:
-            content = str(output)
-            tool_calls = []
+            return content, tool_calls
 
-        # If content is a JSON-encoded string, unpack inner fields
-        if isinstance(content, str) and (content.strip().startswith("{") and content.strip().endswith("}")):
-            try:
-                inner_obj = json.loads(content)
-                if isinstance(inner_obj, dict):
-                    if "response" in inner_obj:
-                        content = str(inner_obj["response"])
-                    inner_tc = inner_obj.get("tool_calls") or inner_obj.get("toolCalls")
-                    if inner_tc and isinstance(inner_tc, list):
-                        tool_calls.extend(inner_tc)
-                    else:
-                        inner_fc = inner_obj.get("function_call") or inner_obj.get("functionCall")
-                        if inner_fc and isinstance(inner_fc, dict):
-                            tool_calls.append({
-                                "tool_name": inner_fc.get("name") or inner_fc.get("tool_name") or "",
-                                "parameters": inner_fc.get("args") or inner_fc.get("parameters") or {},
-                            })
-            except (json.JSONDecodeError, TypeError):
-                pass
+        except Exception as query_exc:
+            last_error = query_exc
+            if attempt < max_retries and is_transient_error(query_exc):
+                logger.warning(
+                    "Transient error querying reasoning engine on attempt %d/%d (%s). Retrying in %.1fs...",
+                    attempt,
+                    max_retries,
+                    query_exc,
+                    delay,
+                )
+                time.sleep(delay)
+                delay = min(delay * 2.0, 30.0)
+                continue
 
-        return content, tool_calls
-    except Exception as unary_exc:
-        # In live mode, DO NOT silently fall back to mock data!
-        logger.error("Live Reasoning Engine query failed for %s: %s", agent_engine_id, unary_exc)
+            logger.error(
+                "Live Reasoning Engine query failed on attempt %d/%d for %s: %s",
+                attempt,
+                max_retries,
+                agent_engine_id,
+                query_exc,
+            )
+            raise RuntimeError(
+                f"Live Vertex AI Agent Engine query failed on {agent_engine_id}: {query_exc}"
+            ) from query_exc
+
+    if last_error is not None:
         raise RuntimeError(
-            f"Live Vertex AI Agent Engine query failed on {agent_engine_id}: {unary_exc}"
-        ) from unary_exc
+            f"Live Vertex AI Agent Engine query failed on {agent_engine_id} after {max_retries} attempts: {last_error}"
+        ) from last_error
 
 
 def log_experiment_metrics(
