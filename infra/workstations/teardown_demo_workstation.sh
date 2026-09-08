@@ -62,6 +62,16 @@ else
   echo "Cluster ${CLUSTER_NAME} does not exist."
 fi
 
+echo "[4/4] Cleaning up demo Cloud NAT and Router..."
+if gcloud compute routers nats describe conductor-demo-nat --router=conductor-demo-router --region="${REGION}" --project="${PROJECT_ID}" >/dev/null 2>&1; then
+  gcloud compute routers nats delete conductor-demo-nat --router=conductor-demo-router --region="${REGION}" --project="${PROJECT_ID}" --quiet
+  echo "✓ Demo Cloud NAT deleted."
+fi
+if gcloud compute routers describe conductor-demo-router --region="${REGION}" --project="${PROJECT_ID}" >/dev/null 2>&1; then
+  gcloud compute routers delete conductor-demo-router --region="${REGION}" --project="${PROJECT_ID}" --quiet
+  echo "✓ Demo Cloud Router deleted."
+fi
+
 echo ""
 echo "================================================================================"
 echo " ✓ All demo workstation resources successfully torn down. Zero ongoing billing."
