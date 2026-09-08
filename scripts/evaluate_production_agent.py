@@ -1114,6 +1114,9 @@ def is_transient_error(exc: BaseException) -> bool:
             g_exceptions.TooManyRequests,
             g_exceptions.InternalServerError,
             g_exceptions.ResourceExhausted,
+            g_exceptions.BadGateway,
+            g_exceptions.GatewayTimeout,
+            g_exceptions.Aborted,
         )):
             return True
         if isinstance(exc, (
@@ -1126,10 +1129,32 @@ def is_transient_error(exc: BaseException) -> bool:
     except ImportError:
         pass
 
+    try:
+        import grpc
+        if isinstance(exc, grpc.RpcError):
+            if hasattr(exc, "code"):
+                code = exc.code()
+                if code in (
+                    grpc.StatusCode.UNAVAILABLE,
+                    grpc.StatusCode.DEADLINE_EXCEEDED,
+                    grpc.StatusCode.RESOURCE_EXHAUSTED,
+                    grpc.StatusCode.ABORTED,
+                ):
+                    return True
+                if code in (
+                    grpc.StatusCode.INVALID_ARGUMENT,
+                    grpc.StatusCode.NOT_FOUND,
+                    grpc.StatusCode.PERMISSION_DENIED,
+                    grpc.StatusCode.UNAUTHENTICATED,
+                ):
+                    return False
+    except ImportError:
+        pass
+
     msg = str(exc).lower()
     transient_indicators = [
-        "503", "504", "429", "500",
-        "unavailable", "deadline exceeded", "timed out", "timeout",
+        "502", "503", "504", "429", "500",
+        "bad gateway", "unavailable", "deadline exceeded", "timed out", "timeout",
         "connection reset", "connection refused", "transport endpoint",
         "resource exhausted", "too many requests", "internal server error",
         "temporarily unavailable", "retry later", "broken pipe",
@@ -1171,10 +1196,11 @@ def query_agent_engine(
     logger.info("Querying live Vertex AI Reasoning Engine: %s", agent_engine_id)
     client_options = {"api_endpoint": f"{location}-aiplatform.googleapis.com"}
     client = aiplatform_v1.ReasoningEngineExecutionServiceClient(client_options=client_options)
-    prompt_text = scenario.get("prompt", "")
+    prompt_text = str(scenario.get("prompt") or "")
 
     last_error: Optional[Exception] = None
-    delay = initial_backoff
+    max_retries = max(1, int(max_retries))
+    delay = max(0.0, float(initial_backoff))
 
     for attempt in range(1, max_retries + 1):
         try:
@@ -1243,6 +1269,9 @@ def query_agent_engine(
 
                 if content_parts or tool_calls:
                     return "\n".join(content_parts), tool_calls
+            except SandboxSecurityViolation:
+                # Fatal sandbox violation during streaming must never be caught as generic error or fallen back from
+                raise
             except Exception as adk_exc:
                 logger.warning(
                     "ADK stream query failed on attempt %d/%d (%s); attempting standard unary query fallback.",
@@ -1306,6 +1335,9 @@ def query_agent_engine(
 
             return content, tool_calls
 
+        except SandboxSecurityViolation:
+            # Fatal security violations must bubble up immediately without retry or wrapping
+            raise
         except Exception as query_exc:
             last_error = query_exc
             if attempt < max_retries and is_transient_error(query_exc):
@@ -1335,6 +1367,8 @@ def query_agent_engine(
         raise RuntimeError(
             f"Live Vertex AI Agent Engine query failed on {agent_engine_id} after {max_retries} attempts: {last_error}"
         ) from last_error
+
+    return "", []
 
 
 def log_experiment_metrics(
