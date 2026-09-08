@@ -121,12 +121,12 @@ class DeploymentRequest:
 
     @property
     def full_resource_url(self) -> str:
+        if self.containers:
+            return ", ".join(c.full_resource_url for c in self.containers)
         if self.image_url or self.image_digest:
             if self.image_digest:
                 return f"{self.image_url}@{self.image_digest}"
             return self.image_url
-        if self.containers:
-            return ", ".join(c.full_resource_url for c in self.containers)
         return ""
 
     @property
@@ -171,7 +171,7 @@ class BinaryAuthorizationAdmissionController:
     def evaluate(self, request: DeploymentRequest) -> AdmissionDecision:
         # 1. Check if Binary Authorization is disabled or not configured
         binauthz_annotation = request.annotations.get("run.googleapis.com/binary-authorization")
-        if binauthz_annotation is None or binauthz_annotation.strip().lower() == "disabled":
+        if binauthz_annotation is None or not binauthz_annotation.strip() or binauthz_annotation.strip().lower() == "disabled":
             return AdmissionDecision(
                 verdict=EvaluationVerdict.ALLOW,
                 allowed=True,
@@ -209,28 +209,33 @@ class BinaryAuthorizationAdmissionController:
         # Evaluate each container in the deployment request
         containers = request.get_containers()
         all_matched_allowlist = True
+        all_matched_system = True
         last_attested_by: List[str] = []
 
         for c in containers:
-            # Container specification validation: image must be specified
+            # Container specification validation: image must be specified (cannot be bypassed by breakglass)
             if not c.image_url or not c.image_url.strip():
                 return self._handle_denial(
                     request,
                     reason=f"Container '{c.name}' has no image specified",
                     enforcement_mode=enforcement_mode,
+                    allow_breakglass=False,
                 )
 
-            # Digest format validation
+            # Digest format validation (cannot be bypassed by breakglass)
             if c.image_digest and not re.match(r"^sha256:[a-zA-Z0-9_\-]{16,}$", c.image_digest):
                 return self._handle_denial(
                     request,
                     reason=f"Container '{c.name}' has malformed digest: '{c.image_digest}'",
                     enforcement_mode=enforcement_mode,
+                    allow_breakglass=False,
                 )
 
             # Global system policy
             if any(re.match(p, c.full_resource_url) or re.match(p, c.image_url) for p in system_patterns):
                 continue
+
+            all_matched_system = False
 
             # Custom allowlist patterns
             matched_custom_allowlist = False
@@ -259,7 +264,13 @@ class BinaryAuthorizationAdmissionController:
 
             # REQUIRE_ATTESTATION
             if evaluation_mode == EvaluationMode.REQUIRE_ATTESTATION:
-                occurrences = self.attestation_store.get(c.image_digest, [])
+                raw_occurrences = self.attestation_store.get(c.image_digest, []) if c.image_digest else []
+                # Attestation occurrences must have valid non-empty cryptographic signatures and key IDs
+                occurrences = [
+                    occ for occ in raw_occurrences
+                    if getattr(occ, "signature", None) and str(occ.signature).strip()
+                    and getattr(occ, "public_key_id", None) and str(occ.public_key_id).strip()
+                ]
                 missing_attestors = []
                 found_attestor_names = [occ.attestor for occ in occurrences]
 
@@ -295,6 +306,14 @@ class BinaryAuthorizationAdmissionController:
 
                 last_attested_by = found_attestor_names
 
+        if all_matched_system and system_patterns and len(containers) > 0:
+            return AdmissionDecision(
+                verdict=EvaluationVerdict.ALLOW,
+                allowed=True,
+                explanation=f"All {len(containers)} container(s) admitted via global system policy (Google-managed images)",
+                status_code=200,
+            )
+
         if all_matched_allowlist and allowlist:
             return AdmissionDecision(
                 verdict=EvaluationVerdict.ALLOW_ALLOWLIST,
@@ -302,7 +321,6 @@ class BinaryAuthorizationAdmissionController:
                 explanation=f"All {len(containers)} container(s) matched allowlist pattern",
                 status_code=200,
             )
-
 
         if evaluation_mode == EvaluationMode.ALWAYS_ALLOW:
             return AdmissionDecision(
@@ -315,7 +333,7 @@ class BinaryAuthorizationAdmissionController:
         return AdmissionDecision(
             verdict=EvaluationVerdict.ALLOW,
             allowed=True,
-            explanation=f"Image has valid attestation by {last_attested_by}",
+            explanation=f"Image has valid attestation by {last_attested_by}" if last_attested_by else "All containers passed policy admission evaluation",
             status_code=200,
         )
 
@@ -324,10 +342,11 @@ class BinaryAuthorizationAdmissionController:
         request: DeploymentRequest,
         reason: str,
         enforcement_mode: str,
+        allow_breakglass: bool = True,
     ) -> AdmissionDecision:
         justification = request.breakglass_justification
 
-        if justification is not None and len(justification) > 0:
+        if allow_breakglass and justification is not None and len(justification) > 0:
             audit_event = {
                 "logName": "projects/riccardo-blog-test-v1/logs/cloudaudit.googleapis.com%2Factivity",
                 "resource": {

@@ -340,6 +340,7 @@ class TestAdmissionControllerEvaluation:
         decision = controller.evaluate(request)
         assert decision.allowed is True
         assert decision.status_code == 200
+        assert "global system policy" in decision.explanation
 
     def test_allowlist_regex_special_characters_handling(self, policy_config):
         """Verifies that allowlist patterns with regex special characters (e.g. ., +) are safely escaped."""
@@ -538,6 +539,48 @@ class TestAdmissionControllerEvaluation:
         decision = controller.evaluate(req)
         assert decision.allowed is True
         assert decision.status_code == 200
+
+    def test_adversarial_unsigned_attestation_occurrence_rejected(self, policy_config):
+        """ADVERSARIAL: Attestation occurrences lacking cryptographic signature or key ID are rejected."""
+        digest = "sha256:1111222233334444555566667777888899990000aaaabbbbccccddddeeeeffff"
+        # Test empty signature and whitespace-only signature
+        for invalid_sig, invalid_key in [("", "key-1"), ("   ", "key-1"), ("MEQCIDeadBeef==", ""), ("MEQCIDeadBeef==", "   ")]:
+            occ_invalid = AttestationOccurrence(
+                resource_uri=f"us-central1-docker.pkg.dev/riccardo-blog-test-v1/conductor-repo/conductor-v3@{digest}",
+                note_name="projects/riccardo-blog-test-v1/notes/built-by-cloud-build",
+                attestor="built-by-cloud-build",
+                signature=invalid_sig,
+                public_key_id=invalid_key,
+                serialized_payload="{}",
+            )
+            controller = BinaryAuthorizationAdmissionController(
+                policy_dict=policy_config,
+                attestation_store={digest: [occ_invalid]},
+            )
+            req = DeploymentRequest(
+                service_name="conductor-v3-prod",
+                image_url="us-central1-docker.pkg.dev/riccardo-blog-test-v1/conductor-repo/conductor-v3",
+                image_digest=digest,
+                annotations={"run.googleapis.com/binary-authorization": "default"},
+            )
+            decision = controller.evaluate(req)
+            assert decision.allowed is False, f"Occurrence with signature='{invalid_sig}', key='{invalid_key}' must be rejected"
+            assert decision.status_code == 412
+            assert "lacks required attestations" in decision.explanation
+
+    def test_deployment_request_multi_container_full_resource_url_precedence(self):
+        """Verifies full_resource_url correctly reflects all containers when containers list is provided."""
+        c1 = ContainerSpec(name="c1", image_url="us-central1-docker.pkg.dev/project/repo/c1", image_digest="sha256:11111111111111111111111111111111")
+        c2 = ContainerSpec(name="c2", image_url="us-central1-docker.pkg.dev/project/repo/c2", image_digest="sha256:22222222222222222222222222222222")
+        req = DeploymentRequest(
+            service_name="conductor-v3-prod",
+            image_url="us-central1-docker.pkg.dev/project/repo/unused-single-image",
+            containers=[c1, c2],
+        )
+        assert c1.full_resource_url in req.full_resource_url
+        assert c2.full_resource_url in req.full_resource_url
+        assert "unused-single-image" not in req.full_resource_url
+
 
 
 
@@ -950,6 +993,41 @@ class TestBreakglassAndAuditLogging:
             assert decision.allowed is False, f"Payload {repr(payload)} must be rejected"
             assert decision.status_code == 412
             assert decision.verdict == EvaluationVerdict.DENY
+
+    def test_adversarial_breakglass_cannot_bypass_empty_image_or_malformed_digest(self, admission_controller):
+        """ADVERSARIAL: Emergency breakglass cannot bypass empty image URL or malformed image digest."""
+        # 1. Breakglass with empty or whitespace-only image must be rejected
+        for empty_img in ["", "   ", "\t\n"]:
+            request = DeploymentRequest(
+                service_name="conductor-v3-prod",
+                image_url=empty_img,
+                image_digest="",
+                annotations={
+                    "run.googleapis.com/binary-authorization": "default",
+                    "run.googleapis.com/binary-authorization-breakglass": "INC-99999: Outage hotfix attempt with empty image",
+                },
+            )
+            decision = admission_controller.evaluate(request)
+            assert decision.allowed is False, f"Breakglass with empty image '{repr(empty_img)}' must NOT be admitted"
+            assert decision.status_code == 412
+            assert decision.verdict == EvaluationVerdict.DENY
+            assert "has no image specified" in decision.explanation
+
+        # 2. Breakglass with malformed image digest must be rejected
+        request_malformed = DeploymentRequest(
+            service_name="conductor-v3-prod",
+            image_url="us-central1-docker.pkg.dev/riccardo-blog-test-v1/conductor-repo/conductor-v3",
+            image_digest="invalid_malformed_digest_syntax!#$",
+            annotations={
+                "run.googleapis.com/binary-authorization": "default",
+                "run.googleapis.com/binary-authorization-breakglass": "INC-99999: Outage hotfix attempt with malformed digest",
+            },
+        )
+        decision_malformed = admission_controller.evaluate(request_malformed)
+        assert decision_malformed.allowed is False, "Breakglass with malformed digest must NOT be admitted"
+        assert decision_malformed.status_code == 412
+        assert decision_malformed.verdict == EvaluationVerdict.DENY
+        assert "malformed digest" in decision_malformed.explanation
 
     def test_audit_log_parsing_and_alert_filter(self, admission_controller):
         """Verifies Cloud Logging filter expression accurately captures denials and breakglass events."""
