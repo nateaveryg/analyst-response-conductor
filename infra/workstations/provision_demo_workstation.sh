@@ -60,10 +60,10 @@ if ! gcloud workstations configs describe "${CONFIG_NAME}" --cluster="${CLUSTER_
     --project="${PROJECT_ID}" \
     --machine-type="e2-standard-16" \
     --disable-public-ip-addresses \
-    --pd-disk-size="250GB" \
+    --pd-disk-size=200 \
     --pd-disk-type="pd-ssd" \
-    --idle-timeout="7200s" \
-    --running-timeout="43200s" \
+    --idle-timeout=7200 \
+    --running-timeout=43200 \
     --quiet
 else
   echo "✓ Workstation config ${CONFIG_NAME} already exists."
