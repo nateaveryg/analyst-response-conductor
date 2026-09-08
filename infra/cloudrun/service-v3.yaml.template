@@ -11,6 +11,7 @@ metadata:
   annotations:
     run.googleapis.com/ingress: all
     run.googleapis.com/launch-stage: GA
+    run.googleapis.com/binary-authorization: default
     apphub.cloud.google.com/functional-type: agent
     apphub.cloud.google.com/display-name: "The Conductor v3 - Production" # from-param: ${apphub-display-name}
     apphub.cloud.google.com/description: "Production environment for Go serverless multi-agent platform" # from-param: ${apphub-description}

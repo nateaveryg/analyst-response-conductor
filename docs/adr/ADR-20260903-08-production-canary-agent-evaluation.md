@@ -255,21 +255,27 @@ Evaluation metrics computed during canary verify phases map directly into `Evalu
 * Overall pass status maps to `state: SUCCEEDED` (or `FAILED`) and `labels.quality_gate_passed`.
 * Evaluators provide symmetric camelCase and snake_case properties for `dataSource` and `summaryMetrics`.
 
-### Resilient dual logging and fallback strategy
-The evaluation runner coordinates dual logging across both Vertex AI observability destinations:
+### Console UI evaluation taxonomy and session evaluation workflow
 
-1. **Sequential registration**:
-   * The runner logs metrics and parameters to Vertex AI Experiments first.
-   * It constructs the `EvaluationRun` payload and calls the `v1beta1` API second.
-   * It propagates the generated evaluation run resource name into scorecard metadata.
+To reconcile observability between CI/CD pipelines and the Cloud Console:
 
-2. **Isolated failure domains**:
-   * Network partitions or IAM limitations impacting `EvaluationRun` publishing generate structured warnings without aborting canary gates.
-   * Local JSON scorecard generation and threshold enforcement remain authoritative.
-   * Mock evaluation mode simulates `EvaluationRun` resource creation without making network calls.
+1. **Runtime session tracking vs. agent evaluation**:
+   * **Sessions and traces**: The Reasoning Engine runtime automatically streams multi-turn session state and execution traces into Vertex AI telemetry storage. This data populates the **Sessions** and **Traces** tabs continuously.
+   * **Evaluation experiments**: Logging session telemetry does not trigger an automated evaluation run. Evaluations require an explicit evaluation dataset or target selection to compare against ground truth or evaluate with model-based metrics.
 
-3. **Transport and endpoint normalization**:
-   * Evaluators accept `--api-endpoint` overrides and strip trailing slashes automatically.
-   * Evaluators strip redundant `/v1beta1` or `/v1` version suffixes to avoid duplicate path segments.
-   * Empty or whitespace environment variables cleanly fall back to secure default states.
-   * Registrations accept standard HTTP 2xx success status responses including 200, 201, and 202.
+2. **Console UI data layer (`AgentEvaluationExperimentTable`)**:
+   * The Agent Engine Console's **Evaluation** tab renders `AgentEvaluationExperimentTable`, which displays `EvaluationExperiment` entities queried through `EvaluationManagementService.ListEvaluationExperiments` filtered by `labels."vertex-ai-evaluation-agent-engine-id"#<agentEngineId>`.
+   * Public callers cannot create `EvaluationExperiment` resources directly via REST because the method `CreateEvaluationExperiment` has the restriction `v1beta1,internal,ui` (`Method not visible to labels: {PUBLIC}`).
+   * The Cloud Console manages `EvaluationExperiment` resources through its internal GraphQL UI proxy when users initiate evaluations from the UI.
+
+3. **Evaluating tracked sessions in the Console**:
+   * To evaluate the sessions recorded in the **Sessions** tab, navigate to the Agent Engine's **Evaluation** tab.
+   * Click **+ New experiment**.
+   * In the evaluation subtask drawer, choose **Sessions** (or **Traces**) as the evaluation target.
+   * Select recorded sessions and configure desired metrics (groundedness, hallucination rate, and tool accuracy).
+   * Submit the evaluation. The resulting run and scorecard populate the **Evaluation > Experiments** table natively.
+
+4. **CI/CD canary verification in Vertex AI Experiments**:
+   * Automated verification during Cloud Deploy rollouts records directly into **Vertex AI Experiments** (`conductor-v3-prod-canary-eval` in `aiplatform.MetadataStore`).
+   * These runs are viewable in the Google Cloud Console under **Vertex AI > Experiments** (`https://console.cloud.google.com/vertex-ai/experiments?project=riccardo-blog-test-v1`).
+

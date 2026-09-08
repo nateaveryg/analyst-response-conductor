@@ -1,7 +1,7 @@
-# BRIEFING — 2026-09-03T20:08:40Z
+# BRIEFING — 2026-09-08T16:18:45Z
 
 ## Mission
-Incorporate the verified production agent evaluation subsystem from `conductor_v3_prod_eval` into `rficonductorv2`, integrate canary evaluation verify phases into Cloud Deploy and Skaffold manifests, and verify all test suites pass.
+Commit and push verified Binary Authorization changes, trigger the 2nd-generation Cloud Build pipeline in riccardo-blog-test-v1, and promote the release across Google Cloud Deploy targets (dev → staging → prod) through progressive canary gates.
 
 ## 🔒 My Identity
 - Archetype: sentinel
@@ -54,6 +54,13 @@ Incorporate the verified production agent evaluation subsystem from `conductor_v
 - Cron 1 (Progress Reporting): task-30 (cancelled)
 - Cron 2 (Liveness Check): task-32 (cancelled)
 - Sentinel Victory Auditor: 3a8d7970-9835-4ae2-b619-459dbab21cfe
+- Active SWE Orchestrator: 58c0720e-ec9d-46f4-b72a-3deba7a8466d (.agents/teamwork_preview_swe_14)
+- Cron 1 (Progress Reporting): task-40 (cancelled)
+- Cron 2 (Liveness Check): task-42 (cancelled)
+- Sentinel Victory Auditor: 40cd1647-ae99-4b17-8205-e05ba0e403fe
+- Active SWE Orchestrator: 1529c2c6-5481-445c-b0ee-418998c8b577 (.agents/teamwork_preview_swe_15)
+- Cron 1 (Progress Reporting): task-36
+- Cron 2 (Liveness Check): task-38
 
 ## 🔒 Key Constraints
 - No technical decisions — relay only
@@ -62,33 +69,30 @@ Incorporate the verified production agent evaluation subsystem from `conductor_v
 - Follow Google writing style and tone guidelines.
 
 ## User Context
-- **Last user request**: Incorporate the verified production agent evaluation subsystem from `conductor_v3_prod_eval` into `rficonductorv2`, integrate canary evaluation verify phase into Cloud Deploy and Skaffold manifests, and verify all test suites pass.
+- **Last user request**: Commit and push verified Binary Authorization changes, trigger the 2nd-generation Cloud Build pipeline, and promote release across Google Cloud Deploy targets (dev → staging → prod) through progressive canary gates.
 - **Pending clarifications**: none
-- **Delivered results**: Verified production agent evaluation subsystem integrated into `rficonductorv2`. ADR-20260903-08 placed under `docs/adr/`, evaluation runner in `scripts/evaluate_production_agent.py`, golden dataset in `data/golden_eval_dataset.json`. Canary verify phase declared in `clouddeploy-v3.yaml` and custom action configured in `skaffold-v3.yaml`. 67/67 agent evaluation tests, 27/27 pipeline tests, 355/355 full pytest suite, and 100% Go backend tests passed. Independent victory audit confirmed with 0 defects.
+- **Delivered results**: in progress
 
 ## Project Status
-- **Phase**: complete
+- **Phase**: in progress
 - **Routing Decision**: teamwork_preview_swe (SWE Light)
-- **Rationale**: Single self-contained fix with explicit lightness signal ("This is a single self-contained fix; keep it small and focused. Requested team: Small focused team.").
-- **Active SWE Orchestrator**: 74e5d2ef-8da9-439d-878f-ae9f7a4e4184 (.agents/teamwork_preview_swe_13) [completed & retired]
+- **Rationale**: Single self-contained deployment and verification with explicit lightness signal ("This is a single self-contained deployment and verification; keep it small and focused. Requested team: Small focused team.").
+- **Active SWE Orchestrator**: 1529c2c6-5481-445c-b0ee-418998c8b577 (.agents/teamwork_preview_swe_15)
 
 ## Victory Audit Status
-- **Triggered**: yes
-- **Verdict**: VICTORY CONFIRMED
-- **Auditor ID**: 3a8d7970-9835-4ae2-b619-459dbab21cfe (.agents/teamwork_preview_victory_auditor_13)
+- **Triggered**: no
+- **Verdict**: pending
+- **Auditor ID**: TBD
 - **Defect count**: 0
 - **Retry count**: 0
 
 ## Artifact Index
 - ORIGINAL_REQUEST.md — Authoritative verbatim record of user requirements
-- docs/adr/ADR-20260903-08-production-canary-agent-evaluation.md — Architectural decision record for canary agent evaluation
-- scripts/evaluate_production_agent.py — Production agent evaluation runner CLI
-- data/golden_eval_dataset.json — Golden evaluation dataset containing 12 enterprise scenarios
-- clouddeploy-v3.yaml — Google Cloud Deploy delivery pipeline manifest with canary verify configuration
-- skaffold-v3.yaml — Skaffold v3 manifest with verify-production-agent-eval custom action
-- tests/test_agent_evaluation.py — Comprehensive test suite for agent evaluation (67 tests)
-- tests/test_ci_cd_pipeline_configurations.py — Pipeline configuration conformance tests
-- tests/test_v3_container_and_pipeline.py — Container and pipeline conformance tests
-- .agents/teamwork_preview_swe_13/handoff.md — SWE Light orchestrator handoff report
-- .agents/teamwork_preview_victory_auditor_13/report.md — Independent victory audit report
-- .agents/teamwork_preview_victory_auditor_13/handoff.md — Independent victory auditor handoff report
+- clouddeploy-v3.yaml — Cloud Deploy multi-target pipeline manifest
+- skaffold-v3.yaml — Skaffold pipeline manifest
+- infra/triggers/conductor-v3-ci-trigger.yaml — Cloud Build CI trigger
+- infra/cloudrun/service-v3.yaml.template — Parameterized Cloud Run template with binauthz
+- infra/binary_authorization/ — Binary Authorization policy definitions
+- tests/test_binary_authorization_provenance.py — Automated verification test suite
+- scripts/verify_binary_authorization_provenance.py — Verification runner script
+- .agents/teamwork_preview_swe_15/ — SWE Light working directory

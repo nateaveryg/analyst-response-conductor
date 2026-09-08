@@ -1,0 +1,13 @@
+# Binary Authorization Platform Policy for Cloud Run
+# Enforces Google Cloud Build SLSA Level 3 container provenance
+name: "projects/riccardo-blog-test-v1/platforms/cloudRun/policies/conductor-built-by-cloud-build"
+description: "Platform policy enforcing Cloud Build SLSA provenance for Conductor v3 Cloud Run services"
+cloudRunPolicy:
+  allowlistPatterns: []
+  rule:
+    evaluationMode: REQUIRE_ATTESTATION
+    enforcementMode: ENFORCED_BLOCK_AND_AUDIT_LOG
+    requiredAttestors:
+      - id: "built-by-cloud-build"
+        attestationNote: "projects/riccardo-blog-test-v1/notes/built-by-cloud-build"
+

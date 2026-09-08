@@ -1,0 +1,24 @@
+# Cloud Monitoring Alerting Policy for Binary Authorization
+# Detects Cloud Run admission denials and emergency breakglass deployments
+displayName: "Binary Authorization: Cloud Run Admission Denials & Breakglass Alert"
+combiner: "OR"
+conditions:
+  - displayName: "Cloud Run Binary Authorization Breakglass or Denial Detected"
+    conditionMatchedLog:
+      filter: |-
+        logName="projects/riccardo-blog-test-v1/logs/cloudaudit.googleapis.com%2Factivity"
+        protoPayload.serviceName="run.googleapis.com"
+        (protoPayload.request.service.metadata.annotations."run.googleapis.com/binary-authorization-breakglass":* OR
+         protoPayload.status.code=9)
+documentation:
+  content: |
+    ## Binary Authorization Security Alert
+    A Cloud Run service deployment triggered a Binary Authorization security event.
+
+    - **Breakglass Detected**: Revision was deployed with emergency bypass annotation. Verify incident ID and notify SRE on-call.
+    - **Admission Denied**: Deployment was blocked because container lacks valid Cloud Build SLSA provenance.
+  mimeType: "text/markdown"
+alertStrategy:
+  notificationRateLimit:
+    period: "300s"
+enabled: true
