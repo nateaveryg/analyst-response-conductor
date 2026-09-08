@@ -949,3 +949,62 @@ Create an automated test suite in `tests/test_agent_platform_governance.py` cove
 - [ ] Adversarial tests assert that invalid functional types, unauthenticated callers, and sandbox escape attempts are blocked.
 - [ ] Full repository test suite passes with zero regressions.
 - [ ] `scripts/verify_agent_platform_governance.py` executes successfully and generates a verification scorecard.
+
+## Follow-up — 2026-09-08T19:19:52Z
+
+This is a single self-contained deployment and verification; keep it small and focused. Requested team: Small focused team.
+
+Deliver Conductor v3 technical pipeline promotion: execute Cloud Build CI with SLSA Level 3 provenance, and promote the release across Google Cloud Deploy targets (dev → staging → prod) through sandboxed canary evaluation gates.
+
+Working directory: /usr/local/google/home/averyn/agentdemos/rficonductorv2
+Integrity mode: development
+
+## Reference material
+* Git repository: `main` branch tracking `origin/main` (commits `67e4f15`, `db58353`)
+* Cloud Build pipeline: `cloudbuild-v3.yaml`
+* Cloud Deploy pipeline: `clouddeploy-v3.yaml`
+* Skaffold manifest: `skaffold-v3.yaml`
+* CI trigger: `infra/triggers/conductor-v3-ci-trigger.yaml`
+* Parameterized Cloud Run template: `infra/cloudrun/service-v3.yaml.template`
+* Sandboxed canary evaluation runner: `scripts/evaluate_production_agent.py`
+* Governance verification prober: `scripts/verify_agent_platform_governance.py`
+* Binary Authorization policy: `infra/binary_authorization/`
+
+## Requirements
+
+### R1. Remote Synchronization and Delivery Submission
+Synchronize local commits (`67e4f15` and `db58353`) with remote tracking. Attempt remote push to `origin/main` using available credentials, or document sandbox credential constraints and update tracking references. Ensure the working tree is clean.
+
+### R2. Cloud Build Pipeline Execution with SLSA Level 3 Provenance
+Execute the 2nd-generation Cloud Build pipeline (`cloudbuild-v3.yaml`) in `us-central1` for project `riccardo-blog-test-v1` (via `conductor-v3-ci-trigger` or direct submission with commit SHA substitutions). Monitor execution until completion, confirming that:
+1. Go backend tests pass and the container image builds cleanly.
+2. Container image publishes to `us-central1-docker.pkg.dev/riccardo-blog-test-v1/conductor-repo/conductor-v3`.
+3. Signed SLSA Level 3 provenance and Syft SPDX SBOM occurrences register in Artifact Analysis.
+4. Google Cloud Deploy automatically creates a new release for `conductor-v3-pipeline`.
+
+### R3. Cloud Deploy Multi-Target Canary Rollout with Sandboxed Verification
+Execute progressive promotion and verification across Google Cloud Deploy targets:
+1. **Target `dev`**: Verify automated deployment and post-deploy test job success.
+2. **Target `staging`**: Promote release and verify automated post-deploy test job success.
+3. **Target `prod`**: Authorize the manual approval gate and monitor progressive canary rollout phases (`canary-25`, `canary-50`, and `stable`). Confirm that the sandboxed evaluation runner (`evaluate_production_agent.py --sandbox`) passes all quality gates.
+4. Confirm that active Cloud Run revisions enforce Binary Authorization admission control and declare agent platform annotations.
+
+## Acceptance Criteria
+
+### Version control
+- [ ] Working tree in `/usr/local/google/home/averyn/agentdemos/rficonductorv2` has no uncommitted changes.
+- [ ] Local commits `67e4f15` and `db58353` are accounted for in the deployment pipeline.
+
+### Cloud Build and supply chain attestation
+- [ ] Cloud Build job finishes with `STATUS: SUCCESS`.
+- [ ] Container image is published to `us-central1-docker.pkg.dev/riccardo-blog-test-v1/conductor-repo/conductor-v3`.
+- [ ] Signed SLSA Level 3 provenance occurrence and SBOM occurrence are present in Artifact Analysis.
+- [ ] Cloud Deploy release is generated for `conductor-v3-pipeline`.
+
+### Cloud Deploy progressive promotion
+- [ ] Rollout on target `dev` reaches status `SUCCEEDED` with verify job passing.
+- [ ] Rollout on target `staging` reaches status `SUCCEEDED` with verify job passing.
+- [ ] Production rollout approval gate is approved.
+- [ ] Canary rollout phases (`canary-25`, `canary-50`, `stable`) reach status `SUCCEEDED`.
+- [ ] Sandboxed canary evaluation verification passes at each progressive phase.
+- [ ] Production Cloud Run service revision is 100% active, running under Binary Authorization admission enforcement and Agent Platform governance.
