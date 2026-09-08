@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -23,13 +24,17 @@ type AgentEngineClient interface {
 
 // ClientConfig holds configuration for the AgentEngineClient.
 type ClientConfig struct {
-	ProjectID          string
-	Location           string
-	ModelName          string
-	EndpointURL        string
-	AuthToken          string
-	HTTPClient         *http.Client
-	EmbeddedReasoning  bool
+	ProjectID           string
+	Location            string
+	ModelName           string
+	EndpointURL         string
+	AuthToken           string
+	SpiffeID            string
+	IAPToken            string
+	EgressFilterEnabled bool
+	AllowedDomains      []string
+	HTTPClient          *http.Client
+	EmbeddedReasoning   bool
 }
 
 // DefaultTaxonomies maps evaluation taxonomy categories to rubrics and standards.
@@ -165,11 +170,42 @@ func (c *vertexAgentEngineClient) determineRouting(prompt string) (string, strin
 	return category, assignedSME, conf
 }
 
+func (c *vertexAgentEngineClient) validateEgressDestination(rawURL string) error {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return fmt.Errorf("invalid egress destination URL: %w", err)
+	}
+	hostname := strings.ToLower(u.Hostname())
+	allowedSuffixes := []string{
+		".googleapis.com",
+		".run.app",
+		"localhost",
+		"127.0.0.1",
+	}
+	for _, domain := range c.config.AllowedDomains {
+		if domain != "" {
+			allowedSuffixes = append(allowedSuffixes, strings.ToLower(domain))
+		}
+	}
+	for _, suffix := range allowedSuffixes {
+		if hostname == suffix || strings.HasSuffix(hostname, suffix) {
+			return nil
+		}
+	}
+	return fmt.Errorf("egress blocked by Unified Access Policy: destination host %q is not in allowed domain list", hostname)
+}
+
 func (c *vertexAgentEngineClient) Query(ctx context.Context, req QueryRequest) (*QueryResponse, error) {
 	start := time.Now()
 
 	// If remote endpoint URL is provided and not in embedded mode, execute HTTP request
 	if c.config.EndpointURL != "" && !c.config.EmbeddedReasoning {
+		if c.config.EgressFilterEnabled {
+			if err := c.validateEgressDestination(c.config.EndpointURL); err != nil {
+				return nil, err
+			}
+		}
+
 		payloadBytes, err := json.Marshal(req)
 		if err != nil {
 			return nil, fmt.Errorf("failed to marshal query request: %w", err)
@@ -182,6 +218,12 @@ func (c *vertexAgentEngineClient) Query(ctx context.Context, req QueryRequest) (
 		httpReq.Header.Set("Content-Type", "application/json")
 		if c.config.AuthToken != "" {
 			httpReq.Header.Set("Authorization", "Bearer "+c.config.AuthToken)
+		}
+		if c.config.SpiffeID != "" {
+			httpReq.Header.Set("X-Goog-Spiffe-Id", c.config.SpiffeID)
+		}
+		if c.config.IAPToken != "" {
+			httpReq.Header.Set("X-Goog-Iap-Jwt-Assertion", c.config.IAPToken)
 		}
 
 		resp, err := c.http.Do(httpReq)

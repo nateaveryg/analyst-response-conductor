@@ -1,0 +1,55 @@
+# Google Cloud Unified Access Policy (UAP) for Agent Gateway Egress
+# Enforces fine-grained Common Expression Language (CEL) authorization
+# for Agent Gateway calls to Vertex AI Reasoning Engine and MCP Servers via IAP.
+apiVersion: accesscontextmanager.googleapis.com/v1
+kind: AccessLevel
+metadata:
+  name: accessPolicies/105792947502/accessLevels/agent_gateway_uap
+  annotations:
+    security.cloud.google.com/policy-type: unified-access-policy
+    security.cloud.google.com/enforcement-tier: strict-egress
+spec:
+  title: "Conductor v3 Agent Gateway Unified Access Policy"
+  description: "Enforces SPIFFE identity attestation and CEL egress filtering for agent platform communication"
+  custom:
+    expr:
+      expression: >-
+        request.auth.claims.iss == "https://accounts.google.com" &&
+        (request.headers.exists(h, h == "x-goog-spiffe-id") &&
+         request.headers["x-goog-spiffe-id"].startsWith("spiffe://riccardo-blog-test-v1.run.app/ns/")) &&
+        (destination.service == "aiplatform.googleapis.com" ||
+         destination.service == "iap.googleapis.com" ||
+         destination.service.endsWith(".run.app"))
+---
+# Declarative Egress Security Filter Specification for Agent Gateway
+apiVersion: security.cloud.google.com/v1alpha1
+kind: EgressSecurityFilter
+metadata:
+  name: conductor-v3-agent-egress-filter
+  namespace: conductor-v3
+  labels:
+    app: conductor-v3
+    tier: agent-gateway
+spec:
+  enforcementMode: ENFORCE
+  identityValidation:
+    spiffeTrustDomain: "riccardo-blog-test-v1.run.app"
+    requireSpiffeHeader: true
+    requireIapJwtAssertion: true
+  allowedDestinations:
+    - protocol: HTTPS
+      service: "aiplatform.googleapis.com"
+      pathPrefix: "/v1beta1/projects/riccardo-blog-test-v1/locations/us-central1/reasoningEngines/"
+      description: "Vertex AI Reasoning Engine microVMs"
+    - protocol: HTTPS
+      service: "us-central1-aiplatform.googleapis.com"
+      pathPrefix: "/v1/projects/riccardo-blog-test-v1/locations/us-central1/evaluationRuns"
+      description: "Vertex AI Evaluation Runs and Experiments"
+    - protocol: HTTPS
+      hostSuffix: ".run.app"
+      requireIapOidcToken: true
+      description: "Cloud Run hosted MCP Servers protected by IAP"
+  deniedDestinations:
+    - cidr: "0.0.0.0/0"
+      protocol: ALL
+      description: "Block unvetted public internet egress from Agent Gateway runtime"

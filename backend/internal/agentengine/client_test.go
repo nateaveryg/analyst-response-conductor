@@ -2,6 +2,8 @@ package agentengine
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -161,3 +163,86 @@ func TestVertexAgentEngineClient_EvaluateResponse(t *testing.T) {
 		}
 	})
 }
+
+func TestVertexAgentEngineClient_UnifiedAccessPolicyEgressFiltering(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("Blocked egress to unapproved external domain", func(t *testing.T) {
+		client := NewClient(ClientConfig{
+			EndpointURL:         "https://unauthorized-external-api.com/v1",
+			EgressFilterEnabled: true,
+			EmbeddedReasoning:   false,
+		})
+
+		_, err := client.Query(ctx, QueryRequest{Prompt: "test prompt"})
+		if err == nil {
+			t.Fatalf("expected error for unauthorized egress destination, got nil")
+		}
+		if !strings.Contains(err.Error(), "Unified Access Policy") {
+			t.Errorf("expected Unified Access Policy error, got: %v", err)
+		}
+	})
+
+	t.Run("Allowed egress to Cloud Run domain", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			w.Write([]byte(`{"status":"success","response":"allowed","category":"CNAPP"}`))
+		}))
+		defer server.Close()
+
+		client := NewClient(ClientConfig{
+			EndpointURL:         server.URL,
+			EgressFilterEnabled: true,
+			EmbeddedReasoning:   false,
+			AllowedDomains:      []string{"127.0.0.1"},
+		})
+
+		resp, err := client.Query(ctx, QueryRequest{Prompt: "test prompt"})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if resp.Status != "success" {
+			t.Errorf("expected success, got %s", resp.Status)
+		}
+	})
+}
+
+func TestVertexAgentEngineClient_SpiffeHeaderPropagation(t *testing.T) {
+	var capturedSpiffe string
+	var capturedIAP string
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		capturedSpiffe = r.Header.Get("X-Goog-Spiffe-Id")
+		capturedIAP = r.Header.Get("X-Goog-Iap-Jwt-Assertion")
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte(`{"status":"success","response":"authenticated"}`))
+	}))
+	defer server.Close()
+
+	expectedSpiffe := "spiffe://riccardo-blog-test-v1.run.app/ns/conductor-v3/sa/gateway-sa"
+	expectedIAP := "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.dummy_iap_jwt_payload"
+
+	client := NewClient(ClientConfig{
+		EndpointURL:         server.URL,
+		SpiffeID:            expectedSpiffe,
+		IAPToken:            expectedIAP,
+		EgressFilterEnabled: true,
+		AllowedDomains:      []string{"127.0.0.1"},
+		EmbeddedReasoning:   false,
+	})
+
+	_, err := client.Query(context.Background(), QueryRequest{Prompt: "test"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if capturedSpiffe != expectedSpiffe {
+		t.Errorf("expected X-Goog-Spiffe-Id %q, got %q", expectedSpiffe, capturedSpiffe)
+	}
+	if capturedIAP != expectedIAP {
+		t.Errorf("expected X-Goog-Iap-Jwt-Assertion %q, got %q", expectedIAP, capturedIAP)
+	}
+}
+

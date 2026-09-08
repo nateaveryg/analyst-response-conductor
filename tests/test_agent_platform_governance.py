@@ -119,6 +119,23 @@ class TestDeclarativeManifestGovernance:
         valid, errors = AgentPlatformAdmissionController.validate_service_manifest(svc)
         assert valid, f"{rel_path} admission validation failed: {errors}"
 
+        # Assert Binary Authorization admission rule
+        annotations = svc.get("metadata", {}).get("annotations", {})
+        assert annotations.get("run.googleapis.com/binary-authorization") == "default", (
+            f"{rel_path} metadata.annotations missing 'run.googleapis.com/binary-authorization: default'"
+        )
+
+        # Assert AppHub metadata compliance per R1.2
+        assert annotations.get("apphub.cloud.google.com/functional-type") == "agent", (
+            f"{rel_path} metadata.annotations missing 'apphub.cloud.google.com/functional-type: agent'"
+        )
+        assert "apphub.cloud.google.com/display-name" in annotations, (
+            f"{rel_path} metadata.annotations missing 'apphub.cloud.google.com/display-name'"
+        )
+        assert "apphub.cloud.google.com/description" in annotations, (
+            f"{rel_path} metadata.annotations missing 'apphub.cloud.google.com/description'"
+        )
+
     def test_clouddeploy_pipeline_and_targets_conformance(self):
         """Validates DeliveryPipeline and Targets in clouddeploy-v3.yaml declare agent metadata."""
         cd_path = REPO_ROOT / "clouddeploy-v3.yaml"

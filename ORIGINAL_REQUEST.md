@@ -1008,3 +1008,60 @@ Execute progressive promotion and verification across Google Cloud Deploy target
 - [ ] Canary rollout phases (`canary-25`, `canary-50`, `stable`) reach status `SUCCEEDED`.
 - [ ] Sandboxed canary evaluation verification passes at each progressive phase.
 - [ ] Production Cloud Run service revision is 100% active, running under Binary Authorization admission enforcement and Agent Platform governance.
+
+## Follow-up — 2026-09-08T20:58:41Z
+
+This is a single self-contained verification and rehearsal; keep it small and focused. Requested team: Small focused team.
+
+Execute an end-to-end Dev2Prod pipeline rehearsal across all stages (developer inception, supply chain attestations, Binary Authorization, Agent Platform governance, UAP egress filtering, AutoCloud rollout review, and breakglass alerting) to validate live telemetry and produce an empirical audit scorecard.
+
+Working directory: /usr/local/google/home/averyn/agentdemos/rficonductorv2
+Integrity mode: development
+
+## Reference material
+* Master plan: file:///usr/local/google/home/averyn/.gemini/jetski/brain/89fdaa72-fca3-41b5-af45-924efca592e0/pipeline_remaining_work_plan.md
+* Implementation guide: file:///usr/local/google/home/averyn/.gemini/jetski/brain/89fdaa72-fca3-41b5-af45-924efca592e0/walkthrough.md
+* Provenance prober: `scripts/verify_binary_authorization_provenance.py`
+* Agent governance prober: `scripts/verify_agent_platform_governance.py`
+* AutoCloud rollout review: `scripts/evaluate_autocloud_rollout.py`
+* Breakglass alerting prober: `scripts/verify_breakglass_alerting.py`
+* Canary evaluation runner: `scripts/evaluate_production_agent.py`
+
+## Requirements
+
+### R1. Pipeline Stage & Manifest Integrity Validation
+Validate the syntactic and architectural compliance of all declarative manifests across the pipeline:
+1. Cloud Workstations specifications (`infra/workstations/`) for private IP routing and CMEK encryption.
+2. Cloud Run frontend and backend services (`infra/cloudrun/`) for Binary Authorization admission rules and AppHub metadata.
+3. Unified Access Policy (`infra/security/unified_access_policy.yaml`) for CEL token bindings and egress destination filters.
+4. Binary Authorization alerting policy (`infra/binary_authorization/alerting-policy.yaml`) for notification channel bindings.
+
+### R2. Live Telemetry & Governance Prober Execution
+Execute the full battery of automated governance probers and verification suites against live and synthetic endpoints:
+1. Run `scripts/verify_binary_authorization_provenance.py --live` to verify SLSA Level 3 attestations and Syft SPDX SBOMs.
+2. Run `scripts/verify_agent_platform_governance.py --live` to verify `--functional-type agent` declarations and SPIFFE identity propagation.
+3. Run `scripts/evaluate_autocloud_rollout.py` to evaluate error rates, P99 latency, groundedness, and security constraints.
+4. Run `scripts/verify_breakglass_alerting.py --live` to verify Cloud Audit Log filtering and HTTP 412 denial detection.
+5. Run the full pytest test suite (`tests/`) and Go unit tests (`backend/...`) to guarantee zero regressions.
+
+### R3. Empirical Audit Scorecard & Rehearsal Report Generation
+Generate an executive-ready Dev2Prod Rehearsal Audit Report (`docs/dev2prod_rehearsal_audit_scorecard.md`) containing:
+1. Executive summary of pipeline health across all 5 governance tracks.
+2. Empirical telemetry table recording execution times, check statuses, and pass/fail verdicts.
+3. SLA compliance evaluation (error rate, P99 latency, groundedness score, adversarial rejection rate).
+4. Concrete operational recommendations for the Nokia EBC demo and Cloud Deploy release cut.
+
+## Acceptance Criteria
+
+### Automated test & prober execution
+- [ ] Full repository pytest test suite passes with 100% success (568+ passed, 0 failures).
+- [ ] Go backend unit test suite passes with 100% success (`TestVertexAgentEngineClient_*`).
+- [ ] `verify_binary_authorization_provenance.py` executes with all checks passing.
+- [ ] `verify_agent_platform_governance.py` executes with all checks passing.
+- [ ] `evaluate_autocloud_rollout.py` executes with 5/5 checks passing and emits an `ADVANCE` decision.
+- [ ] `verify_breakglass_alerting.py` executes with 5/5 checks passing.
+
+### Audit report deliverable
+- [ ] Audit scorecard file `docs/dev2prod_rehearsal_audit_scorecard.md` is authored and formatted according to Google writing style standards.
+- [ ] Report documents commit SHA `efb80b4`, project `riccardo-blog-test-v1`, and region `us-central1`.
+- [ ] Report includes empirical latency, groundedness, and error rate metrics.

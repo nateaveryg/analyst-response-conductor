@@ -1,6 +1,6 @@
 # Binary Authorization for Cloud Run: Verification scorecard
 
-> **Evaluation timestamp:** `2026-09-08T20:22:49.568237+00:00`  
+> **Evaluation timestamp:** `2026-09-08T21:45:14.228499+00:00`  
 > **Target project:** `riccardo-blog-test-v1`  
 > **Target region:** `us-central1`  
 > **Execution mode:** `LIVE (Google Cloud Platform & Admission Engine)`  
@@ -38,7 +38,7 @@ The admission control policy strictly enforces that only container images built 
 - **Verification Observations:**
   * infra/binary_authorization/binauthz-policy.yaml exists (1412 bytes)
   * infra/binary_authorization/platform-policy.yaml exists (602 bytes)
-  * infra/binary_authorization/alerting-policy.yaml exists (1164 bytes)
+  * infra/binary_authorization/alerting-policy.yaml exists (1271 bytes)
   * service-v3.yaml.template declares run.googleapis.com/binary-authorization: default
 
 ### V-02: GCP Binary Authorization policy and attestor verification

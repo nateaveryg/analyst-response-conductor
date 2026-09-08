@@ -1,0 +1,20 @@
+# Cloud Workstations Cluster for Conductor v3 Enterprise Developer Inception
+# Configured for Sovereign 3GPP Telecom Compliance and Private Network Routing
+apiVersion: workstations.cloud.google.com/v1
+kind: WorkstationCluster
+metadata:
+  name: conductor-v3-workstation-cluster
+  labels:
+    app: conductor-v3
+    tier: developer-inception
+    environment: enterprise-telecom
+    sovereignty-level: 3gpp-compliant
+spec:
+  network: "projects/riccardo-blog-test-v1/global/networks/conductor-v3-vpc"
+  subnetwork: "projects/riccardo-blog-test-v1/regions/us-central1/subnetworks/workstation-subnet"
+  privateClusterConfig:
+    enablePrivateEndpoint: true
+    allowedSharedManagementSubnet: "10.128.0.0/20"
+  annotations:
+    workstations.cloud.google.com/vpc-sc-perimeter: "projects/riccardo-blog-test-v1/accessPolicies/telecom_perimeter"
+    workstations.cloud.google.com/sovereign-control: "eu-sovereign-approved"

@@ -48,8 +48,10 @@ executionConfigs:
       - RENDER
       - DEPLOY
       - VERIFY
+    workerPool: projects/riccardo-blog-test-v1/locations/us-central1/workerPools/cloudbuild-workerpool
     serviceAccount: 105792947502-compute@developer.gserviceaccount.com
     artifactStorage: gs://us-central1.deploy-artifacts.riccardo-blog-test-v1.appspot.com
+    executionTimeout: 600s
 ---
 apiVersion: deploy.cloud.google.com/v1
 kind: Target
@@ -66,8 +68,10 @@ executionConfigs:
       - RENDER
       - DEPLOY
       - VERIFY
+    workerPool: projects/riccardo-blog-test-v1/locations/us-central1/workerPools/cloudbuild-workerpool
     serviceAccount: 105792947502-compute@developer.gserviceaccount.com
     artifactStorage: gs://us-central1.deploy-artifacts.riccardo-blog-test-v1.appspot.com
+    executionTimeout: 600s
 ---
 apiVersion: deploy.cloud.google.com/v1
 kind: Target
@@ -85,8 +89,10 @@ executionConfigs:
       - RENDER
       - DEPLOY
       - VERIFY
+    workerPool: projects/riccardo-blog-test-v1/locations/us-central1/workerPools/cloudbuild-workerpool
     serviceAccount: 105792947502-compute@developer.gserviceaccount.com
     artifactStorage: gs://us-central1.deploy-artifacts.riccardo-blog-test-v1.appspot.com
+    executionTimeout: 600s
 ---
 apiVersion: deploy.cloud.google.com/v1
 kind: Automation

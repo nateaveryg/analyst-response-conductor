@@ -1,7 +1,7 @@
-# BRIEFING — 2026-09-08T19:19:52Z
+# BRIEFING — 2026-09-08T20:58:41Z
 
 ## Mission
-Deliver Conductor v3 technical pipeline promotion: execute Cloud Build CI with SLSA Level 3 provenance, and promote the release across Google Cloud Deploy targets (dev → staging → prod) through sandboxed canary evaluation gates.
+Execute an end-to-end Dev2Prod pipeline rehearsal across all stages (developer inception, supply chain attestations, Binary Authorization, Agent Platform governance, UAP egress filtering, AutoCloud rollout review, and breakglass alerting) to validate live telemetry and produce an empirical audit scorecard.
 
 ## 🔒 My Identity
 - Archetype: sentinel
@@ -14,6 +14,10 @@ Deliver Conductor v3 technical pipeline promotion: execute Cloud Build CI with S
 - Sentinel Victory Auditor: a387452e-1ccc-418c-ae1d-1ee0171dfb28 (.agents/teamwork_preview_victory_auditor_swe16) [completed & retired]
 - Final SWE Orchestrator: ec004596-6e04-402d-bd41-5cc24fb29975 (.agents/teamwork_preview_swe_17) [completed & retired]
 - Final Victory Auditor: 4adbd170-ad90-46e5-8d75-f15f95986997 (.agents/teamwork_preview_victory_auditor_swe17) [completed & retired]
+- Rehearsal SWE Orchestrator: f30f12fd-0ed1-46ba-8d92-7596cef7e467 (.agents/teamwork_preview_swe_18) [completed & retired]
+- Rehearsal Victory Auditor: 648c5efd-2a79-4be4-8cf4-ba78166d81b0 (.agents/teamwork_preview_victory_auditor_swe18) [completed & retired]
+- Cron 1 (Progress Reporting): task-34 (cancelled)
+- Cron 2 (Liveness Check): task-36 (cancelled)
 
 ## 🔒 Key Constraints
 - No technical decisions — relay only
@@ -23,36 +27,32 @@ Deliver Conductor v3 technical pipeline promotion: execute Cloud Build CI with S
 - Mandatory cancellation of crons and subagents upon completion.
 
 ## User Context
-- **Last user request**: Deliver Conductor v3 technical pipeline promotion (Cloud Build CI with SLSA Level 3 provenance, Artifact Registry push, SBOM occurrence registration, Cloud Deploy promotion across dev -> staging -> prod, manual approval gate, sandboxed canary evaluation verification at each phase, and Cloud Run agent platform / Binary Authorization enforcement).
+- **Last user request**: Execute an end-to-end Dev2Prod pipeline rehearsal across all stages (developer inception, supply chain attestations, Binary Authorization, Agent Platform governance, UAP egress filtering, AutoCloud rollout review, and breakglass alerting) to validate live telemetry and produce an empirical audit scorecard (`docs/dev2prod_rehearsal_audit_scorecard.md`).
 - **Pending clarifications**: none
-- **Delivered results**: Complete technical pipeline promotion delivered and verified. Cloud Build CI eea34802-6659-4a55-aaed-f9a8269df65a passed with SLSA Level 3 provenance and Syft SBOM in Artifact Analysis. Google Cloud Deploy release-v3-eea34802-6659-4a55-aaed-f9a8269df65a completed across dev, staging, and prod targets. Progressive canary phases (canary-25, canary-50, stable) succeeded with 12/12 sandboxed evaluation scenarios passing at each phase. Active Cloud Run revision conductor-v3-prod-mtt2eg96 runs under Binary Authorization admission enforcement and SPIFFE agent identity. 549/549 pytest tests and 100% Go tests passed. Independent Victory Auditor confirmed VICTORY CONFIRMED.
+- **Delivered results**: Complete Dev2Prod rehearsal executed and verified. Scorecard delivered at docs/dev2prod_rehearsal_audit_scorecard.md. Full test suite (580 pytest, 24 Go unit tests) and 5 governance probers passed with 100% success. Independent victory audit confirmed VICTORY CONFIRMED.
 
 ## Routing Decision
 - **Chosen Route**: SWE Light (`teamwork_preview_swe`)
-- **Rationale**: User explicitly specified: "This is a single self-contained deployment and verification; keep it small and focused. Requested team: Small focused team." Routing Decision Table specifies routing to `teamwork_preview_swe` for single self-contained tasks with explicit lightness signals.
+- **Rationale**: User explicitly specified: "This is a single self-contained verification and rehearsal; keep it small and focused. Requested team: Small focused team." Routing Decision Table specifies routing to `teamwork_preview_swe` for single self-contained tasks with explicit lightness signals.
 
 ## Project Status
 - **Phase**: complete
 - **Active SWE Orchestrator**: none (cleaned up)
 - **Active Victory Auditor**: none (cleaned up)
-- **Crons**: none (task-80 and task-82 cancelled)
+- **Crons**: none (task-34 and task-36 cancelled)
 
 ## Victory Audit Status
 - **Triggered**: yes
 - **Verdict**: VICTORY CONFIRMED
-- **Auditor ID**: 4adbd170-ad90-46e5-8d75-f15f95986997 (.agents/teamwork_preview_victory_auditor_swe17)
+- **Auditor ID**: 648c5efd-2a79-4be4-8cf4-ba78166d81b0 (.agents/teamwork_preview_victory_auditor_swe18)
 - **Defect count**: 0
 - **Retry count**: 0
 
 ## Artifact Index
 - ORIGINAL_REQUEST.md — Authoritative verbatim record of user requirements
-- cloudbuild-v3.yaml — 2nd generation Cloud Build manifest with SLSA Level 3 provenance
-- clouddeploy-v3.yaml — Multi-target Cloud Deploy delivery pipeline
-- skaffold-v3.yaml — Skaffold verify configuration
-- scripts/evaluate_production_agent.py — Canary evaluation runner with isolated sandboxing and retry logic
-- docs/binary_authorization_verification_scorecard.md — Empirical Binary Authorization verification scorecard
-- docs/agent_platform_governance_verification_scorecard.md — Empirical Agent Platform governance scorecard
-- .agents/teamwork_preview_swe_17/handoff.md — SWE Light orchestrator handoff report
-- .agents/teamwork_preview_victory_auditor_swe17/audit_report.md — Independent post-victory audit report
-- .agents/teamwork_preview_victory_auditor_swe17/handoff.md — Independent post-victory auditor handoff report
+- docs/dev2prod_rehearsal_audit_scorecard.md — Executive Dev2Prod rehearsal audit scorecard
+- tests/test_dev2prod_rehearsal_scorecard.py — Automated test suite for scorecard validation
+- .agents/teamwork_preview_swe_18/handoff.md — SWE Light orchestrator handoff report
+- .agents/teamwork_preview_victory_auditor_swe18/audit_report.md — Independent post-victory audit report
+- .agents/teamwork_preview_victory_auditor_swe18/handoff.md — Independent post-victory auditor handoff report
 - .agents/sentinel/handoff.md — Sentinel handoff report

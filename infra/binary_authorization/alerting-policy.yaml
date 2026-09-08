@@ -21,4 +21,6 @@ documentation:
 alertStrategy:
   notificationRateLimit:
     period: "300s"
+notificationChannels:
+  - "projects/riccardo-blog-test-v1/notificationChannels/binauthz-breakglass-alerts"
 enabled: true
