@@ -81,9 +81,14 @@ class ContainerSpec:
             self.image_digest = self.image_digest.strip()
         if "@" in self.image_url:
             repo_part, digest_part = self.image_url.split("@", 1)
+            digest_part = digest_part.strip()
+            if self.image_digest and self.image_digest != digest_part:
+                raise ValueError(
+                    f"Conflicting digests specified in image URL ('{digest_part}') and image_digest ('{self.image_digest}')"
+                )
             self.image_url = repo_part.strip()
             if not self.image_digest:
-                self.image_digest = digest_part.strip()
+                self.image_digest = digest_part
 
     @property
     def full_resource_url(self) -> str:
@@ -109,9 +114,14 @@ class DeploymentRequest:
             self.image_digest = self.image_digest.strip()
         if "@" in self.image_url:
             repo_part, digest_part = self.image_url.split("@", 1)
+            digest_part = digest_part.strip()
+            if self.image_digest and self.image_digest != digest_part:
+                raise ValueError(
+                    f"Conflicting digests specified in image URL ('{digest_part}') and image_digest ('{self.image_digest}')"
+                )
             self.image_url = repo_part.strip()
             if not self.image_digest:
-                self.image_digest = digest_part.strip()
+                self.image_digest = digest_part
 
     def get_containers(self) -> List[ContainerSpec]:
         if self.containers:
@@ -201,19 +211,18 @@ class BinaryAuthorizationAdmissionController:
         system_patterns = [
             r"^gcr\.io/google-containers/.*",
             r"^gcr\.io/distroless/.*",
-            r"^us-docker\.pkg\.dev/google-containers/.*",
+            r"^(?:[a-z0-9\-]+-)?docker\.pkg\.dev/google-containers/.*",
         ] if global_mode == "ENABLE" else []
 
         allowlist = cloud_run_policy.get("allowlistPatterns", [])
 
         # Evaluate each container in the deployment request
         containers = request.get_containers()
-        all_matched_allowlist = True
-        all_matched_system = True
-        last_attested_by: List[str] = []
+        container_admission_records: List[str] = []
+        all_attestor_names: List[str] = []
 
         for c in containers:
-            # Container specification validation: image must be specified (cannot be bypassed by breakglass)
+            # Container specification validation: image must be specified (cannot be bypassed by breakglass or dry run)
             if not c.image_url or not c.image_url.strip():
                 return self._handle_denial(
                     request,
@@ -222,7 +231,7 @@ class BinaryAuthorizationAdmissionController:
                     allow_breakglass=False,
                 )
 
-            # Digest format validation (cannot be bypassed by breakglass)
+            # Digest format validation (cannot be bypassed by breakglass or dry run)
             if c.image_digest and not re.match(r"^sha256:[a-zA-Z0-9_\-]{16,}$", c.image_digest):
                 return self._handle_denial(
                     request,
@@ -233,9 +242,8 @@ class BinaryAuthorizationAdmissionController:
 
             # Global system policy
             if any(re.match(p, c.full_resource_url) or re.match(p, c.image_url) for p in system_patterns):
+                container_admission_records.append("system")
                 continue
-
-            all_matched_system = False
 
             # Custom allowlist patterns
             matched_custom_allowlist = False
@@ -246,12 +254,12 @@ class BinaryAuthorizationAdmissionController:
                     break
 
             if matched_custom_allowlist:
+                container_admission_records.append("allowlist")
                 continue
-
-            all_matched_allowlist = False
 
             # ALWAYS_ALLOW
             if evaluation_mode == EvaluationMode.ALWAYS_ALLOW:
+                container_admission_records.append("always_allow")
                 continue
 
             # ALWAYS_DENY
@@ -265,21 +273,38 @@ class BinaryAuthorizationAdmissionController:
             # REQUIRE_ATTESTATION
             if evaluation_mode == EvaluationMode.REQUIRE_ATTESTATION:
                 raw_occurrences = self.attestation_store.get(c.image_digest, []) if c.image_digest else []
-                # Attestation occurrences must have valid non-empty cryptographic signatures and key IDs
-                occurrences = [
-                    occ for occ in raw_occurrences
-                    if getattr(occ, "signature", None) and str(occ.signature).strip()
-                    and getattr(occ, "public_key_id", None) and str(occ.public_key_id).strip()
-                ]
+                # Attestation occurrences must have valid non-empty cryptographic signatures, key IDs,
+                # and matching resource URIs
+                valid_occurrences = []
+                for occ in raw_occurrences:
+                    if not (getattr(occ, "signature", None) and str(occ.signature).strip()):
+                        continue
+                    if not (getattr(occ, "public_key_id", None) and str(occ.public_key_id).strip()):
+                        continue
+                    res_uri = getattr(occ, "resource_uri", "") or ""
+                    norm_res = re.sub(r"^https?://", "", res_uri.strip())
+                    if not norm_res:
+                        continue
+                    # Match resource URI to container image and digest
+                    norm_target_repo = re.sub(r"^https?://", "", c.image_url.strip())
+                    if "@" in norm_res:
+                        occ_repo, occ_digest = norm_res.split("@", 1)
+                        if occ_repo != norm_target_repo or occ_digest != c.image_digest:
+                            continue
+                    else:
+                        if norm_res != norm_target_repo and not norm_res.startswith(norm_target_repo + ":"):
+                            continue
+                    valid_occurrences.append(occ)
+
                 missing_attestors = []
-                found_attestor_names = [occ.attestor for occ in occurrences]
+                found_attestor_names = [occ.attestor for occ in valid_occurrences]
 
                 for req in raw_attestors:
                     req_matched = False
                     if isinstance(req, dict):
                         req_id = req.get("id", "")
                         req_note = req.get("attestationNote", "")
-                        for occ in occurrences:
+                        for occ in valid_occurrences:
                             if req_id and (occ.attestor == req_id or occ.attestor.endswith("/" + req_id)):
                                 req_matched = True
                                 break
@@ -287,7 +312,7 @@ class BinaryAuthorizationAdmissionController:
                                 req_matched = True
                                 break
                     elif isinstance(req, str):
-                        for occ in occurrences:
+                        for occ in valid_occurrences:
                             if occ.attestor == req or occ.attestor.endswith("/" + req) or req.endswith("/" + occ.attestor):
                                 req_matched = True
                                 break
@@ -304,9 +329,12 @@ class BinaryAuthorizationAdmissionController:
                     )
                     return self._handle_denial(request, reason=reason, enforcement_mode=enforcement_mode)
 
-                last_attested_by = found_attestor_names
+                for name in found_attestor_names:
+                    if name not in all_attestor_names:
+                        all_attestor_names.append(name)
+                container_admission_records.append("attestation")
 
-        if all_matched_system and system_patterns and len(containers) > 0:
+        if len(containers) > 0 and all(r == "system" for r in container_admission_records):
             return AdmissionDecision(
                 verdict=EvaluationVerdict.ALLOW,
                 allowed=True,
@@ -314,7 +342,7 @@ class BinaryAuthorizationAdmissionController:
                 status_code=200,
             )
 
-        if all_matched_allowlist and allowlist:
+        if len(containers) > 0 and all(r == "allowlist" for r in container_admission_records):
             return AdmissionDecision(
                 verdict=EvaluationVerdict.ALLOW_ALLOWLIST,
                 allowed=True,
@@ -322,7 +350,7 @@ class BinaryAuthorizationAdmissionController:
                 status_code=200,
             )
 
-        if evaluation_mode == EvaluationMode.ALWAYS_ALLOW:
+        if len(containers) > 0 and all(r == "always_allow" for r in container_admission_records):
             return AdmissionDecision(
                 verdict=EvaluationVerdict.ALLOW,
                 allowed=True,
@@ -330,10 +358,18 @@ class BinaryAuthorizationAdmissionController:
                 status_code=200,
             )
 
+        if len(containers) > 0 and all(r == "attestation" for r in container_admission_records):
+            return AdmissionDecision(
+                verdict=EvaluationVerdict.ALLOW,
+                allowed=True,
+                explanation=f"Image has valid attestation by {all_attestor_names}" if len(containers) == 1 else f"All {len(containers)} container(s) have valid attestations by {all_attestor_names}",
+                status_code=200,
+            )
+
         return AdmissionDecision(
             verdict=EvaluationVerdict.ALLOW,
             allowed=True,
-            explanation=f"Image has valid attestation by {last_attested_by}" if last_attested_by else "All containers passed policy admission evaluation",
+            explanation=f"All {len(containers)} container(s) passed policy admission evaluation (attestations: {all_attestor_names})" if all_attestor_names else f"All {len(containers)} container(s) passed policy admission evaluation",
             status_code=200,
         )
 
@@ -418,7 +454,7 @@ class BinaryAuthorizationAdmissionController:
             "severity": "ERROR",
         }
 
-        if enforcement_mode == EnforcementMode.DRYRUN_AUDIT_LOG_ONLY:
+        if allow_breakglass and enforcement_mode == EnforcementMode.DRYRUN_AUDIT_LOG_ONLY:
             return AdmissionDecision(
                 verdict=EvaluationVerdict.DENY,
                 allowed=True,

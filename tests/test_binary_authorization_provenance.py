@@ -581,6 +581,93 @@ class TestAdmissionControllerEvaluation:
         assert c2.full_resource_url in req.full_resource_url
         assert "unused-single-image" not in req.full_resource_url
 
+    def test_global_system_policy_supports_regional_artifact_registry_domains(self, policy_config):
+        """Verifies regional Google-managed Artifact Registry domains are admitted under globalPolicyEvaluationMode."""
+        controller = BinaryAuthorizationAdmissionController(policy_dict=policy_config, attestation_store={})
+        for domain in ["europe-docker.pkg.dev", "asia-docker.pkg.dev", "us-docker.pkg.dev", "docker.pkg.dev"]:
+            request = DeploymentRequest(
+                service_name="conductor-v3-dev",
+                image_url=f"{domain}/google-containers/pause",
+                image_digest="sha256:1111222233334444555566667777888899990000aaaabbbbccccddddeeeeffff",
+                annotations={"run.googleapis.com/binary-authorization": "default"},
+            )
+            decision = controller.evaluate(request)
+            assert decision.allowed is True, f"Domain {domain} must be admitted under global system policy"
+            assert decision.status_code == 200
+            assert "global system policy" in decision.explanation
+
+    def test_container_spec_conflicting_embedded_and_explicit_digest_raises_error(self):
+        """ADVERSARIAL: ContainerSpec and DeploymentRequest reject conflicting embedded and explicit digests."""
+        embedded_digest = "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+        explicit_digest = "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+        full_url = f"us-central1-docker.pkg.dev/project/repo/image@{embedded_digest}"
+
+        with pytest.raises(ValueError, match="Conflicting digests"):
+            ContainerSpec(image_url=full_url, image_digest=explicit_digest)
+
+        with pytest.raises(ValueError, match="Conflicting digests"):
+            DeploymentRequest(
+                service_name="conductor-v3-prod",
+                image_url=full_url,
+                image_digest=explicit_digest,
+            )
+
+    def test_adversarial_cross_repository_attestation_replay_rejected(self, policy_config):
+        """ADVERSARIAL: Attestation created for an unrelated repository cannot authorize a target repository."""
+        digest = "sha256:4a8b78cf18a2283d5a4be46df8f79d1234567890abcdef1234567890abcdef12"
+        occ_unrelated_repo = AttestationOccurrence(
+            resource_uri=f"us-central1-docker.pkg.dev/riccardo-blog-test-v1/untrusted-repo/evil-image@{digest}",
+            note_name="projects/riccardo-blog-test-v1/notes/built-by-cloud-build",
+            attestor="projects/riccardo-blog-test-v1/attestors/built-by-cloud-build",
+            signature="MEQCIDeadBeef1234567890==",
+            public_key_id="//cloudkms.googleapis.com/v1/projects/riccardo-blog-test-v1/locations/us-central1/keyRings/binauthz/cryptoKeys/cloud-build/cryptoKeyVersions/1",
+            serialized_payload=json.dumps({"build": "untrusted"}),
+        )
+        controller = BinaryAuthorizationAdmissionController(
+            policy_dict=policy_config,
+            attestation_store={digest: [occ_unrelated_repo]},
+        )
+        req = DeploymentRequest(
+            service_name="conductor-v3-prod",
+            image_url="us-central1-docker.pkg.dev/riccardo-blog-test-v1/conductor-repo/conductor-v3",
+            image_digest=digest,
+            annotations={"run.googleapis.com/binary-authorization": "default"},
+        )
+        decision = controller.evaluate(req)
+        assert decision.allowed is False, "Cross-repository attestation replay must be blocked"
+        assert decision.status_code == 412
+        assert "lacks required attestations" in decision.explanation
+
+    def test_adversarial_dryrun_cannot_bypass_empty_image_or_malformed_digest(self, policy_config):
+        """ADVERSARIAL: DRYRUN_AUDIT_LOG_ONLY cannot bypass empty image specification or malformed digest."""
+        dryrun_policy = dict(policy_config)
+        dryrun_policy["defaultAdmissionRule"] = dict(policy_config["defaultAdmissionRule"])
+        dryrun_policy["defaultAdmissionRule"]["enforcementMode"] = "DRYRUN_AUDIT_LOG_ONLY"
+
+        controller = BinaryAuthorizationAdmissionController(policy_dict=dryrun_policy, attestation_store={})
+
+        # Empty image must be rejected even under dry run
+        req_empty = DeploymentRequest(
+            service_name="conductor-v3-dev",
+            image_url="   ",
+            image_digest="",
+            annotations={"run.googleapis.com/binary-authorization": "default"},
+        )
+        decision_empty = controller.evaluate(req_empty)
+        assert decision_empty.allowed is False, "Dry-run mode must NOT admit empty container image"
+        assert decision_empty.status_code == 412
+
+        # Malformed digest must be rejected even under dry run
+        req_malformed = DeploymentRequest(
+            service_name="conductor-v3-dev",
+            image_url="us-central1-docker.pkg.dev/riccardo-blog-test-v1/conductor-repo/conductor-v3",
+            image_digest="not-a-valid-digest",
+            annotations={"run.googleapis.com/binary-authorization": "default"},
+        )
+        decision_malformed = controller.evaluate(req_malformed)
+        assert decision_malformed.allowed is False, "Dry-run mode must NOT admit malformed digest"
+        assert decision_malformed.status_code == 412
+
 
 
 
@@ -735,6 +822,110 @@ class TestMultiContainerCloudRunAdmission:
         )
         assert primary.full_resource_url in request.full_resource_url
         assert sidecar.full_resource_url in request.full_resource_url
+
+    def test_multicontainer_service_mixed_system_and_allowlist_does_not_leak_allowlist_verdict(self, policy_config):
+        """Verifies a multi-container workload with 1 system image and 1 allowlisted image does not claim all matched allowlist."""
+        policy_with_allowlist = dict(policy_config)
+        policy_with_allowlist["cloudRunPolicy"] = {
+            "allowlistPatterns": [
+                "us-central1-docker.pkg.dev/riccardo-blog-test-v1/debug-repo/*",
+            ]
+        }
+        controller = BinaryAuthorizationAdmissionController(
+            policy_dict=policy_with_allowlist,
+            attestation_store={},
+        )
+        c_system = ContainerSpec(
+            name="system-base",
+            image_url="gcr.io/distroless/static-debian12",
+            image_digest="sha256:e977a4199996d99723528b7e2cc4a3770425f190e38a2e584f227feef30e550e",
+        )
+        c_allowlist = ContainerSpec(
+            name="debug-sidecar",
+            image_url="us-central1-docker.pkg.dev/riccardo-blog-test-v1/debug-repo/debugger",
+            image_digest="sha256:abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
+        )
+        request = DeploymentRequest(
+            service_name="conductor-v3-dev",
+            containers=[c_system, c_allowlist],
+            annotations={"run.googleapis.com/binary-authorization": "default"},
+        )
+        decision = controller.evaluate(request)
+        assert decision.allowed is True
+        assert decision.status_code == 200
+        # Crucial invariant: must NOT return ALLOW_ALLOWLIST because c_system is NOT on the allowlist
+        assert decision.verdict == EvaluationVerdict.ALLOW
+        assert "matched allowlist pattern" not in decision.explanation
+        assert "passed policy admission evaluation" in decision.explanation
+
+    def test_multicontainer_service_distinct_attestors_preserved_in_decision(self, policy_config):
+        """Verifies multi-container workloads attested by distinct attestors preserve all verified attestors."""
+        digest1 = "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+        digest2 = "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+
+        occ1 = AttestationOccurrence(
+            resource_uri=f"us-central1-docker.pkg.dev/riccardo-blog-test-v1/conductor-repo/app1@{digest1}",
+            note_name="projects/riccardo-blog-test-v1/notes/built-by-cloud-build",
+            attestor="built-by-cloud-build",
+            signature="sig1==",
+            public_key_id="key1",
+            serialized_payload="{}",
+        )
+        occ2 = AttestationOccurrence(
+            resource_uri=f"us-central1-docker.pkg.dev/riccardo-blog-test-v1/conductor-repo/app2@{digest2}",
+            note_name="projects/riccardo-blog-test-v1/notes/built-by-cloud-build",
+            attestor="security-scanner",
+            signature="sig2==",
+            public_key_id="key2",
+            serialized_payload="{}",
+        )
+
+        # Policy requiring either built-by-cloud-build or security-scanner
+        multi_attestor_policy = dict(policy_config)
+        multi_attestor_policy["defaultAdmissionRule"] = {
+            "evaluationMode": "REQUIRE_ATTESTATION",
+            "enforcementMode": "ENFORCED_BLOCK_AND_AUDIT_LOG",
+            "requireAttestationsBy": ["built-by-cloud-build", "security-scanner"],
+        }
+        # In this store, app1 has both attestors, app2 has both attestors
+        occ1_sec = AttestationOccurrence(
+            resource_uri=f"us-central1-docker.pkg.dev/riccardo-blog-test-v1/conductor-repo/app1@{digest1}",
+            note_name="projects/riccardo-blog-test-v1/notes/security-scanner",
+            attestor="security-scanner",
+            signature="sig1s==",
+            public_key_id="key1s",
+            serialized_payload="{}",
+        )
+        occ2_gcb = AttestationOccurrence(
+            resource_uri=f"us-central1-docker.pkg.dev/riccardo-blog-test-v1/conductor-repo/app2@{digest2}",
+            note_name="projects/riccardo-blog-test-v1/notes/built-by-cloud-build",
+            attestor="built-by-cloud-build",
+            signature="sig2g==",
+            public_key_id="key2g",
+            serialized_payload="{}",
+        )
+
+        controller = BinaryAuthorizationAdmissionController(
+            policy_dict=multi_attestor_policy,
+            attestation_store={
+                digest1: [occ1, occ1_sec],
+                digest2: [occ2, occ2_gcb],
+            },
+        )
+        c1 = ContainerSpec(name="app1", image_url="us-central1-docker.pkg.dev/riccardo-blog-test-v1/conductor-repo/app1", image_digest=digest1)
+        c2 = ContainerSpec(name="app2", image_url="us-central1-docker.pkg.dev/riccardo-blog-test-v1/conductor-repo/app2", image_digest=digest2)
+
+        request = DeploymentRequest(
+            service_name="conductor-v3-prod",
+            containers=[c1, c2],
+            annotations={"run.googleapis.com/binary-authorization": "default"},
+        )
+        decision = controller.evaluate(request)
+        assert decision.allowed is True
+        assert decision.status_code == 200
+        assert "built-by-cloud-build" in decision.explanation
+        assert "security-scanner" in decision.explanation
+        assert "All 2 container(s) have valid attestations" in decision.explanation
 
 
 
