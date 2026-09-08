@@ -75,11 +75,15 @@ class ContainerSpec:
     name: str = "main"
 
     def __post_init__(self) -> None:
+        if self.image_url:
+            self.image_url = self.image_url.strip()
+        if self.image_digest:
+            self.image_digest = self.image_digest.strip()
         if "@" in self.image_url:
             repo_part, digest_part = self.image_url.split("@", 1)
-            self.image_url = repo_part
+            self.image_url = repo_part.strip()
             if not self.image_digest:
-                self.image_digest = digest_part
+                self.image_digest = digest_part.strip()
 
     @property
     def full_resource_url(self) -> str:
@@ -99,11 +103,15 @@ class DeploymentRequest:
     caller_principal: str = "deployer@riccardo-blog-test-v1.iam.gserviceaccount.com"
 
     def __post_init__(self) -> None:
+        if self.image_url:
+            self.image_url = self.image_url.strip()
+        if self.image_digest:
+            self.image_digest = self.image_digest.strip()
         if "@" in self.image_url:
             repo_part, digest_part = self.image_url.split("@", 1)
-            self.image_url = repo_part
+            self.image_url = repo_part.strip()
             if not self.image_digest:
-                self.image_digest = digest_part
+                self.image_digest = digest_part.strip()
 
     def get_containers(self) -> List[ContainerSpec]:
         if self.containers:
@@ -124,12 +132,16 @@ class DeploymentRequest:
     @property
     def breakglass_justification(self) -> Optional[str]:
         val = self.annotations.get("run.googleapis.com/binary-authorization-breakglass")
-        if val is not None:
-            return val.strip()
-        val = self.annotations.get("run.googleapis.com/breakglass")
-        if val is not None:
-            return val.strip()
-        return None
+        if val is None:
+            val = self.annotations.get("run.googleapis.com/breakglass")
+        if val is None:
+            return None
+        stripped = val.strip()
+        # Ensure justification contains visible content and not just invisible / zero-width characters
+        visible_content = re.sub(r"[\s\u2000-\u200f\u2028-\u202f\u205f-\u206f\ufeff]", "", stripped)
+        if not visible_content:
+            return ""
+        return stripped
 
 
 @dataclass
@@ -201,7 +213,7 @@ class BinaryAuthorizationAdmissionController:
 
         for c in containers:
             # Container specification validation: image must be specified
-            if not c.image_url:
+            if not c.image_url or not c.image_url.strip():
                 return self._handle_denial(
                     request,
                     reason=f"Container '{c.name}' has no image specified",

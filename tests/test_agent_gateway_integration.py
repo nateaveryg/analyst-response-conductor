@@ -44,18 +44,27 @@ def test_manifest_validation():
     assert res.returncode == 0, f"Manifest validation failed: {res.stderr}"
 
 
-def test_gateway_dry_run_deployment():
+def test_gateway_dry_run_deployment(tmp_path):
     """Validates dry-run deployment and generation of deployed_gateway.json & results.json."""
+    deployed_file = tmp_path / "deployed_gateway.json"
+    results_file = tmp_path / "results.json"
+
     deploy_script = os.path.join(GATEWAY_DIR, "deploy_gateway.py")
     res = subprocess.run(
-        [PYTHON_BIN, deploy_script, "--dry-run", "--manifest-dir", GATEWAY_DIR],
+        [
+            PYTHON_BIN,
+            deploy_script,
+            "--dry-run",
+            "--manifest-dir",
+            GATEWAY_DIR,
+            "--output-file",
+            str(deployed_file),
+        ],
         capture_output=True,
         text=True,
     )
     assert res.returncode == 0, f"Dry-run deployment failed: {res.stderr}"
 
-    deployed_file = os.path.join(GATEWAY_DIR, "deployed_gateway.json")
-    results_file = os.path.join(GATEWAY_DIR, "results.json")
     assert os.path.exists(deployed_file), "deployed_gateway.json not generated"
     assert os.path.exists(results_file), "results.json not generated"
 

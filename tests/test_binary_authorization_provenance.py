@@ -450,16 +450,69 @@ class TestAdmissionControllerEvaluation:
     def test_empty_container_image_specification_rejected(self, policy_config):
         """Verifies that a container specification with an empty image is rejected immediately."""
         controller = BinaryAuthorizationAdmissionController(policy_dict=policy_config, attestation_store={})
+        for empty_img in ["", "   ", "\t\n"]:
+            request = DeploymentRequest(
+                service_name="conductor-v3-prod",
+                image_url=empty_img,
+                image_digest="",
+                annotations={"run.googleapis.com/binary-authorization": "default"},
+            )
+            decision = controller.evaluate(request)
+            assert decision.allowed is False, f"Image '{repr(empty_img)}' should be rejected"
+            assert decision.status_code == 412
+            assert "has no image specified" in decision.explanation
+
+    def test_whitespace_only_container_image_rejected_under_always_allow(self):
+        """Verifies that even under ALWAYS_ALLOW policy, whitespace-only container images are rejected."""
+        policy_always_allow = {
+            "name": "projects/riccardo-blog-test-v1/policy",
+            "defaultAdmissionRule": {
+                "evaluationMode": "ALWAYS_ALLOW",
+                "enforcementMode": "ENFORCED_BLOCK_AND_AUDIT_LOG",
+            },
+        }
+        controller = BinaryAuthorizationAdmissionController(policy_dict=policy_always_allow, attestation_store={})
         request = DeploymentRequest(
             service_name="conductor-v3-prod",
-            image_url="",
-            image_digest="",
+            image_url="   ",
             annotations={"run.googleapis.com/binary-authorization": "default"},
         )
         decision = controller.evaluate(request)
         assert decision.allowed is False
         assert decision.status_code == 412
         assert "has no image specified" in decision.explanation
+
+    def test_container_spec_whitespace_stripping_and_sanitization(self, policy_config, compliant_attestation):
+        """Verifies that leading and trailing whitespace in image URL and digest are safely sanitized."""
+        digest, occ = compliant_attestation
+        controller = BinaryAuthorizationAdmissionController(
+            policy_dict=policy_config,
+            attestation_store={digest: [occ]},
+        )
+        padded_url = "  us-central1-docker.pkg.dev/riccardo-blog-test-v1/conductor-repo/conductor-v3  "
+        padded_digest = f"  {digest}  "
+        request = DeploymentRequest(
+            service_name="conductor-v3-prod",
+            image_url=padded_url,
+            image_digest=padded_digest,
+            annotations={"run.googleapis.com/binary-authorization": "default"},
+        )
+        decision = controller.evaluate(request)
+        assert decision.allowed is True
+        assert decision.status_code == 200
+
+    def test_tag_only_deployment_blocked_under_require_attestation(self, policy_config):
+        """Verifies that deploying an image by tag only without digest is rejected under REQUIRE_ATTESTATION."""
+        controller = BinaryAuthorizationAdmissionController(policy_dict=policy_config, attestation_store={})
+        request = DeploymentRequest(
+            service_name="conductor-v3-prod",
+            image_url="us-central1-docker.pkg.dev/riccardo-blog-test-v1/conductor-repo/conductor-v3:latest",
+            annotations={"run.googleapis.com/binary-authorization": "default"},
+        )
+        decision = controller.evaluate(request)
+        assert decision.allowed is False
+        assert decision.status_code == 412
+        assert "lacks required attestations" in decision.explanation
 
     def test_attestor_matching_by_short_id_and_full_resource_name(self, policy_config):
         """Verifies attestor matching succeeds using short ID, full resource name, or attestation note."""
@@ -859,7 +912,7 @@ class TestBreakglassAndAuditLogging:
         """Verifies empty or whitespace-only breakglass annotation is rejected."""
         unverified_digest = "sha256:malicious_or_accidental_empty_breakglass"
 
-        for empty_val in ["", "   ", "\t\n"]:
+        for empty_val in ["", "   ", "\t\n", "\u200b", "\u200b\u200c\u200d\ufeff", "  \ufeff \u200c  "]:
             request = DeploymentRequest(
                 service_name="conductor-v3-prod",
                 image_url="us-central1-docker.pkg.dev/riccardo-blog-test-v1/conductor-repo/conductor-v3",
@@ -871,9 +924,32 @@ class TestBreakglassAndAuditLogging:
             )
 
             decision = admission_controller.evaluate(request)
-            assert decision.allowed is False, f"Breakglass with '{empty_val}' should be rejected"
+            assert decision.allowed is False, f"Breakglass with '{repr(empty_val)}' should be rejected"
             assert decision.verdict == EvaluationVerdict.DENY
             assert decision.status_code == 412
+
+    def test_adversarial_zero_width_unicode_breakglass_rejected(self, admission_controller):
+        """ADVERSARIAL: Invisible zero-width unicode characters in breakglass justification are rejected."""
+        unverified_digest = "sha256:zero_width_bypass_attempt_9988776655443322"
+        zero_width_payloads = [
+            "\u200b\u200c\u200d",  # Zero-width space, non-joiner, joiner
+            "\ufeff",              # Byte order mark / zero-width no-break space
+            " \u200b \u200c \ufeff ",  # Mixed spaces and zero-width characters
+        ]
+        for payload in zero_width_payloads:
+            request = DeploymentRequest(
+                service_name="conductor-v3-prod",
+                image_url="us-central1-docker.pkg.dev/riccardo-blog-test-v1/conductor-repo/conductor-v3",
+                image_digest=unverified_digest,
+                annotations={
+                    "run.googleapis.com/binary-authorization": "default",
+                    "run.googleapis.com/binary-authorization-breakglass": payload,
+                },
+            )
+            decision = admission_controller.evaluate(request)
+            assert decision.allowed is False, f"Payload {repr(payload)} must be rejected"
+            assert decision.status_code == 412
+            assert decision.verdict == EvaluationVerdict.DENY
 
     def test_audit_log_parsing_and_alert_filter(self, admission_controller):
         """Verifies Cloud Logging filter expression accurately captures denials and breakglass events."""
