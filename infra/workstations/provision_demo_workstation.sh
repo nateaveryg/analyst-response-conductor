@@ -90,6 +90,15 @@ gcloud workstations start "${WORKSTATION_NAME}" \
   --project="${PROJECT_ID}" \
   --quiet
 
+echo "[5/5] Synchronizing repository files into workstation workspace..."
+tar --exclude='.venv' --exclude='__pycache__' --exclude='*.log' -cf - . | gcloud workstations ssh "${WORKSTATION_NAME}" \
+  --cluster="${CLUSTER_NAME}" \
+  --config="${CONFIG_NAME}" \
+  --region="${REGION}" \
+  --project="${PROJECT_ID}" \
+  --command="mkdir -p /home/user/rficonductorv2 && tar -xf - -C /home/user/rficonductorv2 && cd /home/user/rficonductorv2 && rm -rf .git && git init -b main && git config user.email 'averyn@google.com' && git config user.name 'Nate Avery' && git add . && git commit -m 'feat(conductor): sovereign telecom reference architecture v3.3.1' && git remote add origin https://github.com/nateaveryg/analyst-response-conductor.git" \
+  --quiet || echo "⚠️ Notice: Files can also be synced manually via gcloud workstations ssh."
+
 HOST_URL=$(gcloud workstations describe "${WORKSTATION_NAME}" \
   --cluster="${CLUSTER_NAME}" \
   --config="${CONFIG_NAME}" \
