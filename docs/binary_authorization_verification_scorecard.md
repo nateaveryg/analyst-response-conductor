@@ -1,6 +1,6 @@
 # Binary Authorization for Cloud Run: Verification scorecard
 
-> **Evaluation timestamp:** `2026-09-08T21:45:14.228499+00:00`  
+> **Evaluation timestamp:** `2026-09-09T00:09:52.422206+00:00`  
 > **Target project:** `riccardo-blog-test-v1`  
 > **Target region:** `us-central1`  
 > **Execution mode:** `LIVE (Google Cloud Platform & Admission Engine)`  
