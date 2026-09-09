@@ -665,8 +665,42 @@ func TestAgentEngineTopLevelRoutes(t *testing.T) {
 		}
 	})
 
+	t.Run("POST /query with query field alias unmarshals correctly", func(t *testing.T) {
+		payload := []byte(`{"query": "Verify RFI Conductor ISO 42001 AI Management System compliance certification", "workspace_id": "ws-iso-42001"}`)
+		res, err := http.Post(ts.URL+"/query", "application/json", bytes.NewBuffer(payload))
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("expected HTTP 200, got %d", res.StatusCode)
+		}
+		var body map[string]interface{}
+		if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
+			t.Fatalf("failed to decode response: %v", err)
+		}
+		if body["response"] == "" {
+			t.Errorf("expected non-empty response field")
+		}
+	})
+
 	t.Run("POST /query with nested Reasoning Engine envelope unmarshals correctly", func(t *testing.T) {
 		payload := []byte(`{"input": {"prompt": "Describe automated CI/CD pipeline and canary deployment strategy", "workspace_id": "ws-nested"}}`)
+		res, err := http.Post(ts.URL+"/query", "application/json", bytes.NewBuffer(payload))
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("expected HTTP 200, got %d", res.StatusCode)
+		}
+		var body map[string]interface{}
+		_ = json.NewDecoder(res.Body).Decode(&body)
+		if body["category"] != "DEVSECOPS" {
+			t.Errorf("expected category 'DEVSECOPS', got %v", body["category"])
+		}
+	})
+
+	t.Run("POST /query with nested Reasoning Engine envelope and query alias unmarshals correctly", func(t *testing.T) {
+		payload := []byte(`{"input": {"query": "Describe automated CI/CD pipeline and canary deployment strategy", "workspace_id": "ws-nested"}}`)
 		res, err := http.Post(ts.URL+"/query", "application/json", bytes.NewBuffer(payload))
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)

@@ -32,6 +32,7 @@ func NewAgentEngineHandler(client agentengine.AgentEngineClient, modelArmor ...*
 
 type queryEnvelope struct {
 	Prompt         string                 `json:"prompt"`
+	Query          string                 `json:"query"`
 	Message        string                 `json:"message"`
 	WorkspaceID    string                 `json:"workspace_id"`
 	EvaluationType string                 `json:"evaluation_type"`
@@ -42,6 +43,7 @@ type queryEnvelope struct {
 
 type nestedInputEnvelope struct {
 	Prompt         string                 `json:"prompt"`
+	Query          string                 `json:"query"`
 	Message        string                 `json:"message"`
 	WorkspaceID    string                 `json:"workspace_id"`
 	EvaluationType string                 `json:"evaluation_type"`
@@ -61,6 +63,9 @@ func (h *AgentEngineHandler) bindQueryRequest(c *gin.Context) (agentengine.Query
 		Parameters:     raw.Parameters,
 	}
 
+	if req.Prompt == "" && raw.Query != "" {
+		req.Prompt = raw.Query
+	}
 	if req.Prompt == "" && raw.Message != "" {
 		req.Prompt = raw.Message
 	}
@@ -78,6 +83,8 @@ func (h *AgentEngineHandler) bindQueryRequest(c *gin.Context) (agentengine.Query
 				if req.Prompt == "" {
 					if nested.Prompt != "" {
 						req.Prompt = nested.Prompt
+					} else if nested.Query != "" {
+						req.Prompt = nested.Query
 					} else if nested.Message != "" {
 						req.Prompt = nested.Message
 					}

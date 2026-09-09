@@ -1065,3 +1065,60 @@ Generate an executive-ready Dev2Prod Rehearsal Audit Report (`docs/dev2prod_rehe
 - [ ] Audit scorecard file `docs/dev2prod_rehearsal_audit_scorecard.md` is authored and formatted according to Google writing style standards.
 - [ ] Report documents commit SHA `efb80b4`, project `riccardo-blog-test-v1`, and region `us-central1`.
 - [ ] Report includes empirical latency, groundedness, and error rate metrics.
+
+## 2026-09-08T23:33:02Z
+
+This is a single self-contained document and verification update; keep it small and focused. Requested team: Small focused team.
+
+Update the Executive Briefing Center (EBC) Dev2Prod demo runbook (`docs/nokia_ebc_demo_runbook.md`) to center squarely on the RFI Conductor application. Replace synthetic telecom jargon with a high-impact ISO 42001 AI Compliance Certification scenario, integrate Antigravity CLI (`agy`) developer acceleration in Step 1, and align all operational boundaries with live Cloud Workstation and canary governance realities.
+
+Working directory: /usr/local/google/home/averyn/agentdemos/rficonductorv2
+Integrity mode: development
+
+## Reference material
+* Runbook: `docs/nokia_ebc_demo_runbook.md`
+* Antigravity CLI binary: `/usr/bin/agy` (Google Antigravity platform)
+* Workstation keepalive sample: `/google/samples/agents/keepalive/antigravity/`
+* ADR-11: `docs/adr/ADR-20260908-11-cloud-workstations-sovereign-git-delivery-and-developer-connect.md`
+* Canary evaluation runner: `scripts/evaluate_autocloud_rollout.py`
+* Verification test suite: `tests/test_demo_enablement.py`
+* Live workstation host: `nokia-ebc-demo.cluster-d5k7c4kx5zhhyx4wywsbmhwqvm.cloudworkstations.dev`
+
+## Requirements
+
+### R1. RFI Conductor ISO 42001 Scenario in Step 1
+Reframe Step 1 (Developer Inception) around an authentic enterprise AI use case:
+1. Replace synthetic telecom network slicing with the **ISO 42001 AI Management System Compliance** update for RFI Conductor.
+2. In the Workstation Browser IDE terminal, feature a real Antigravity CLI command:
+   ```bash
+   agy -p "Update the RFI Conductor compliance corpus with ISO 42001 AI Management certification and add the corresponding evaluation test."
+   ```
+3. Show the developer reviewing the diff and staging the commit locally (`git commit`), demonstrating sovereign security under ADR-20260908-11 (zero personal access tokens or keys on disk).
+
+### R2. Complete Narrative Arc Across All 5 Stages
+Align all subsequent demo steps with the ISO 42001 RFI Conductor story:
+1. **Step 2 (Cloud Build)**: Show compilation of the Go backend and Syft SPDX SBOM recording the updated certification corpus with SLSA Level 3 provenance.
+2. **Step 3 (Binary Authorization)**: Demonstrate admission denial (HTTP 412) when an unverified container attempts to run, protecting enterprise integrity.
+3. **Step 4 (Cloud Deploy & AutoCloud)**: Connect the ISO 42001 update directly to the AutoCloud canary verify phase (`scripts/evaluate_autocloud_rollout.py`), showing semantic groundedness jumping to 0.94 and giving the `ADVANCE` decision.
+4. **Step 5 (Runtime Governance)**: Show the live Cloud Run endpoint responding to an ISO 42001 compliance query with verified SPIFFE identity and sub-40ms latency.
+
+### R3. Dual-Environment Clarity & Cost Governance
+1. Clearly designate **[Workstation Browser IDE]** for Step 1 and **[Presenter Bastion Terminal]** for Steps 2–5.
+2. Document the Antigravity keepalive hook (`PreInvocation` / `Stop`) and `IdleAction.SUSPEND` in the Executive Overview and Q&A, explaining how enterprises scale 40,000 developers while cutting compute costs by up to 70%.
+3. Preserve confidentiality: ensure `docs/nokia_ebc_demo_runbook.md` remains untracked and excluded in `.gitignore`.
+
+### R4. Automated Verification
+Update and run `tests/test_demo_enablement.py` to validate that all commands, paths, and narrative assertions in the updated runbook pass 100%.
+
+## Acceptance Criteria
+
+### Runbook Structure & Quality
+- [ ] `docs/nokia_ebc_demo_runbook.md` is updated to feature the ISO 42001 RFI Conductor compliance scenario from inception to production.
+- [ ] Step 1 features the concrete `agy` CLI command and ADR-11 local staging pattern.
+- [ ] Execution environments are explicitly labeled for every demo step.
+- [ ] Keepalive hook mechanics and 70% cost savings are documented in the architecture overview and Executive Q&A.
+- [ ] Prose strictly complies with Google Writing Style (crisp sentences under 15–20 words, Oxford commas, en dashes with spaces, zero wit).
+
+### Verification & Git Invariant
+- [ ] `pytest tests/test_demo_enablement.py` passes 100% with zero failures.
+- [ ] `docs/nokia_ebc_demo_runbook.md` remains untracked in Git status.
