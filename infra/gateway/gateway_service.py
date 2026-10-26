@@ -253,7 +253,11 @@ def create_gateway_app(
         try:
             resp = await client.get(
                 "/getAgentCard",
-                headers={"X-Cloud-Trace-Context": f"{trace_id}/1;o=1"},
+                headers={
+                    "X-Cloud-Trace-Context": f"{trace_id}/1;o=1",
+                    "X-Agent-Identity": agent_identity,
+                    "X-Governed-By": gateway_resource,
+                },
             )
             log_telemetry(request.method, "/getAgentCard", resp.status_code, (time.time() - start) * 1000, trace_id)
             return Response(content=resp.content, status_code=resp.status_code, media_type=resp.headers.get("content-type", "application/json"))
@@ -296,6 +300,7 @@ def create_gateway_app(
                 "Content-Type": "application/json",
                 "X-Cloud-Trace-Context": f"{trace_id}/1;o=1",
                 "X-Agent-Identity": agent_identity,
+                "X-Governed-By": gateway_resource,
             }
             resp = await client.post("/query", json=payload, headers=headers)
             content_text = resp.text
@@ -341,6 +346,7 @@ def create_gateway_app(
                 "Content-Type": "application/json",
                 "X-Cloud-Trace-Context": f"{trace_id}/1;o=1",
                 "X-Agent-Identity": agent_identity,
+                "X-Governed-By": gateway_resource,
             }
             try:
                 async with client.stream("POST", "/streamQuery", json=payload, headers=headers) as upstream_stream:

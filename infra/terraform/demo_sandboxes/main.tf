@@ -63,7 +63,7 @@ resource "google_cloud_run_v2_service" "conductor_demo_service" {
       }
       env {
         name  = "VERTEX_AI_MODEL"
-        value = "gemini-3.5-flash"
+        value = "gemini-3.8-flash"
       }
     }
   }
@@ -102,7 +102,7 @@ resource "google_container_cluster" "autopilot_mesh_demo" {
 resource "google_artifact_registry_repository" "slsa_repo" {
   location      = var.region
   repository_id = "${var.environment_prefix}-${var.artifact_repo_name}"
-  description   = "Verified container repository supporting SLSA Level 3 provenence build attestation and Binary Authorization"
+  description   = "Verified container repository supporting SLSA Level 3 provenance build attestation and Binary Authorization"
   format        = "DOCKER"
   project       = var.project_id
 

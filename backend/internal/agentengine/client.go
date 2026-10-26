@@ -1,6 +1,7 @@
 package agentengine
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -13,6 +14,26 @@ import (
 	"strings"
 	"time"
 )
+
+type forceEmbeddedContextKey struct{}
+
+// WithForceEmbedded returns a context that instructs the client to bypass
+// remote EndpointURL forwarding and use embedded reasoning (for example, when
+// a request has already been proxied by the Agent Gateway).
+func WithForceEmbedded(ctx context.Context) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithValue(ctx, forceEmbeddedContextKey{}, true)
+}
+
+func isForceEmbedded(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	v, ok := ctx.Value(forceEmbeddedContextKey{}).(bool)
+	return ok && v
+}
 
 // AgentEngineClient provides an interface for communicating with Vertex AI Agent Engine.
 type AgentEngineClient interface {
@@ -121,11 +142,11 @@ type vertexAgentEngineClient struct {
 func NewClient(cfg ClientConfig) AgentEngineClient {
 	if cfg.HTTPClient == nil {
 		cfg.HTTPClient = &http.Client{
-			Timeout: 60 * time.Second,
+			Timeout: 5 * time.Second,
 		}
 	}
 	if cfg.ModelName == "" {
-		cfg.ModelName = "gemini-3.5-flash"
+		cfg.ModelName = "gemini-3.8-flash"
 	}
 	if cfg.Location == "" {
 		cfg.Location = "us-central1"
@@ -133,6 +154,25 @@ func NewClient(cfg ClientConfig) AgentEngineClient {
 	return &vertexAgentEngineClient{
 		config: cfg,
 		http:   cfg.HTTPClient,
+	}
+}
+
+func (c *vertexAgentEngineClient) remoteEndpointURL(ctx context.Context) string {
+	if c.config.EmbeddedReasoning || isForceEmbedded(ctx) {
+		return ""
+	}
+	return strings.TrimRight(strings.TrimSpace(c.config.EndpointURL), "/")
+}
+
+func (c *vertexAgentEngineClient) attachAuthHeaders(httpReq *http.Request) {
+	if c.config.AuthToken != "" {
+		httpReq.Header.Set("Authorization", "Bearer "+c.config.AuthToken)
+	}
+	if c.config.SpiffeID != "" {
+		httpReq.Header.Set("X-Goog-Spiffe-Id", c.config.SpiffeID)
+	}
+	if c.config.IAPToken != "" {
+		httpReq.Header.Set("X-Goog-Iap-Jwt-Assertion", c.config.IAPToken)
 	}
 }
 
@@ -170,38 +210,73 @@ func (c *vertexAgentEngineClient) determineRouting(prompt string) (string, strin
 	return category, assignedSME, conf
 }
 
-func (c *vertexAgentEngineClient) validateEgressDestination(rawURL string) error {
-	u, err := url.Parse(rawURL)
+// IsAllowedEndpointHost reports whether rawURL uses an HTTP(S) scheme and targets
+// an approved Google Cloud domain (.googleapis.com, .run.app, .cloud.google.com)
+// or a local loopback host (localhost, 127.0.0.1, ::1).
+func IsAllowedEndpointHost(rawURL string) bool {
+	return isAllowedEndpointHost(rawURL, nil)
+}
+
+func isAllowedEndpointHost(rawURL string, extraDomains []string) bool {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil {
-		return fmt.Errorf("invalid egress destination URL: %w", err)
+		return false
 	}
-	hostname := strings.ToLower(u.Hostname())
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return false
+	}
+	hostname := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
+	if hostname == "" || strings.HasPrefix(hostname, ".") {
+		return false
+	}
+	if hostname == "localhost" || hostname == "127.0.0.1" || hostname == "::1" {
+		return true
+	}
 	allowedSuffixes := []string{
 		".googleapis.com",
 		".run.app",
-		"localhost",
-		"127.0.0.1",
-	}
-	for _, domain := range c.config.AllowedDomains {
-		if domain != "" {
-			allowedSuffixes = append(allowedSuffixes, strings.ToLower(domain))
-		}
+		".cloud.google.com",
 	}
 	for _, suffix := range allowedSuffixes {
-		if hostname == suffix || strings.HasSuffix(hostname, suffix) {
-			return nil
+		if len(hostname) > len(suffix) && strings.HasSuffix(hostname, suffix) {
+			return true
 		}
 	}
-	return fmt.Errorf("egress blocked by Unified Access Policy: destination host %q is not in allowed domain list", hostname)
+	for _, domain := range extraDomains {
+		d := strings.ToLower(strings.TrimSpace(domain))
+		if d == "" {
+			continue
+		}
+		if strings.HasPrefix(d, ".") {
+			if len(hostname) > len(d) && strings.HasSuffix(hostname, d) {
+				return true
+			}
+		} else if hostname == d || (len(hostname) > len(d)+1 && strings.HasSuffix(hostname, "."+d)) {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *vertexAgentEngineClient) validateEgressDestination(rawURL string) error {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil {
+		return fmt.Errorf("invalid egress destination URL: %w", err)
+	}
+	if IsAllowedEndpointHost(rawURL) || isAllowedEndpointHost(rawURL, c.config.AllowedDomains) {
+		return nil
+	}
+	return fmt.Errorf("egress blocked by Unified Access Policy: destination host %q is not in allowed domain list", strings.ToLower(u.Hostname()))
 }
 
 func (c *vertexAgentEngineClient) Query(ctx context.Context, req QueryRequest) (*QueryResponse, error) {
 	start := time.Now()
 
 	// If remote endpoint URL is provided and not in embedded mode, execute HTTP request
-	if c.config.EndpointURL != "" && !c.config.EmbeddedReasoning {
+	if endpointURL := c.remoteEndpointURL(ctx); endpointURL != "" {
 		if c.config.EgressFilterEnabled {
-			if err := c.validateEgressDestination(c.config.EndpointURL); err != nil {
+			if err := c.validateEgressDestination(endpointURL); err != nil {
 				return nil, err
 			}
 		}
@@ -211,20 +286,12 @@ func (c *vertexAgentEngineClient) Query(ctx context.Context, req QueryRequest) (
 			return nil, fmt.Errorf("failed to marshal query request: %w", err)
 		}
 
-		httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.config.EndpointURL+"/query", bytes.NewReader(payloadBytes))
+		httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpointURL+"/query", bytes.NewReader(payloadBytes))
 		if err != nil {
 			return nil, fmt.Errorf("failed to create http request: %w", err)
 		}
 		httpReq.Header.Set("Content-Type", "application/json")
-		if c.config.AuthToken != "" {
-			httpReq.Header.Set("Authorization", "Bearer "+c.config.AuthToken)
-		}
-		if c.config.SpiffeID != "" {
-			httpReq.Header.Set("X-Goog-Spiffe-Id", c.config.SpiffeID)
-		}
-		if c.config.IAPToken != "" {
-			httpReq.Header.Set("X-Goog-Iap-Jwt-Assertion", c.config.IAPToken)
-		}
+		c.attachAuthHeaders(httpReq)
 
 		resp, err := c.http.Do(httpReq)
 		if err != nil {
@@ -233,7 +300,7 @@ func (c *vertexAgentEngineClient) Query(ctx context.Context, req QueryRequest) (
 			defer resp.Body.Close()
 			if resp.StatusCode == http.StatusOK {
 				var queryResp QueryResponse
-				if err := json.NewDecoder(resp.Body).Decode(&queryResp); err == nil {
+				if err := json.NewDecoder(resp.Body).Decode(&queryResp); err == nil && (queryResp.Response != "" || queryResp.Status != "") {
 					return &queryResp, nil
 				}
 			}
@@ -328,7 +395,77 @@ func (c *vertexAgentEngineClient) StreamQuery(ctx context.Context, req QueryRequ
 			{"SYNTHESIS_AND_AUDIT", "Drafting technical answer and executing compliance policy check..."},
 		}
 
-		for _, s := range stages {
+		remoteStagesEmitted := 0
+		receivedRemoteCompletion := false
+
+		if endpointURL := c.remoteEndpointURL(ctx); endpointURL != "" {
+			if c.config.EgressFilterEnabled {
+				if err := c.validateEgressDestination(endpointURL); err != nil {
+					errChan <- err
+					return
+				}
+			}
+
+			payloadBytes, err := json.Marshal(req)
+			if err == nil {
+				httpReq, reqErr := http.NewRequestWithContext(ctx, http.MethodPost, endpointURL+"/streamQuery", bytes.NewReader(payloadBytes))
+				if reqErr == nil {
+					httpReq.Header.Set("Content-Type", "application/json")
+					httpReq.Header.Set("Accept", "text/event-stream")
+					c.attachAuthHeaders(httpReq)
+
+					resp, doErr := c.http.Do(httpReq)
+					if doErr != nil {
+						slog.Warn("Remote Agent Engine streamQuery failed, falling back to stage updates + Query", "error", doErr)
+					} else {
+						if resp.StatusCode == http.StatusOK {
+							scanner := bufio.NewScanner(resp.Body)
+							for scanner.Scan() {
+								line := strings.TrimSpace(scanner.Text())
+								if !strings.HasPrefix(line, "data:") {
+									continue
+								}
+								dataStr := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
+								if dataStr == "" || dataStr == "[DONE]" {
+									continue
+								}
+								var evt StreamStageUpdate
+								if err := json.Unmarshal([]byte(dataStr), &evt); err == nil && evt.Type != "" {
+									if evt.Type == "stage_update" {
+										remoteStagesEmitted++
+										updates <- evt
+									} else if evt.Type == "completion" && evt.Result != nil {
+										for remoteStagesEmitted < len(stages) {
+											s := stages[remoteStagesEmitted]
+											updates <- StreamStageUpdate{
+												Type:      "stage_update",
+												Phase:     s.Phase,
+												Message:   s.Message,
+												Timestamp: time.Now().UTC().Format(time.RFC3339),
+											}
+											remoteStagesEmitted++
+										}
+										receivedRemoteCompletion = true
+										updates <- evt
+									}
+								}
+							}
+						} else {
+							bodyBytes, _ := io.ReadAll(resp.Body)
+							slog.Warn("Remote Agent Engine streamQuery non-200 response, falling back to stage updates + Query", "status", resp.StatusCode, "body", string(bodyBytes))
+						}
+						resp.Body.Close()
+					}
+				}
+			}
+		}
+
+		if receivedRemoteCompletion {
+			return
+		}
+
+		for i := remoteStagesEmitted; i < len(stages); i++ {
+			s := stages[i]
 			select {
 			case <-ctx.Done():
 				errChan <- ctx.Err()
@@ -360,6 +497,33 @@ func (c *vertexAgentEngineClient) StreamQuery(ctx context.Context, req QueryRequ
 }
 
 func (c *vertexAgentEngineClient) GetAgentCard(ctx context.Context) (*AgentCard, error) {
+	if endpointURL := c.remoteEndpointURL(ctx); endpointURL != "" {
+		if c.config.EgressFilterEnabled {
+			if err := c.validateEgressDestination(endpointURL); err != nil {
+				return nil, err
+			}
+		}
+
+		httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, endpointURL+"/getAgentCard", nil)
+		if err == nil {
+			c.attachAuthHeaders(httpReq)
+			resp, doErr := c.http.Do(httpReq)
+			if doErr != nil {
+				slog.Warn("Remote Agent Engine getAgentCard failed, falling back to embedded card", "error", doErr)
+			} else {
+				defer resp.Body.Close()
+				if resp.StatusCode == http.StatusOK {
+					var remoteCard AgentCard
+					if err := json.NewDecoder(resp.Body).Decode(&remoteCard); err == nil && remoteCard.Name != "" {
+						return &remoteCard, nil
+					}
+				}
+				bodyBytes, _ := io.ReadAll(resp.Body)
+				slog.Warn("Remote Agent Engine getAgentCard non-200 or invalid payload, falling back to embedded card", "status", resp.StatusCode, "body", string(bodyBytes))
+			}
+		}
+	}
+
 	taxonomies := make([]string, 0, len(DefaultTaxonomies))
 	for k := range DefaultTaxonomies {
 		taxonomies = append(taxonomies, k)
@@ -387,6 +551,41 @@ func (c *vertexAgentEngineClient) GetAgentCard(ctx context.Context) (*AgentCard,
 }
 
 func (c *vertexAgentEngineClient) EvaluateResponse(ctx context.Context, question, generatedAnswer, groundTruth string) (*EvaluationResult, error) {
+	if endpointURL := c.remoteEndpointURL(ctx); endpointURL != "" {
+		if c.config.EgressFilterEnabled {
+			if err := c.validateEgressDestination(endpointURL); err != nil {
+				return nil, err
+			}
+		}
+
+		payloadBytes, err := json.Marshal(map[string]string{
+			"question":         question,
+			"generated_answer": generatedAnswer,
+			"ground_truth":     groundTruth,
+		})
+		if err == nil {
+			httpReq, reqErr := http.NewRequestWithContext(ctx, http.MethodPost, endpointURL+"/api/v1/agent-engine/evaluate", bytes.NewReader(payloadBytes))
+			if reqErr == nil {
+				httpReq.Header.Set("Content-Type", "application/json")
+				c.attachAuthHeaders(httpReq)
+				resp, doErr := c.http.Do(httpReq)
+				if doErr != nil {
+					slog.Warn("Remote Agent Engine evaluate failed, falling back to embedded evaluation", "error", doErr)
+				} else {
+					defer resp.Body.Close()
+					if resp.StatusCode == http.StatusOK {
+						var evalRes EvaluationResult
+						if err := json.NewDecoder(resp.Body).Decode(&evalRes); err == nil && (evalRes.EvaluationEngine != "" || evalRes.OverallQualityScore > 0) {
+							return &evalRes, nil
+						}
+					}
+					bodyBytes, _ := io.ReadAll(resp.Body)
+					slog.Warn("Remote Agent Engine evaluate non-200 or invalid payload, falling back to embedded evaluation", "status", resp.StatusCode, "body", string(bodyBytes))
+				}
+			}
+		}
+	}
+
 	ansLen := len(strings.TrimSpace(generatedAnswer))
 	groundednessScore := 0.50
 	if ansLen >= 75 {

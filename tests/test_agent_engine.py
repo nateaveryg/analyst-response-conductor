@@ -8,7 +8,7 @@ from app.agent_engine.conductor_engine import ConductorAgentEngine
 @pytest.fixture
 def agent_engine():
     engine = ConductorAgentEngine(
-        model_name="gemini-2.5-flash",
+        model_name="gemini-3.8-flash",
         project="riccardo-blog-test-v1",
         location="us-central1",
     )
@@ -18,7 +18,7 @@ def agent_engine():
 
 def test_agent_engine_initialization(agent_engine):
     assert agent_engine.VERSION == "2.2.0"
-    assert agent_engine.model_name == "gemini-2.5-flash"
+    assert agent_engine.model_name == "gemini-3.8-flash"
     assert agent_engine.project == "riccardo-blog-test-v1"
     assert agent_engine.location == "us-central1"
     assert agent_engine._is_initialized is True

@@ -30,6 +30,7 @@ from app.services.artifact_service import ArtifactService
 from app.schemas.core_schemas import SavedArtifactCreate
 
 from app.services.workspace_service import WorkspaceService
+from app.api.v1.workspaces import get_current_user_email
 
 router = APIRouter(prefix="/a2ui", tags=["A2UI Agent-to-User Interface"])
 
@@ -62,7 +63,8 @@ class A2UIChatResponse(BaseModel):
 )
 async def handle_a2ui_chat(
     payload: A2UIChatRequest,
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    current_user: str = Depends(get_current_user_email),
 ) -> A2UIChatResponse:
     """
     Processes user chat input or button actions, executes analyst evaluation logic,
@@ -72,16 +74,17 @@ async def handle_a2ui_chat(
     msg_lower = payload.message.lower()
     action = payload.action_id
     context_data = payload.context_data or {}
+    effective_user = current_user or settings.DEFAULT_ENTERPRISE_USER_EMAIL
     
     # 1. Resolve active Workspace and its journey state if provided
     target_ws_id = payload.workspace_id or context_data.get("workspace_id")
     ws_obj = None
     ws_service = None
-    if target_ws_id and db:
+    if target_ws_id:
         try:
             ws_uuid = uuid.UUID(str(target_ws_id))
             ws_service = WorkspaceService(db_session=db)
-            ws_obj = await ws_service.get_workspace(ws_uuid, current_user_email=settings.DEFAULT_ENTERPRISE_USER_EMAIL)
+            ws_obj = await ws_service.get_workspace(ws_uuid, current_user_email=effective_user)
         except Exception as e:
             logger.warning(f"Could not load workspace for chat [{target_ws_id}]: {e}")
             ws_obj = None
@@ -113,6 +116,7 @@ async def handle_a2ui_chat(
     if ws_obj:
         context_data["workspace_id"] = str(ws_obj.id)
         context_data["workspace_name"] = ws_obj.name
+        context_data["can_edit"] = bool(getattr(ws_obj, "can_edit", True))
         context_data["current_phase"] = ws_obj.current_phase
         context_data["last_completed_step"] = ws_obj.last_completed_step
         context_data["last_action_id"] = ws_obj.last_action_id
@@ -147,22 +151,43 @@ async def handle_a2ui_chat(
             context_data["last_action_id"] = action_id
 
         if ws_obj and ws_service and phase_num is not None and step_name is not None and action_id is not None and not is_workspace_resumption:
-            try:
-                await ws_service.update_workspace_step(
-                    workspace_id=ws_obj.id,
-                    phase=phase_num,
-                    step_name=step_name,
-                    action_id=action_id,
-                    context_data=context_data,
-                    current_user_email=settings.DEFAULT_ENTERPRISE_USER_EMAIL,
+            if getattr(ws_obj, "can_edit", True):
+                try:
+                    await ws_service.update_workspace_step(
+                        workspace_id=ws_obj.id,
+                        phase=phase_num,
+                        step_name=step_name,
+                        action_id=action_id,
+                        context_data=context_data,
+                        current_user_email=effective_user,
+                    )
+                except Exception as ex:
+                    logger.warning(f"Could not persist updated workspace step: {ex}")
+            else:
+                logger.info(
+                    f"Enterprise Read-Only Policy: Preserving persisted step on read-only workspace [{ws_obj.id}] for user [{effective_user}]"
                 )
-            except Exception as ex:
-                logger.warning(f"Could not persist updated workspace step: {ex}")
 
         return A2UIChatResponse(
             response_text=final_text,
             a2ui_payloads=payloads,
             restored_context=context_data,
+        )
+
+    # Phase 2B: AR Lead Narrative Strategy & Competitor Mitigation Sub-Agent (Mukul Saha)
+    if action in ["invoke_narrative_strategy", "generate_narrative_strategy_agent"] or any(k in msg_lower for k in ["narrative strategy", "mukul saha", "rebuttal strategy", "prior-year caution", "competitor playbook"]):
+        from app.services.subagents.narrative_strategy_agent import NarrativeStrategySubAgent
+        strategy_data = NarrativeStrategySubAgent.generate_narrative_strategy(report_name=report_name, context_data=context_data)
+        strategy_surface = A2UIGenerator.generate_narrative_strategy_surface(strategy_data, context_data=context_data)
+        return await finish_response(
+            resp_text=(
+                f"### 🧭 AR Lead Strategic Narrative & Competitor Mitigation Sub-Agent (`{NarrativeStrategySubAgent.AGENT_ID}`)\n\n"
+                f"Our **AR Lead Strategy Sub-Agent** (**{NarrativeStrategySubAgent.PERSONA_NAME}**, running on `{NarrativeStrategySubAgent.DEFAULT_MODEL}`) has synthesized the core positioning narrative, prior-year caution mitigations, and competitor differentiation playbook for **{report_name or 'Universal Analyst Evaluation'}**."
+            ),
+            payloads=[strategy_surface],
+            phase_num=2,
+            step_name="Phase 2B: AR Strategic Narrative & Caution Mitigation",
+            action_id="invoke_narrative_strategy"
         )
 
     # Phase 2: SME Task Routing & Workstream Assignment Matrix
@@ -386,7 +411,7 @@ async def handle_a2ui_chat(
                 "2. **✅ Qualifying Core Offering: Antigravity 2.0** (`Standard GA: May 20, 2025` | `$145.0M` Revenue, `110.0%` CAGR, `2,100` Logos)\n"
                 "   * *Scorable Features (`antigravity.google`):* Agentic workflow orchestration, autonomous multi-turn task resolution, and enterprise-grade AI coding agent intelligence.\n\n"
                 "3. **✅ Qualifying Core Offering: Antigravity IDE** (`Standard GA: Aug 14, 2025` | `$88.0M` Revenue, `95.0%` CAGR, `1,450` Logos)\n"
-                "   * *Scorable Features (`antigravity.google/changelog`):* Deep native IDE integration, agent-driven refactoring, real-time context streaming, and continuous changelog feature velocity.\n\n"
+                "   * *Scorable Features (`antigravity.google/changelog`):* Deep built-in IDE integration, agent-driven refactoring, real-time context streaming, and continuous changelog feature velocity.\n\n"
                 "4. **✅ Qualifying Core Offering: Artifact Registry** (`Standard GA: 2020-05-15` | `$110.0M` Revenue, `55.0%` CAGR, `3,200` Logos)\n"
                 "   * *Scorable Features:* Universal container/package management with automated vulnerability scanning and granular IAM — scoring critical points in secure software supply chain governance.\n\n"
                 "5. **✅ Qualifying Core Offering: Cloud Build** (`Standard GA: 2018-07-24` | `$95.0M` Revenue, `48.0%` CAGR, `2,800` Logos)\n"
@@ -472,7 +497,7 @@ async def handle_a2ui_chat(
                 action_id="submit_criteria_analysis"
             )
 
-    # 5. Handle Workback Timeline & Blackout Schedule Request
+    # 5. Handle Workback Timeline & Blackout Schedule Request (Phase 3B)
     if action in ["generate_timeline", "download_workback_schedule", "download_workback_schedule_md", "download_workback_schedule_csv"] or any(k in msg_lower for k in ["timeline", "schedule", "workback", "deadline", "milestone"]):
         target_dt = datetime.datetime(2026, 6, 20, 17, 0, tzinfo=datetime.timezone.utc)
         exclusion = ExclusionWindow(
@@ -491,15 +516,18 @@ async def handle_a2ui_chat(
                 "Notice that milestones conflicting with the **Cloud Next 2026 Conference Freeze** have been automatically shifted earlier."
             ),
             payloads=[timeline_surface],
-            phase_num=1,
-            step_name="Phase 1C: Workback Schedule Timeline",
+            phase_num=3,
+            step_name="Phase 3B: Workback Schedule & Milestones",
             action_id="generate_timeline"
         )
 
     # 6. Handle Saved Artifacts / Session Context Restoration Requests
     if action == "open_saved_artifacts" or any(k in msg_lower for k in ["saved artifact", "view artifact", "saved asset", "saved context", "reopened"]):
         service = ArtifactService(db_session=db)
-        artifacts = await service.list_artifacts()
+        scoped_ws_id = ws_obj.id if ws_obj else payload.workspace_id
+        artifacts = await service.list_artifacts(workspace_id=scoped_ws_id)
+        if not artifacts and scoped_ws_id:
+            artifacts = await service.list_artifacts(workspace_id=None)
         artifacts_surface = A2UIGenerator.generate_saved_artifacts_surface(artifacts, is_restored_view=False)
         return await finish_response(
             resp_text=(
@@ -512,24 +540,42 @@ async def handle_a2ui_chat(
     # 7. Handle Save Current Session Snapshot Request
     if action == "save_current_context" or any(k in msg_lower for k in ["save current", "save session", "save artifact", "save snapshot", "preserve context"]):
         service = ArtifactService(db_session=db)
-        notes = payload.context_data.get("analyst_notes", "No explicit notes provided")
-        welcome_url = payload.context_data.get("welcome_packet_url", "Not specified")
-        
+        scoped_ws_id = ws_obj.id if ws_obj else payload.workspace_id
+        if ws_obj and not getattr(ws_obj, "can_edit", True):
+            return await finish_response(
+                resp_text=(
+                    "### 🔒 Enterprise Read-Only Workspace Policy\n\n"
+                    f"Workspace **{ws_obj.name}** is currently in **Read-Only Executive** mode (`can_edit: false`). "
+                    "Only the workspace creator and designated co-editor groups may persist new session snapshots to this workspace."
+                ),
+                payloads=[]
+            )
+
+        notes = context_data.get("analyst_notes", "No explicit notes provided")
+        welcome_url = context_data.get("welcome_packet_url", "Not specified")
+        snapshot_meta = dict(context_data)
+        snapshot_meta["current_phase"] = context_data.get("current_phase") or (ws_obj.current_phase if ws_obj else 1)
+        snapshot_meta["last_completed_step"] = context_data.get("last_completed_step") or (ws_obj.last_completed_step if ws_obj else "Phase 1A: Criteria Document Intake")
+        snapshot_meta["last_action_id"] = context_data.get("last_action_id") or (ws_obj.last_action_id if ws_obj else "open_intake")
+
         create_payload = SavedArtifactCreate(
+            workspace_id=scoped_ws_id,
             title=f"{f'{report_name} — ' if report_name else ''}Session Snapshot ({datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d %H:%M UTC')})",
             artifact_type="session_snapshot",
-            summary=f"Snapshot{f' for [{report_name}]' if report_name else ''} containing user context data, document links, and evaluation state.",
-            content=f"### Saved Session Context Snapshot{f': {report_name}' if report_name else ''}\n* **Welcome Packet URL:** {welcome_url}\n* **Analyst Notes:** {notes}\n* **Context Variables:** {json.dumps(payload.context_data)}",
-            metadata_json=json.dumps(payload.context_data)
+            summary=f"Snapshot{f' for [{report_name}]' if report_name else ''} at {snapshot_meta['last_completed_step']} containing user context data, document links, and evaluation state.",
+            content=f"### Saved Session Context Snapshot{f': {report_name}' if report_name else ''}\n* **Welcome Packet URL:** {welcome_url}\n* **Analyst Notes:** {notes}\n* **Active Phase:** Phase {snapshot_meta['current_phase']} ({snapshot_meta['last_completed_step']})\n* **Context Variables:** {json.dumps(snapshot_meta)}",
+            metadata_json=json.dumps(snapshot_meta)
         )
         saved_art = await service.create_artifact(create_payload)
-        artifacts = await service.list_artifacts()
+        artifacts = await service.list_artifacts(workspace_id=scoped_ws_id)
+        if not artifacts and scoped_ws_id:
+            artifacts = await service.list_artifacts(workspace_id=None)
         artifacts_surface = A2UIGenerator.generate_saved_artifacts_surface(artifacts, is_restored_view=False)
         return await finish_response(
             resp_text=(
                 f"### ✅ Session Context Successfully Saved!{f' ({report_name})' if report_name else ''}\n\n"
-                f"Your active conversation context and form inputs have been preserved as **`{saved_art.title}`**. "
-                "Whenever you reopen the app or start a future session, you can select **Restore Session Context** to pick up exactly where you left off."
+                f"Your active conversation context, journey position (**{snapshot_meta['last_completed_step']}**), and form inputs have been preserved as **`{saved_art.title}`**. "
+                "Whenever you reopen the app or start a future session, you can select **Restore Session Context** to pick up right where you left off."
             ),
             payloads=[artifacts_surface]
         )
@@ -543,11 +589,20 @@ async def handle_a2ui_chat(
                 target_id = uuid.UUID(action.replace("restore_artifact_", ""))
             except ValueError:
                 target_id = None
-        
-        restored_data = await service.restore_session_context(artifact_id=target_id)
+        scoped_ws_id = ws_obj.id if ws_obj else payload.workspace_id
+        restored_data = await service.restore_session_context(artifact_id=target_id, workspace_id=scoped_ws_id)
+        restored_ctx = restored_data.get("restored_context") or {}
+        if isinstance(restored_ctx, dict):
+            context_data.update(restored_ctx)
+        restored_phase = context_data.get("current_phase")
+        restored_step = context_data.get("last_completed_step")
+        restored_action = context_data.get("last_action_id")
         return await finish_response(
             resp_text=restored_data["response_text"],
-            payloads=restored_data["a2ui_payloads"]
+            payloads=restored_data["a2ui_payloads"],
+            phase_num=int(restored_phase) if isinstance(restored_phase, int) else None,
+            step_name=str(restored_step) if restored_step else None,
+            action_id=str(restored_action) if restored_action else None,
         )
 
     # 9. Handle Welcome / Initial Onboarding Action (`action == "welcome"` or explicit greetings)
@@ -558,7 +613,7 @@ async def handle_a2ui_chat(
                 "### 🎯 Welcome to the Analyst Response Agent (ARA)\n\n"
                 "**Purpose of Application:** The Analyst Response Agent (ARA) is an automated assistant designed for the end-to-end workflow triggered when an industry analyst like **Gartner**, **Forrester**, or **IDC** initiates an evaluation. These agentic workflows ensure consistency across our response processes and artifacts, while also making the lift significantly easier for **Analyst Relations**, **Product Managers**, and **Technical Program Managers**.\n\n"
                 "**Progressive Disclosure:** Please review our **Target Audience & Stakeholders** and the **7-Phase End-to-End Operational Process** in the executive briefing card below.\n\n"
-                "Once you have absorbed the workflow overview, click **Begin Stage 1: Criteria Document Intake** at the bottom of the card to transition to the document intake form."
+                "Once you have absorbed the workflow overview, click **Begin Phase 1: Criteria Document Intake** at the bottom of the card to transition to the document intake form."
             ),
             payloads=[welcome_surface],
             phase_num=1,

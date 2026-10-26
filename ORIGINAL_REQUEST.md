@@ -1,1124 +1,718 @@
 # Original User Request
 
-## Initial Request — 2026-08-30T22:42:34Z
+## Initial Request — 2026-09-17T21:34:23Z
 
-Submit and verify live Google Cloud Build submissions for Conductor v3 Release v3.3.1 across the frontend, backend Cloud Run, and Vertex AI Reasoning Engine delivery pipelines, monitoring Cloud Deploy rollouts and validating live endpoints.
+Requested team: Full multi-agent team
 
-Working directory: /usr/local/google/home/averyn/agentdemos/rficonductorv2  
+Act as a Senior Outbound Product Manager (OPM) providing strategic input on the Google Cloud Agentic Software Development Lifecycle (ASDLC) North Star Document (`https://docs.google.com/document/d/13JZApwvymQxAEf-uF2azmmAy086poc_AlKc5rHTQ7IU/edit?usp=sharing`). Synthesize competitive positioning against Harness (`https://www.harness.io/why-harness`) and Anthropic (`https://academy.claude.com/courses/ai-native-sdlc-playbook`), incorporate Nate Avery's field observations from attending the Harness `{unscripted}` Conference in Boston (`1a0afd89a5afeb7b` / `https://mail.google.com/mail/u/0/#inbox/FMfcgzQhWTpvWhZTtGJlvxckDKnxSJnD`), and publish a Google Docs-formatted strategic insight document directly in the user's Google Drive analyzing where Google Cloud currently offers differentiation and where we can supply new value to customers during **software deployment**, complete with copy-pasteable redline additions mapped to the North Star Doc.
+
+Working directory: /usr/local/google/home/averyn/agentdemos/rficonductorv2
 Integrity mode: development
 
-## Reference material
-* Frontend pipeline: `cloudbuild-frontend.yaml`, `clouddeploy-frontend.yaml`, `infra/frontend/automations.yaml`
-* Backend Cloud Run pipeline: `cloudbuild-v3.yaml`, `clouddeploy-v3.yaml`
-* Agent Engine pipeline: `cloudbuild-agent-engine.yaml`
-* Live verification probers: `infra/frontend/verify_frontend.py`, `test_live_frontend_verification.py`
+Reference Material & Pre-Extracted Corpus:
+- Local Pre-Extracted Research Corpus (contains full text of all 4 sources + all 22 inline reviewer comments): `/usr/local/google/home/averyn/agentdemos/rficonductorv2/docs/asdlc_north_star_research/reference_corpus.md`
+- ASDLC North Star Google Doc ID: `13JZApwvymQxAEf-uF2azmmAy086poc_AlKc5rHTQ7IU`
+- Unscripted Conference Boston Email Message ID: `1a0afd89a5afeb7b` (`FMfcgzQhWTpvWhZTtGJlvxckDKnxSJnD`)
+- Mandatory Writing Style Skill: `/usr/local/google/home/averyn/.gemini/config/skills/google-writing-style-and-tone/SKILL.md`
 
 ## Requirements
 
-### R1. Live Google Cloud Build Submission
-Submit the remote build jobs to Google Cloud Build using Application Default Credentials (`riccardo-blog-test-v1`) for:
-1. Frontend pipeline: `cloudbuild-frontend.yaml`
-2. Backend Cloud Run pipeline: `cloudbuild-v3.yaml`
-3. Agent Engine pipeline: `cloudbuild-agent-engine.yaml`
-Ensure substitution `_COMMIT_SHA` is passed with a timestamped release identifier (e.g. `$(date +%Y%m%d%H%M%S)`).
+### R1. Senior OPM Strategic Analysis of Software Deployment Differentiation ("Where We Differentiate Today" vs. "Where We Can Supply New Value")
+Produce a comprehensive Senior OPM strategic analysis grounded in all four primary sources (`13JZApwvymQxAEf-uF2azmmAy086poc_AlKc5rHTQ7IU` + its 22 inline comments, the Unscripted Boston conference notes, Harness AI, and Anthropic's AI-Native SDLC Playbook) covering:
+1. **The Deployment & Governance Bottleneck (Why Code Velocity != Delivery Velocity)**:
+   - Address the enterprise maturity asymmetry observed at `{unscripted}` Boston: **Software Writing is at L3, Deployment is at L2, and Security is at L1** (regulated enterprises like banks are at L1 striving for L2).
+   - Explain why the primary barrier to L3 deployment is **risk, human accountability, and organizational coordination** (Change Advisory Boards scheduling around network maintenance windows, storage upgrades, server patching, and holiday freezes; small batch discipline; finishing vs. starting).
+   - Address why security leaders require deterministic SAST/SCA alongside LLMs (citing Harness's own `{unscripted}` research showing LLM vulnerability scanning varies in results, duration, and cost across identical runs, plus the risk of an agent writing 2,000 lines to fix a 4-line vulnerability).
+2. **Where Google Cloud Differentiates Today During Software Deployment**:
+   - **Cloud Deploy as the Enterprise Progressive Delivery & Verification Engine**: Position **Cloud Deploy** as the centerpiece of deployment orchestration (currently missing from the North Star Doc), highlighting customer-defined verification (`verifyJob` / `postdeployJob`), multi-environment promotion (`Dev -> Stage -> Prod`), rapid rollback, and policy guardrails such as deployment freeze windows (Black Friday / maintenance windows).
+   - **Closing the SBOM-to-Production & Ownership Gap (`App Hub` + `Artifact Analysis` + `Wiz`)**: Solve the industry's #1 unsolved pain point identified at `{unscripted}` ("a tie between the SBOM and what's running in production") by mapping live container digests, SBOMs, and zero-day vulnerabilities directly to running services and **application owners via App Hub**, routing actionable update recommendations into PRs or enterprise Change / Incident Management systems (`Crawl -> Walk -> Run` approval automation).
+   - **Guardrailed Golden Paths & Supply Chain Integrity (`Application Design Center (ADC)` + `Artifact Registry` + `Assured OSS`)**: Enable platform teams to give humans and agents "the freedom to operate through guardrails" (preventing agents from spinning up unapproved database types via ADC templates, and blocking dependency confusion/typosquatting via AOSS and Artifact Registry).
+   - **Deterministic Gatekeeping + Multi-Runtime Hosting (`Binary Authorization`, `SCC Audit Manager`, `Cloud Run`, `Agent Engine`, `GKE`)**: Enforce cryptographic source-to-production admission via Binary Authorization, continuous compliance drift monitoring via **SCC Audit Manager** (NIST 800-53, SOC 2, PCI, FedRAMP), and support for heterogeneous runtimes including **GKE** (`vLLM` + `ADK`), **Cloud Run**, and **Vertex AI Agent Engine (GEAP)**.
+3. **Where Google Cloud Can Supply Next-Generation Deployment Value ("Blue Sky" & Roadmap Differentiation)**:
+   - **Ephemeral Full-Stack Multi-Tier Replica Environments for Patch & Upgrade Validation**: Define the long-term North Star capability to spin up ephemeral, full-environment replicas (Frontend, Backend, Databases) via ADC/Cloud Deploy to run end-to-end regression and database I/O impact tests (e.g., validating that an SRE bot adding a missing DB index won't lock up production DB I/O, or safely testing zero-day patches and Java/.NET version upgrades on 20-year-old legacy apps where packages are pinned).
+   - **Application-Context-Aware Security & Deployment Review Agents + MCP Governance**: Equip security and PR review agents with whole-application context (App Hub + live runtime topology) and governed MCP registries so outdated/bad context cannot multiply bad code across the enterprise.
+   - **Expanded ASDLC Value & Citizen-Developer Telemetry**: Supplement DORA, SPACE, and token ROI metrics with enterprise outcome metrics: number of experiments authored, number of apps/agents created by citizen developers, ownership traceability back to senior domain experts, and production adoption/usage rates.
 
-### R2. Remote Build & Supply Chain Verification
-Monitor Cloud Build execution and verify that each remote job successfully:
-1. Builds and publishes immutable container images to Google Artifact Registry (`conductor-repo`).
-2. Generates Syft SPDX 2.3 `sbom.spdx.json` manifests in-pipeline.
-3. Registers SBOM occurrences in Artifact Analysis via `gcloud artifacts sbom load`.
-4. Archives SBOMs to `gs://riccardo-blog-test-v1_cloudbuild/sboms/${BUILD_ID}`.
-5. Successfully completes with `STATUS: SUCCESS`.
+### R2. Competitive Teardown & Positioning Matrix (Google Cloud vs. Harness AI vs. Anthropic)
+Include a structured OPM competitive matrix and strategic teardown comparing Google Cloud against:
+- **Anthropic (`The AI-Native SDLC Playbook`)**: Analyzes their 6-stage Markdown artifact loop (`intent.md`, `spec.md`, `plan.md`, `CLAUDE.md`, `Skills`, CLI `hooks` as approval gates, continuous evals in CI). Highlights that Anthropic's playbook stops at the Git repository and developer CLI boundary — lacking an enterprise deployment orchestrator, CAB/freeze-window scheduling, App Hub ownership topology, SBOM-to-runtime mapping, cryptographic cluster admission, and full-stack replica testing.
+- **Harness (`Harness AI — Make It Safe to Ship Fast`)**: Analyzes their Software Delivery Knowledge Graph, 15+ Expert Agents, governed Worker Agents, and ML Continuous Verification. Highlights how Google Cloud differentiates as the **first-party cloud runtime, identity, and security fabric** (owning Cloud Run, GKE, Agent Engine, IAM Agent Identity, App Hub, Binary Authorization, SCC Audit Manager, and Wiz integration) while still welcoming Harness/Cursor/Claude Code as open ecosystem partners via Developer Connect and MCP.
 
-### R3. Cloud Deploy Release and Rollout Monitoring
-Monitor Google Cloud Deploy releases and rollouts:
-1. `conductor-v3-frontend-pipeline`: Verify rollout to `dev`, execution of built-in verification (`verify_frontend.py`), and automated promotion to `staging`.
-2. `conductor-v3-pipeline`: Verify rollout to `dev` target on Cloud Run.
-3. `conductor-agent-engine-pipeline`: Verify release creation and rollout.
+### R3. Actionable Redline & Section-by-Section Update Guide for the ASDLC North Star Document
+Include a dedicated section containing **copy-pasteable redline text blocks and table rows** mapped directly to the sections and all 22 inline reviewer comments (`[^1]` through `[^22]`) of the ASDLC North Star Doc (`13JZApwvymQxAEf-uF2azmmAy086poc_AlKc5rHTQ7IU`), so the authors can immediately merge the software deployment, Cloud Deploy, App Hub, ADC, GKE, Wiz, Code Review, and SCC Audit Manager updates into the master doc.
 
-### R4. Live Endpoint and Prober Verification
-Empirically probe the live endpoints following deployment:
-1. Probe `https://conductor-v3-frontend-dev-4izasuhqpq-uc.a.run.app/version.json` and confirm it returns version `3.3.1` and verification marker `v3.3.1-verified`.
-2. Execute `infra/frontend/verify_frontend.py --env dev` against the live endpoint and verify 6/6 checks pass.
-3. Verify live backend health and status endpoints.
-
-## Acceptance criteria
-
-### Build execution
-- [ ] Cloud Build job for `cloudbuild-frontend.yaml` finishes with `STATUS: SUCCESS`.
-- [ ] Cloud Build job for `cloudbuild-v3.yaml` finishes with `STATUS: SUCCESS`.
-- [ ] Cloud Build job for `cloudbuild-agent-engine.yaml` finishes with `STATUS: SUCCESS`.
-- [ ] Container image tags are published to `us-central1-docker.pkg.dev/riccardo-blog-test-v1/conductor-repo/`.
-
-### Cloud Deploy rollouts
-- [ ] Cloud Deploy release created for `conductor-v3-frontend-pipeline` and rolled out to `dev`.
-- [ ] Automated promotion to `staging` triggers after positive verification on `dev`.
-- [ ] Cloud Deploy release created for `conductor-v3-pipeline`.
-
-### Live service verification
-- [ ] Live Cloud Run Dev endpoint `/version.json` returns version `3.3.1`.
-- [ ] `infra/frontend/verify_frontend.py --env dev` passes all 6 checks against live Cloud Run.
-
-## Follow-up — 2026-08-31T00:35:20Z
-
-Re-write the presentation into a premier **Google Cloud Reference CI/CD Architecture Implementation** briefing, using Conductor v3 as the concrete production showcase. Build the slide deck in Google Slides via `gslides`, generate new architectural schematics using Nano Banana in JPG format, save local copies, embed the graphics into the slides, and provide comprehensive speaker notes across all slides.
-
-Working directory: /usr/local/google/home/averyn/agentdemos/rficonductorv2  
-Integrity mode: development  
-
-## Reference material
-* Master Implementation Plan: `plan.md`
-* Architectural Decision Records: `docs/adr/README.md` (ADR-01, ADR-02, ADR-03, ADR-04)
-* Existing Presentation: [Google Slides Deck (1EXtNoj3Hp9G2WlBH3dkTaLmc8Jb9cZdpDkH3KpLBg3Q)](https://docs.google.com/presentation/d/1EXtNoj3Hp9G2WlBH3dkTaLmc8Jb9cZdpDkH3KpLBg3Q/edit)
-* Pipeline Configurations: `cloudbuild-frontend.yaml`, `cloudbuild-v3.yaml`, `cloudbuild-agent-engine.yaml`, `clouddeploy-frontend.yaml`, `clouddeploy-v3.yaml`
-
----
-
-## Requirements
-
-### R1. Reference CI/CD Presentation Deck Structure (`gslides`)
-Create or re-format an executive Google Slides presentation framing Conductor v3 as a **Reference CI/CD Architecture Implementation for Google Cloud**:
-* **Deck Title:** *Google Cloud Reference CI/CD Architecture: Decoupled Continuous Delivery, Software Delivery Shield & Autonomous Promotion*
-* **Target Audience:** Enterprise architects, platform engineers, and technical leadership evaluating modern CI/CD patterns on Google Cloud.
-* **Core Narrative:** How to decouple heterogeneous application tiers (WebAssembly UI, distroless Go backend, sandboxed Python AI microVMs) into independent, hermetic delivery pipelines with automated supply chain security and zero-downtime rollouts.
-
-### R2. High-Resolution Reference Diagrams via Nano Banana (`generate_image`)
-Generate tailored architectural schematics using Nano Banana in 16:9 aspect ratio on dark slate backgrounds (`#0B1120`), save copies as JPG files in `docs/`, and embed them directly into the slide deck:
-1. **Reference CI/CD Blueprint Schematic:** End-to-end multi-tier pipeline topology comparing traditional monolithic pipelines against decoupled Google Cloud native pipelines (`docs/reference_cicd_blueprint.jpg`).
-2. **Software Delivery Shield & SLSA Level 3 Schematic:** Deep-dive into in-pipeline Syft SPDX 2.3 SBOM generation, Artifact Analysis metadata occurrences (`SBOM_REFERENCE` & `BUILD_PROVENANCE`), and Binary Authorization gates (`docs/reference_software_delivery_shield.jpg`).
-3. **Automated Stage Promotion & Progressive Canary Architecture:** Visualization of Cloud Deploy `verifyJob` probers gating `promoteReleaseRule` (Dev to Staging) and progressive canary traffic shaping (25% $\to$ 50% $\to$ 100%) in Production (`docs/reference_automated_canary_pipeline.jpg`).
-
-### R3. Pipeline Technical Specifications & Security Deep Dives
-Document the three reference pipelines with technical rigor:
-* **Pipeline 1 (Client / Presentation Tier):** Flutter Web CanvasKit WASM, Nginx Alpine packaging, strict <20MB container size budget, and SPA routing fallback checks.
-* **Pipeline 2 (Core Application & Gateway Tier):** Go 1.23 static compilation, distroless Debian 12 nonroot container (<35MB), Model Armor DLP inline inspection, Cloud SQL pgvector connection pooling, and sub-40ms cold starts.
-* **Pipeline 3 (Managed AI Reasoning Tier):** Python Reasoning Engine packaging via `cloudpickle` into managed Vertex AI microVMs, in-place update optimizations (saving 94s), and VPC private service perimeters.
-* **Supply Chain Security:** Syft SPDX 2.3 generation, Cloud Storage compliance archival, and SLSA Build Level 3 provenance via `requestedVerifyOption: VERIFIED`.
-
-### R4. Comprehensive Structured Speaker Notes
-Provide complete, structured speaker notes for every slide following the Google executive review standard:
-* **Main Takeaway:** A crisp, single-sentence takeaway.
-* **Storylines:** Three bullet points contextualizing operational impact and engineering trade-offs.
-* **Anticipated Q&A:** 2–3 questions and data-backed answers addressing architectural defensibility, scaling, and compliance.
-
----
+### R4. Google Drive Document Publication & Mandatory Google Writing Style Compliance
+1. Create and format a brand-new Google Doc in the user's Google Drive using the `workspace` MCP server (`create_document` / `update_document` / `replace_paragraph`), and save the complete Markdown master copy to `/usr/local/google/home/averyn/agentdemos/rficonductorv2/docs/asdlc_north_star_research/ASDLC_Software_Deployment_Differentiation_OPM_Brief.md`.
+2. Strictly follow `/usr/local/google/home/averyn/.gemini/config/skills/google-writing-style-and-tone/SKILL.md`:
+   - Voice: Helpful, Human, Clear, Optimistic; Smart Brevity structure (*Headline*, *What's new*, *Why it matters*); sentences crisp and targeted under 15–20 words where practical.
+   - Mechanics: AP style, mandatory serial (Oxford) commas, spaced en dashes (` – `), and sentence-style capitalization for headings.
+   - Terminology: Strictly zero ableist or imprecise terms (use *guide/overview* instead of *walkthrough*, *all along the way* instead of *every step of the way*, *built-in* instead of *native*, *top-level* instead of *first-class citizen*, *allowlist/blocklist*, *primary/secondary*, *turning point* instead of *tipping point*, *legacy* instead of *grandfathered in*, and never hyperlink *"here"*).
 
 ## Acceptance Criteria
 
-### Presentation and Styling
-- [ ] Google Slides deck created/updated with dark theme (`#0B1120`), elevated cards (`#111827`), high-contrast typography, and accent strips.
-- [ ] Deck structured around the **Reference CI/CD Implementation** theme for an enterprise technical audience.
-- [ ] Presentation contains 10–12 polished slides covering executive context, reference blueprint, tier-to-pipeline mapping, deep dives, security shield, and governance.
+### Deliverable & Content Verification
+- [ ] A live Google Doc is created in the user's Google Drive via the `workspace` MCP server, and verified by calling `read_document` on the newly created `doc_id` to confirm all sections (Executive Summary, Unscripted Boston Field Insights, Software Deployment Differentiation Today & Tomorrow, Competitive Matrix vs. Harness & Anthropic, and North Star Redline Additions) are present and properly formatted.
+- [ ] The local Markdown deliverable exists at `/usr/local/google/home/averyn/agentdemos/rficonductorv2/docs/asdlc_north_star_research/ASDLC_Software_Deployment_Differentiation_OPM_Brief.md` and is verified by a Python verification test script (`tests/test_asdlc_opm_deliverable.py`) asserting coverage of all 4 sources, all key `{unscripted}` Boston themes, and all North Star gaps (`Cloud Deploy`, `App Hub`, `Application Design Center`, `Assured OSS`, `Binary Authorization`, `SCC Audit Manager`, `Wiz`, `GKE`, `Code Review`, `Crawl -> Walk -> Run`, and `full-stack replica testing`).
 
-### Visual Assets (Nano Banana JPGs)
-- [ ] High-resolution architectural diagrams generated with Nano Banana in 16:9 format.
-- [ ] JPG copies saved locally in `/usr/local/google/home/averyn/agentdemos/rficonductorv2/docs/`.
-- [ ] Diagrams inserted directly into slides using `gslides insert-image-from-file` and verified for contrast and legibility.
+### Style & Tone Verification
+- [ ] Programmatic verification (`tests/test_asdlc_opm_deliverable.py`) confirms 0 occurrences of forbidden terms from the Google Writing Style and Tone invariant (`walkthrough`, `every step of the way`, `first-class citizen`, `master/slave`, `whitelist/blacklist`, `grandfathered`, `drink the kool-aid`, `tipping point`, `no can do`, or `click here`).
 
-### Speaker Notes
-- [ ] Every slide in the deck has structured speaker notes (Main Takeaway, 3 Storylines bullets, Anticipated Q&A).
-- [ ] Notes verify cleanly via `gslides get-notes`.
 
-### Style and Voice Compliance
-- [ ] Writing strictly conforms to Google Writing Style & Tone (Helpful, Human, Clear, Optimistic, Smart Brevity, Oxford commas, en dashes ` – `, zero fluff).
-- [ ] Terminology standard enforced: Built-in (not Native), Primary/Secondary, Allowlist/Blocklist, no ableist terms.
+## Follow-up — 2026-09-30T22:32:18Z
 
-## Follow-up — 2026-08-31T16:33:22Z
+Wire the Agent Platform Agent Gateway (`conductor-v3-ingress-gateway`) into the decoupled RFI Conductor v3 application using Option A (Frontend → Go Backend → Agent Gateway → Vertex AI Agent Engine), integrate Agent Gateway deployment and verification into the CI/CD pipelines, verify via local test suites and live Cloud Build / Cloud Deploy releases in `riccardo-blog-test-v1`, and synchronize the architecture 1-pager and Google Doc.
 
-This is a single self-contained fix; keep it small and focused.
-
-Enable SLSA Build Level 3 provenance across Google Cloud Build delivery pipelines for Conductor v3 (Cloud Run backend, Vertex AI Agent Engine, and Frontend), update automated conformance test suites, and verify live artifact provenance in Google Artifact Registry.
-
-Working directory: /usr/local/google/home/averyn/agentdemos/rficonductorv2  
-Integrity mode: development  
+Working directory: /usr/local/google/home/averyn/agentdemos/rficonductorv2
+Integrity mode: development
 
 ## Requirements
 
-### R1. Enable SLSA Build Provenance in Cloud Build Configurations
-Update options: in cloudbuild-v3.yaml, cloudbuild-agent-engine.yaml, and cloudbuild-frontend.yaml to declare requestedVerifyOption: 'VERIFIED', enabling signed in-toto build provenance generation without impacting in-pipeline Syft SPDX 2.3 SBOM generation or artifact archival.
+### R1. Backend-to-Agent Gateway Runtime Wiring (Option A)
+Configure the headless Go Backend (`conductor-v3`) so that agent reasoning requests (`/query`, `/streamQuery`, `/getAgentCard`, and `/api/v1/agent-engine/*`) route outbound through the Agent Platform Agent Gateway (`AGENT_ENGINE_ENDPOINT_URL`) when configured, while preserving graceful fallback to embedded reasoning if the remote endpoint is unreachable. Keep database CRUD and `pgvector` RAG endpoints (`/api/v1/workspaces`, `/api/v1/artifacts`, `/api/v1/export`) served directly by the Go Backend, and keep the decoupled Frontend container (`conductor-v3-frontend`) proxying `/api/` to the Go Backend.
 
-### R2. Update Automated Conformance Test Suite
-Update tests/test_cloudbuild_sbom_conformance.py (specifically test_06_substitutions_and_options_integrity) to assert that all three Cloud Build configurations explicitly declare requestedVerifyOption: 'VERIFIED'. Run pytest locally to confirm 100% test pass rate with zero regressions.
+### R2. Agent Gateway Route Alignment Across Environments
+Update the Agent Gateway routing configuration (`infra/gateway/route_rules.yaml` and gateway deployment/verification scripts) to replace the legacy Reasoning Engine ID (`5851800444384313344`) with the active Go ADK Reasoning Engine IDs (`7652483831332601856` for `dev`, `313868238532378624` for `staging`, and `1423301859237429248` for `prod`).
 
-### R3. Controlled Cloud Infrastructure & Live Build Verification
-Use Google Cloud SDK (gcloud) with Application Default Credentials in project riccardo-blog-test-v1 (us-central1) to submit a remote verification build using cloudbuild-frontend.yaml (or cloudbuild-v3.yaml), and confirm the build succeeds (STATUS: SUCCESS).
+### R3. CI/CD Pipeline Integration and Live Release Execution
+Integrate Agent Gateway provisioning (`infra/gateway/deploy_gateway.py`) and the 7-point post-deployment governance prober (`infra/gateway/verify_gateway.py`) into the Vertex AI Agent Engine delivery pipeline (`cloudbuild-agent-engine.yaml`, `clouddeploy-agent-engine.yaml`, and `infra/agent_engine/skaffold-agent-engine.yaml`), propagate `AGENT_ENGINE_ENDPOINT_URL` across the Cloud Run Backend manifests (`infra/cloudrun/service-v3.yaml.template` and `clouddeploy-v3.yaml`), and trigger live Cloud Build / Cloud Deploy releases in project `riccardo-blog-test-v1` (`us-central1`) to verify end-to-end progression.
 
-### R4. Artifact Registry Supply Chain & Provenance Verification
-Empirically verify via gcloud artifacts docker images describe that the resulting container image in us-central1-docker.pkg.dev/riccardo-blog-test-v1/conductor-repo/ has:
-1. SBOM_REFERENCE occurrence registered in Artifact Analysis.
-2. BUILD_PROVENANCE occurrence registered in Artifact Analysis.
-3. Provenance metadata displaying valid in-toto build provenance and SLSA Build Level 3 compliance.
+### R4. Architecture 1-Pager and Google Doc Synchronization
+Update the repository 1-pager (`docs/DEV2PROD_PIPELINE_ONE_PAGER.md`), the user-facing 1-pager artifact, the local Word export (`docs/DEV2PROD_PIPELINE_ONE_PAGER.docx`), and the live Pageless Google Doc (`1Z3hvPhUVAhWR29hnoCC6Jyq0r4Xfj3svz-xA_mNqqvg`) to document Option A's end-to-end runtime and CI/CD architecture, following the Google Writing Style and Tone Guide.
+
+### R5. Controlled Cloud & Workspace Infrastructure Constraints
+Scope all Google Cloud operations strictly to project `riccardo-blog-test-v1` in region `us-central1` using existing Artifact Registry repositories (`conductor-repo`), Cloud Deploy pipelines (`conductor-v3-frontend-pipeline`, `conductor-v3-pipeline`, and `conductor-agent-engine-pipeline`), and Reasoning Engines (`7652483831332601856`, `313868238532378624`, `1423301859237429248`). For Google Docs updates, modify existing document `1Z3hvPhUVAhWR29hnoCC6Jyq0r4Xfj3svz-xA_mNqqvg` via `/google/bin/releases/gemini-agents-gdocs/gdocs` rather than creating duplicate documents.
 
 ## Verification Resources
-- Conformance test suite: tests/test_cloudbuild_sbom_conformance.py
-- Frontend pipeline test suite: tests/test_frontend_pipeline_and_automations.py
-- Agent Engine test suite: tests/test_agent_engine_verification.py
-- Target Cloud Build configurations: cloudbuild-v3.yaml, cloudbuild-agent-engine.yaml, cloudbuild-frontend.yaml
+
+- Go backend unit and integration tests: `cd backend && go test -mod=vendor -v ./...`
+- Agent Gateway deployment validator and 7-point prober: `python3 infra/gateway/deploy_gateway.py --validate-only` and `python3 infra/gateway/verify_gateway.py`
+- Repository CI/CD, container, SBOM, and gateway integration suites: `pytest tests/test_agent_gateway_integration.py tests/test_v3_container_and_pipeline.py tests/test_frontend_pipeline_and_automations.py tests/test_frontend_governance.py tests/test_ci_cd_pipeline_configurations.py tests/test_cloudbuild_sbom_conformance.py tests/test_agent_engine_verification.py -v`
 
 ## Acceptance Criteria
 
-### Declarative Configuration Integrity
-- [ ] cloudbuild-v3.yaml includes requestedVerifyOption: 'VERIFIED' in options:.
-- [ ] cloudbuild-agent-engine.yaml includes requestedVerifyOption: 'VERIFIED' in options:.
-- [ ] cloudbuild-frontend.yaml includes requestedVerifyOption: 'VERIFIED' in options:.
+### Runtime & Gateway Routing
+- [ ] `cd backend && go test -mod=vendor -v ./...` passes with 100% pass rate, including unit tests covering `AGENT_ENGINE_ENDPOINT_URL` configuration and outbound routing through the Agent Gateway with fallback.
+- [ ] `infra/gateway/route_rules.yaml` references active Reasoning Engine ID `1423301859237429248` (and supports environment-specific overrides for `dev` and `staging`), and `python3 infra/gateway/deploy_gateway.py --validate-only` exits `0`.
 
-### Automated Testing & Regression Free
-- [ ] tests/test_cloudbuild_sbom_conformance.py passes all test cases (including the new assertion for requestedVerifyOption: 'VERIFIED').
-- [ ] Existing test suites (tests/test_frontend_pipeline_and_automations.py, tests/test_agent_engine_verification.py) pass cleanly.
+### CI/CD Pipeline & Live GCP Verification
+- [ ] `skaffold-agent-engine.yaml` executes Agent Gateway deployment (`deploy_gateway.py`) and 7-point verification (`verify_gateway.py`) alongside Reasoning Engine verification (`verify_agent_engine.go`).
+- [ ] `pytest tests/test_agent_gateway_integration.py tests/test_v3_container_and_pipeline.py tests/test_frontend_pipeline_and_automations.py tests/test_frontend_governance.py tests/test_ci_cd_pipeline_configurations.py tests/test_cloudbuild_sbom_conformance.py tests/test_agent_engine_verification.py -v` passes with zero regressions.
+- [ ] Live Cloud Build / Cloud Deploy releases are triggered in `riccardo-blog-test-v1` (`us-central1`) and verified against the target endpoints.
 
-### Remote Build Execution & Security Insights
-- [ ] Remote Cloud Build job completes with STATUS: SUCCESS.
-- [ ] Built container image registers BUILD_PROVENANCE without invalidating existing SBOM_REFERENCE occurrences.
-- [ ] gcloud artifacts docker images describe confirms signed build provenance is attached.
+### Documentation Deliverables
+- [ ] `docs/DEV2PROD_PIPELINE_ONE_PAGER.md`, `docs/DEV2PROD_PIPELINE_ONE_PAGER.docx`, and Google Doc `1Z3hvPhUVAhWR29hnoCC6Jyq0r4Xfj3svz-xA_mNqqvg` are updated and synchronized with Option A's architecture and diagram.
 
+## Follow-up — 2026-10-01T02:04:56Z
 
-## Follow-up — 2026-08-31T17:33:14Z
+This is a single self-contained fix; keep it small and focused. Expand the RFI Conductor Dev2Prod Pipeline 1-Pager (`docs/DEV2PROD_PIPELINE_ONE_PAGER.md`, `.docx`, user-facing artifact `/usr/local/google/home/averyn/.gemini/jetski/brain/628981e3-23d7-432a-b87c-34a1eacc04af/rficonductor_pipeline_one_pager.md`, and live Google Doc `1Z3hvPhUVAhWR29hnoCC6Jyq0r4Xfj3svz-xA_mNqqvg`) and visual diagrams to cover Cloud Workstations, Sandboxes, Developer Connect repository connectivity, and Jetski's inner-loop and outer-loop role as an agent across the pipeline.
 
-This is a single self-contained fix; keep it small and focused.
-
-Generate two high-resolution 16:9 architectural workflow diagrams in JPG format using Nano Banana (generate_image) on a dark slate background (#0B1120) illustrating: (1) the Conductor v3 Cloud Run CI/CD delivery pipeline, and (2) the Vertex AI Agent Engine CI/CD delivery pipeline, verifying image geometry, contrast, and storage in docs/.
-
-Working directory: /usr/local/google/home/averyn/agentdemos/rficonductorv2  
-Integrity mode: development  
+Working directory: /usr/local/google/home/averyn/agentdemos/rficonductorv2
+Integrity mode: development
 
 ## Requirements
 
-### R1. Cloud Run CI/CD Pipeline Workflow Diagram (docs/workflow_cloud_run_cicd.jpg)
-Generate a comprehensive 16:9 architectural schematic depicting the end-to-end continuous delivery workflow for Go Cloud Run services:
-- Source commit & Cloud Build trigger with requestedVerifyOption: 'VERIFIED' (SLSA Level 3).
-- In-pipeline Syft SPDX 2.3 SBOM generation, Artifact Analysis upload, and GCS compliance archival.
-- Cloud Deploy pipeline progression across targets: Development (conductor-v3-dev), Staging (conductor-v3-staging), and Production (conductor-v3-prod).
-- Progressive canary traffic shaping (25% → 50% → 100%) and built-in deployment verification (verifyJob).
-- Visual style: Clean dark slate theme (#0B1120), elevated container cards (#111827), high-contrast Google Cloud color accents (blue, cyan, green, amber), crisp typography, and unambiguous flow arrows.
+### R1. Cloud Workstations & Developer Connect Repository Connectivity
+Add a dedicated section to the 1-pager detailing the secure developer inception and source connectivity architecture from `infra/workstations/` and `infra/triggers/`:
+- **Cloud Workstations (`conductor-v3-workstation-cluster` & `conductor-v3-dev-workstation`)**: Private GKE-backed cluster (`enablePrivateEndpoint: true`, `disablePublicIpAddresses: true`), `e2-standard-16` hosts, CMEK encryption (`workstation-cmek`), VPC Service Controls (`telecom_perimeter`), and 3GPP Release 18 compliance (`provision_demo_workstation.sh` / `teardown_demo_workstation.sh`).
+- **Developer Connect Repository Connectivity**: How commits push from Cloud Workstations through the 2nd-generation Google Cloud Developer Connect link (`projects/riccardo-blog-test-v1/locations/us-east4/connections/github-testing-02/gitRepositoryLinks/nateaveryg-analyst-response-conductor`) into path-isolated Cloud Build triggers (`conductor-v3-frontend-ci-trigger.yaml` for `frontend/**`, `conductor-v3-ci-trigger.yaml` for `backend/**`, and `cloudbuild-agent-engine.yaml` for `app/agent_engine_go/**`).
 
-### R2. Vertex AI Agent Engine CI/CD Pipeline Workflow Diagram (docs/workflow_agent_engine_cicd.jpg)
-Generate a comprehensive 16:9 architectural schematic depicting the end-to-end continuous delivery workflow for Vertex AI Reasoning Engine / Agent Engine:
-- Python unit and contract testing with Cloud Build packaging into managed Reasoning Engine runtime.
-- In-pipeline Syft SPDX 2.3 SBOM generation and Artifact Analysis registration.
-- Cloud Deploy pipeline progression across custom targets (agent-engine-dev, agent-engine-staging, agent-engine-prod).
-- Native Skaffold verify: block executing verify_agent_engine.py against Cloud SQL pgvector.
-- Declarative promoteReleaseRule automations driving self-driving stage promotion.
-- Visual style: Consistent dark slate aesthetic (#0B1120), elevated dark cards, clear stage sequencing, and distinct Vertex AI branding accents.
+### R2. Dual-Layer Sandbox Architecture (Pre-Production & Canary Evaluation)
+Document both sandbox layers in the 1-pager:
+- **Ephemeral Full-Stack Demo & Replica Sandboxes (`infra/terraform/demo_sandboxes/`)**: Terraform-provisioned isolated environments (`google_cloud_run_v2_service`, GKE Autopilot mesh, SLSA Level 3 immutable Artifact Registry, and Workload Identity Pool) validated via `test_and_deploy_sandboxes.sh` before production rollout.
+- **In-Pipeline Canary Evaluation Sandbox (`SANDBOX_MODE="true"` / `--sandbox`)**: Isolated sandbox mode in `skaffold-v3.yaml` and `scripts/evaluate_production_agent.py` that evaluates groundedness (`>= 0.80`), hallucination rate (`<= 0.05`), and tool-call accuracy (`>= 0.90`) against `data/golden_eval_dataset.json` during `canary-25` and `canary-50` phases without mutating production tenant workspaces.
 
-### R3. Diagram Verification & Delivery
-- Save authentic JPG images directly in /usr/local/google/home/averyn/agentdemos/rficonductorv2/docs/.
-- Programmatically verify each image: valid JPEG header, 16:9 aspect ratio, dark background luminance, and minimum file resolution (>1280x720).
+### R3. Jetski (Antigravity) Across the Inner-Loop and Outer-Loop Pipeline
+Detail how **Jetski** (running inside `dev-workstation:latest` with `ANTIGRAVITY_ENABLED: "true"`) participates across both loops of the Agentic SDLC:
+- **Inner-Loop (Cloud Workstation + Antigravity IDE)**: Interactive pair programming, 16-thread repository indexing, multi-agent task decomposition (`/teamwork-preview`), and hermetic local sandbox and test verification (`go test`, `pytest`, Playwright red-team UI agents).
+- **Outer-Loop (CI/CD Orchestration, Canary Verification & Live Remediation)**: Authoring and validating Skaffold/Cloud Deploy/Gateway manifests, pushing through Developer Connect to trigger Cloud Build and Cloud Deploy pipelines, executing post-deploy smoke/DLP/gateway probes (`verify_frontend.py`, `verify_cloudrun_v3.sh`, `verify_gateway.py`, `verify_agent_engine.go`), and autonomously diagnosing or remediating rollout regressions.
+
+### R4. Nano Banana Diagram, 1-Pager, `.docx`, and Google Doc Synchronization
+Generate a new Nano Banana architecture diagram (`docs/images/workstation_jetski_sandbox_pipeline_diagram.jpg` and artifact copy) illustrating the end-to-end flow from Cloud Workstations + Jetski (`inner-loop`) → Developer Connect → Path-Isolated CI/CD Pipelines + Sandboxes (`outer-loop`); embed it alongside a matching Mermaid diagram in `docs/DEV2PROD_PIPELINE_ONE_PAGER.md` and `/usr/local/google/home/averyn/.gemini/jetski/brain/628981e3-23d7-432a-b87c-34a1eacc04af/rficonductor_pipeline_one_pager.md`; and update `docs/DEV2PROD_PIPELINE_ONE_PAGER.docx` and existing Pageless Google Doc `1Z3hvPhUVAhWR29hnoCC6Jyq0r4Xfj3svz-xA_mNqqvg` in place via `/google/bin/releases/gemini-agents-gdocs/gdocs` following the Google Writing Style and Tone Guide.
 
 ## Verification Resources
-- Cloud Run pipeline manifests: cloudbuild-v3.yaml, clouddeploy-v3.yaml, skaffold-v3.yaml
-- Agent Engine pipeline manifests: cloudbuild-agent-engine.yaml, clouddeploy-agent-engine.yaml, infra/agent_engine/automations.yaml, infra/agent_engine/skaffold-agent-engine.yaml
-- Existing architectural reference images: docs/reference_cicd_blueprint.jpg, docs/reference_automated_canary_pipeline.jpg
+
+- Workstation and sandbox test suites: `pytest tests/test_workstation_inception.py tests/test_terraform_demo_sandboxes.py -v`
+- Pipeline, container, and trigger suites: `pytest tests/test_v3_container_and_pipeline.py tests/test_frontend_pipeline_and_automations.py tests/test_ci_cd_pipeline_configurations.py -v`
 
 ## Acceptance Criteria
 
-### Visual Assets & Format
-- [ ] docs/workflow_cloud_run_cicd.jpg exists on disk as a valid JPEG in 16:9 aspect ratio.
-- [ ] docs/workflow_agent_engine_cicd.jpg exists on disk as a valid JPEG in 16:9 aspect ratio.
-- [ ] Both diagrams feature authentic dark slate styling (#0B1120 canvas) matching the Conductor executive briefing standards.
+### Documentation, Diagram & Test Verification
+- [ ] A new Nano Banana diagram (`docs/images/workstation_jetski_sandbox_pipeline_diagram.jpg`) is generated and embedded in `docs/DEV2PROD_PIPELINE_ONE_PAGER.md`, `/usr/local/google/home/averyn/.gemini/jetski/brain/628981e3-23d7-432a-b87c-34a1eacc04af/rficonductor_pipeline_one_pager.md`, `docs/DEV2PROD_PIPELINE_ONE_PAGER.docx`, and Google Doc `1Z3hvPhUVAhWR29hnoCC6Jyq0r4Xfj3svz-xA_mNqqvg`.
+- [ ] The 1-pager explicitly covers Cloud Workstations (`workstation-cluster.yaml`, `workstation-config.yaml`), Sandboxes (`infra/terraform/demo_sandboxes/` and `--sandbox` canary evaluation), Developer Connect repository connectivity (`gitRepositoryLinks/nateaveryg-analyst-response-conductor`), and Jetski's inner-loop and outer-loop roles.
+- [ ] `pytest tests/test_workstation_inception.py tests/test_terraform_demo_sandboxes.py tests/test_v3_container_and_pipeline.py tests/test_frontend_pipeline_and_automations.py tests/test_ci_cd_pipeline_configurations.py -v` passes with 100% pass rate (including assertions verifying the new 1-pager sections and diagram exist).
 
-### Architectural Accuracy
-- [ ] Cloud Run diagram reflects SLSA Level 3 provenance, Syft SBOM, Cloud Deploy targets, and canary traffic progression.
-- [ ] Agent Engine diagram reflects Reasoning Engine runtime packaging, Cloud SQL pgvector, Skaffold verify, and Cloud Deploy automations.
+## Follow-up — 2026-10-01T04:39:45Z
 
-### Verification Integrity
-- [ ] Programmatic image validation script confirms resolution, aspect ratio, and color distribution.
-
-## Follow-up — 2026-09-01T18:23:46Z
-
-This is a single self-contained fix; keep it small and focused.
-
-Synthesize a succinct, executive-ready briefing explaining why Python continues to be used in the Conductor v3 application architecture, deliverable in both Markdown (docs/why_python_is_retained.md) and Google Docs format, featuring a dedicated 16:9 architectural diagram generated via Nano Banana.
+Create a brand-new, 13-slide narrative-driven Google Slides presentation (`Build -> Deploy -> Operate`) styled with the **Google Enterprise Light Theme** (`#FFFFFF` canvas, 4-color Google header bar, modular cards, and embedded Nano Banana visual diagrams) that guides an audience through the end-to-end development, progressive deployment, and enterprise operation of **RFI Conductor v3**, grounding every phase in user personas, Critical User Journeys (CUJs), Google Cloud + Wiz + Agent Governance technologies, and structured speaker notes. Keep the existing technical pipeline deck (`1EXtNoj3Hp9G2WlBH3dkTaLmc8Jb9cZdpDkH3KpLBg3Q`) untouched.
 
 Working directory: /usr/local/google/home/averyn/agentdemos/rficonductorv2
 Integrity mode: development
 
-## Reference material
-* Architectural Decision Record: docs/adr/ADR-20260829-01-hybrid-go-python-architecture.md
-* Agent Engine deployment pipeline: cloudbuild-agent-engine.yaml
-* Agent Engine verification prober: infra/agent_engine/verify_agent_engine.py
-
 ## Requirements
 
-### R1. Primary Technical Driver (Vertex AI Runtime Requirements)
-Clearly articulate the primary architectural reason Python is retained:
-- Google Cloud Vertex AI Agent Engine (Reasoning Engine) runtime environment is built on Python.
-- Agent logic must be authored in Python and serialized via cloudpickle into Cloud Storage.
-- Google Cloud currently provides no Go SDK to author, serialize, or provision Reasoning Engine microVMs.
+### R1. Narrative Arc, Personas, and Critical User Journeys (`Build -> Deploy -> Operate` across 13 Slides)
+Create a brand-new Google Slides presentation via `/google/bin/releases/gemini-agents-gslides/gslides mutate create` titled **"Paved Roads for the Agentic Enterprise: The Build, Deploy, and Operate Story of RFI Conductor v3"** (13 slides, Slide 0 through Slide 12) anchored in the personas from *Hardened SDLC in an Agentic World* (`13JZApwvymQxAEf-uF2azmmAy086poc_AlKc5rHTQ7IU` and `docs/asdlc_north_star_research/ASDLC_Software_Deployment_Differentiation_OPM_Brief.md`) and the RFI Conductor v3 architecture (`docs/DEV2PROD_PIPELINE_ONE_PAGER.md`):
 
-### R2. Runtime Decoupling & User-Path Isolation
-Document runtime isolation boundaries:
-- Python is completely excluded from the user-facing HTTP request path.
-- Public traffic is served by the static distroless Go backend on Cloud Run, preserving sub-40ms cold starts and <30MB base RAM.
-- Python code executes strictly in isolated Vertex AI microVMs during asynchronous reasoning.
+1. **Slide 0 – Title Slide (`AGENTIC SDLC EXECUTIVE NARRATIVE`)**:
+   - Title: *Paved Roads for the Agentic Enterprise: Build, Deploy, and Operate at Peak Velocity*
+   - Subtitle: *How shift-left and shift-down guardrails empower developers, platform teams, and autonomous agents on Google Cloud*
+   - 4 Metadata Cards: **Reference App** (`RFI Conductor v3`), **Lifecycle Arc** (`Build -> Deploy -> Operate`), **Core Pillars** (`Google Cloud + Wiz + GEAP`), **Compliance Posture** (`SLSA L3, NIST 800-53, 3GPP Rel 18`).
+2. **Slide 1 – The Story Hook: The Autonomy Maturity Gap & Freedom Through Guardrails**:
+   - Narrative: Enterprise AI adoption is asymmetric (`Software Writing at L3` vs. `Deployment at L2` vs. `Security at L1`). Code generation speed does not equal delivery speed unless enterprises clear bottlenecks with paved roads where *"the freedom to operate comes from having guardrails."*
+   - Visual: Embedded Nano Banana diagram (`docs/images/slide_act0_maturity_gap_paved_road.jpg`) + summary cards contrasting unguarded velocity vs. Google Cloud's hardened Dev2Prod paved road.
+3. **Slide 2 – Meet the Cast: Enterprise Personas, Needs & Critical User Journeys (CUJs)**:
+   - 4 Persona Cards mapped from *Hardened SDLC in an Agentic World*:
+     1. **Maya (AI-Oriented Developer)**: Uses **Cloud Workstations** & **Jetski (`ANTIGRAVITY_ENABLED: true`)**. Needs peak inner-loop speed to build RFI Conductor v3 without credential friction or infrastructure guesswork.
+     2. **Alex & Priya (Platform Engineer & Security Governor)**: Use **ADC**, **Cloud Deploy**, **Wiz**, **App Hub**, and **SCC Audit Manager**. Need shift-left and shift-down guardrails so non-deterministic code, hallucinated packages, or unapproved databases never reach production.
+     3. **Jetski & Conductor Agent (Autonomous Software & SRE Agents)**: Operate across inner-loop pair programming (`agy -i`, `/teamwork-preview`) and outer-loop CI/CD probers under **`Crawl -> Walk -> Run` CAB governance**.
+     4. **Elena (Business / Domain Owner & Citizen Builder)**: Uses conversational building & **App Hub**. Needs grounded answers (`>= 0.80`), zero PII leaks, and 100% owner traceability.
+4. **Slide 3 – End-to-End CUJ & Technology Map (`Build -> Deploy -> Operate`)**:
+   - Process map overview connecting all 6 CUJs across **Phase 1: Build** (CUJ 1 Inner-Loop Authoring, CUJ 2 Pre-Artifact Security & Wiz Review), **Phase 2: Deploy** (CUJ 3 Decoupled Multi-Track Delivery & Sandboxes, CUJ 4 Agentic Verification & Binary Authorization), and **Phase 3: Operate** (CUJ 5 Observability & Agent Governance, CUJ 6 App Hub Ownership & SCC Compliance) with their exact Google Cloud products.
+5. **Slide 4 – BUILD (CUJ 1): Sovereign Inner-Loop Velocity & Shift-Down Sandboxes**:
+   - Story: Maya starts her morning writing a new RFI Conductor reasoning feature. Instead of wrestling with local laptops or exposed API keys, she opens her private **Cloud Workstation (`conductor-v3-dev-workstation`, `e2-standard-16`)** inside a **VPC Service Controls (`telecom_perimeter`)** and **CMEK** boundary (`3GPP_RELEASE_18`).
+   - Guardrails in action: **Application Design Center (ADC)** golden-path templates pre-approve Cloud SQL `pgvector` and block shadow databases; **Assured Open Source Software (AOSS)** and **Artifact Registry** block dependency confusion and hallucinated packages; **Jetski** runs 16-thread indexing, `/teamwork-preview`, `go test`, `pytest`, and Playwright red-team checks locally.
+   - Visual: Embedded Nano Banana diagram (`docs/images/workstation_jetski_sandbox_pipeline_diagram.jpg` or custom Phase 1 inner-loop visual).
+6. **Slide 5 – BUILD (CUJ 2): Multi-Level Pre-Artifact Security Review with Wiz & Deterministic SAST/SCA**:
+   - Story: Maya commits her code via **2nd-Gen Developer Connect (`gitRepositoryLinks/nateaveryg-analyst-response-conductor`)** with zero PATs on disk. Before a container image ever reaches **Artifact Registry**, Priya's shift-left security gates inspect every layer in **Cloud Build Private Worker Pools**.
+   - Guardrails in action:
+     - **Wiz Code-to-Cloud & Multi-Level Review**: Catches IaC misconfigurations, exposed secrets, vulnerability attack paths, and container layer risks before registry push.
+     - **Deterministic SAST/SCA + Whole-App Context Review**: Pairs repeatable **Artifact Analysis** and **Cyber Flash** scans with **Gemini Code Assist** + **App Hub** topology context (preventing 2,000-line agent over-fixes for 4-line bugs).
+     - **Hermetic Packaging & SBOMs**: Enforces `< 20 MB` Nginx Alpine Frontend (`13.56 MB` actual), Distroless non-root Go 1.24 Backend, and in-pipeline **Syft SPDX 2.3 SBOM** generation (`sbom.spdx.json`).
+   - Visual: Embedded Nano Banana diagram (`docs/images/slide_act1_wiz_shift_left_build.jpg`).
+7. **Slide 6 – DEPLOY (CUJ 3): Decoupled Multi-Track Progressive Delivery & Full-Stack Sandboxes**:
+   - Story: Why should a CSS button tweak risk rolling back database connection pools or AI reasoning engines? Alex architects **Build Once, Deploy Everywhere** across three decoupled **Google Cloud Deploy** pipelines (`conductor-v3-frontend-pipeline`, `conductor-v3-pipeline`, and `conductor-agent-engine-pipeline`).
+   - Guardrails in action: Path-isolated CI triggers (`frontend/**`, `backend/**`, `app/agent_engine_go/**`); **Layer 1 Ephemeral Full-Stack Terraform Sandboxes (`infra/terraform/demo_sandboxes/`)** spinning up Cloud Run v2, GKE Autopilot, and databases to regression-test patches and upgrades before production rollout.
+   - Visual: Embedded Nano Banana diagram (`docs/images/cloud_run_pipeline_diagram.jpg`).
+8. **Slide 7 – DEPLOY (CUJ 4A): Agentic Verification Probers & In-Pipeline Canary Evaluation Sandbox**:
+   - Story: As release `v3.3.1` promotes across `dev -> staging -> prod`, **Cloud Deploy** never trusts a blind container start. At every phase (`canary-25% -> 50% -> 100%`), isolated **Skaffold `verifyJob`** containers and **Jetski** outer-loop probers interrogate the live endpoints.
+   - Guardrails in action:
+     - **Track 1A Frontend Prober (`verify_frontend.py`)**: 6-point WASM, MIME, gzip, and SPA contract check.
+     - **Track 1B Backend Prober (`verify_cloudrun_v3.sh`) & Layer 2 Canary Sandbox (`evaluate_production_agent.py --sandbox`)**: Enforces `SANDBOX_MODE="true"` (blocking unauthorized file writes, subprocesses, and sockets) while scoring `golden_eval_dataset.json` for **groundedness (`>= 0.80`)**, **hallucination rate (`<= 0.05`)**, and **tool-call accuracy (`>= 0.90`)**.
+     - **Track 2 Agent Engine & Gateway Probers (`verify_agent_engine.go` + `verify_gateway.py`)**: Validates in-place Reasoning Engine updates (`7652483831332601856` -> `313868238532378624` -> `1423301859237429248`) and 7-point Gateway governance.
+   - Visual: Embedded Nano Banana diagram (`docs/images/agent_engine_pipeline_diagram.jpg`).
+9. **Slide 8 – DEPLOY (CUJ 4B): Cryptographic Admission (`Binary Authorization` & `SD Trust`) & CAB Freeze Windows**:
+   - Story: How do regulated enterprises move from manual Change Advisory Boards (CABs) to autonomous delivery without losing human accountability?
+   - Guardrails in action:
+     - **SD Trust & SLSA Build Level 3 + Binary Authorization**: Cryptographically attests build provenance, Syft SBOMs, and verification signatures – blocking any unsigned or unverified image at the Cloud Run, GKE, and Agent Engine admission gate.
+     - **`Crawl -> Walk -> Run` CAB Governance & Freeze Windows**: Routes `requireApproval: true` production gates through **ServiceNow / Jira** (*Crawl*), policy-verified co-pilot approvals (*Walk*), and **Eventarc `promoteReleaseRule`** automation (*Run*), while **Cloud Deploy deploy policies** enforce holiday, Black Friday, and network/storage maintenance freeze windows.
+   - Visual: Embedded Nano Banana diagram (`docs/images/slide_act2_binauthz_sdtrust_deploy.jpg`).
+10. **Slide 9 – OPERATE (CUJ 5A): Runtime Agent Governance – Agent Gateway, Model Armor & SPIFFE Identity**:
+    - Story: RFI Conductor v3 is live in production serving enterprise analysts. Elena submits a sensitive telecom RFI containing partner pricing and customer PII. How does the runtime protect the enterprise in real time?
+    - Guardrails in action:
+      - **Option A Governed Data Plane**: `Frontend -> Go Backend -> Agent Platform Agent Gateway (conductor-v3-ingress-gateway) -> Vertex AI Agent Engine (1423301859237429248)` while keeping Cloud SQL `pgvector` CRUD routes local to the Backend.
+      - **Inline Model Armor DLP & Prompt Injection Defense**: Inspects prompts and responses inline (`2000ms` timeout, fail-closed), masking SSNs, emails, and partner pricing before tokens reach the model.
+      - **Zero-Trust SPIFFE Agent Identity & Loop Prevention**: Enforces mTLS `spiffe://riccardo-blog-test-v1.svc.id.goog/ns/prod/sa/conductor-agent-sa`, `.cloud.google.com` egress allowlisting, and `X-Governed-By` loop protection.
+    - Visual: Embedded Nano Banana diagram (`docs/images/slide_act3_agent_governance_gateway.jpg`).
+11. **Slide 10 – OPERATE (CUJ 5B): Full-Fidelity Observability – Distributed Traces, Session Playback & Continuous Eval**:
+    - Story: When an agent orchestrates multi-step tool calls across vector search and foundation models, traditional HTTP status codes aren't enough. SREs and domain owners need glass-box visibility into every reasoning step.
+    - Guardrails in action:
+      - **Distributed Tracing & Session Playback (`Cloud Trace` + `Cloud Logging`)**: Captures end-to-end reasoning trajectories, tool invocations, token latency, and immutable audit trails (`X-Correlation-ID`) for deterministic session playback and forensic debugging.
+      - **Continuous Production Model Evaluation (`Vertex AI Evaluation`)**: Continuously samples live trajectories for semantic drift, grounding fidelity (`>= 85%`), and rubric confidence (`0.82–0.98`), triggering automated Cloud Deploy canary rollbacks or breakglass alerts (`verify_breakglass_alerting.py`) if quality degrades.
+      - **Expanded ASDLC Telemetry**: Supplements **DORA** and **SPACE** metrics with experiments authored, citizen-developer apps created, and active production adoption rates.
+12. **Slide 11 – OPERATE (CUJ 6): Closing the SBOM-to-Production Gap (`App Hub` + `Wiz`) & Continuous Compliance (`SCC`)**:
+    - Story: A zero-day CVE breaks at 2:00 AM. In traditional enterprises, security teams scramble in all-hands war rooms because build-time SBOMs don't match what is running in production or who owns it.
+    - Guardrails in action:
+      - **Live SBOM-to-Owner Reconciliation (`App Hub` + `Artifact Analysis` + `Wiz`)**: Connects live running container digests, SPDX 2.3 SBOMs, and **Wiz** cloud attack-path exposure directly to logical business applications and **accountable application owners in App Hub** – routing targeted patches into ServiceNow/Jira and validating them in ephemeral **ADC** full-stack replicas.
+      - **Continuous Compliance Paved Roads (`Security Command Center Audit Manager`)**: Continuously monitors live workloads against **NIST 800-53, SOC 2, PCI-DSS, ISO 42001, FedRAMP, and 3GPP Release 18**, eliminating manual compliance bottlenecks.
+    - Visual: Embedded Nano Banana diagram (`docs/images/slide_act3_scc_apphub_wiz_operate.jpg`).
+13. **Slide 12 – Executive Summary: The Hardened Agentic SDLC Blueprint**:
+    - Synthesizes the complete `Build -> Deploy -> Operate` story across Personas, CUJs, and Google Cloud + Wiz + GEAP technologies, concluding with key quantified outcomes from RFI Conductor v3 (`< 2m` commit-to-dev latency, `13.56 MB` WASM frontend, `< 40ms` Go Distroless cold starts, `100%` SBOM-to-owner traceability, and `VICTORY CONFIRMED` across 580+ automated tests).
 
-### R3. Pipeline Mitigations & Empirical Metrics
-Detail how historical deployment overheads were eliminated:
-- In-place microVM updates eliminate redeployment overhead, saving 94 seconds per rollout.
-- The slim deployer container (<146MB) reduced image pull times to under 3 seconds.
-- In-region Artifact Registry PyPI caching accelerates package downloads.
+### R2. Nano Banana (`generate_image`) Visual Assets
+Generate 5 new high-resolution (`16:9` aspect ratio) architectural/story diagrams using `generate_image` (Nano Banana), save them in `docs/images/` (and copy to the artifact directory `/usr/local/google/home/averyn/.gemini/jetski/brain/628981e3-23d7-432a-b87c-34a1eacc04af/`), and embed them on the slides alongside the 3 existing verified pipeline diagrams (`docs/images/workstation_jetski_sandbox_pipeline_diagram.jpg`, `docs/images/cloud_run_pipeline_diagram.jpg`, and `docs/images/agent_engine_pipeline_diagram.jpg`):
+1. `docs/images/slide_act0_maturity_gap_paved_road.jpg` (Slide 1: Autonomy Maturity Gap `Write L3 / Deploy L2 / Security L1` bridged by Google Cloud's Guardrailed Paved Road).
+2. `docs/images/slide_act1_wiz_shift_left_build.jpg` (Slide 5: Shift-Left & Shift-Down Build Gate with Cloud Workstations, Jetski, ADC, AOSS, Wiz Multi-Level Code Review, and Syft SPDX 2.3 SBOM before Artifact Registry).
+3. `docs/images/slide_act2_binauthz_sdtrust_deploy.jpg` (Slide 8: Progressive Delivery, Binary Authorization, SLSA L3 / SD Trust, and `Crawl -> Walk -> Run` CAB Freeze-Window Governance).
+4. `docs/images/slide_act3_agent_governance_gateway.jpg` (Slide 9: Option A Runtime Agent Governance with Agent Gateway, Model Armor DLP, SPIFFE mTLS Identity, Cloud Trace Playback, and Continuous Eval).
+5. `docs/images/slide_act3_scc_apphub_wiz_operate.jpg` (Slide 11: Closing the SBOM-to-Production Gap with App Hub + Wiz + Artifact Analysis and Continuous Compliance with Security Command Center Audit Manager).
 
-### R4. Google Cloud Writing Guidelines for Voice and Tone
-Adhere strictly to official Google Writing Style standards:
-- Voice: Helpful, Human, Clear, and Optimistic.
-- Smart Brevity: Sentences under 15–20 words; strong headline, What's New, and Why It Matters.
-- Mechanical rules: Oxford commas, en dashes with spaces ( – ), sentence-style capitalization.
-- Precise terminology: Built-in (not Native), Primary/Secondary, Allowlist/Blocklist, Top-level.
+### R3. Google Enterprise Light Theme, Style Invariant & Structured Speaker Notes
+- **Google Enterprise Light Theme (`executive-presentations-gslides` & `executive-tech-deck-creator`)**:
+  - Canvas background `#FFFFFF`; top 4-color Google accent bar (`#4285F4`, `#EA4335`, `#FBBC05`, `#34A853` across `y=0, height=4pt`); category badge chip top-left/top-right (`#E8F0FE` fill, `#1967D2` bold text); modular content cards (`#F8F9FA` fill, `#DADCE0` border, 3–4pt colored top accent strips); bottom takeaway banner on every content slide (`#E6F4EA` / `#137333` or `#E8F0FE` / `#1967D2`).
+  - Zero raw Markdown syntax (`**bold**`) in slide text; minimum `11pt` font size on card body text; separate textboxes for headers vs. body copy to avoid Google Slides multi-line overlap quirks.
+- **Google Writing Style & Tone Invariant (`/usr/local/google/home/averyn/.gemini/config/rules/google_writing_style.md`)**:
+  - Helpful, Human, Clear, Optimistic voice; Smart Brevity (`<= 15–20` words per sentence); AP Stylebook, serial commas, spaced en dashes (` – `), sentence-case headings.
+  - Zero forbidden or ableist terms across both slide text and speaker notes: never use *native* (use *built-in*), *walkthrough* / *walk through* (use *guide* / *overview*), *every step of the way* (use *all along the way*), *first-class citizen* (use *top-level*), *master/slave* (use *primary/secondary*), *whitelist/blacklist* (use *allowlist/blocklist*), *grandfathered* (use *legacy*), *tipping point* (use *turning point*), *click here*, or unspaced em-dashes/double-hyphens (`—` / `--`).
+- **Structured Speaker Notes on Every Slide (`speakernotes` skill)**:
+  - Inject speaker notes on all 13 slides via `gslides mutate set-notes` using the exact structure validated by `tests/test_slides_adversarial_review.py`:
+    - `Main Takeaway: <Single sentence, <= 20 words, ending with a period.>`
+    - `Storylines:` followed by **exactly 3** bullets (`• ...`) expanding the persona narrative, CUJ, and Google Cloud tech mapping without repeating slide text verbatim.
+    - `Anticipated Q&A:` followed by **2 to 3** `• Q: ...` / `• A: ...` pairs addressing realistic executive, CISO, and platform engineering questions.
 
-### R5. Architectural Diagram via Nano Banana
-Generate a high-resolution 16:9 architectural schematic in JPG format using Nano Banana (generate_image) saved as docs/why_python_retained_arch.jpg:
-- Visual style: Dark slate background (#0B1120), elevated container cards (#111827), Google Cloud accents (blue, cyan, green, purple).
-- Illustrates the decoupled tiers: Flutter Web (Tier 1) -> Go API Gateway on Cloud Run with Model Armor DLP (Tier 2) -> Asynchronous Vertex AI Agent Engine microVMs in Python (Tier 3).
-- Clearly highlights: "Zero Python on User Path" and "Python Isolated to AI Reasoning Engine".
+## Verification Resources
 
-### R6. Markdown Deliverable
-Author docs/why_python_is_retained.md containing:
-- Executive summary, core architectural drivers, runtime isolation, and empirical metrics.
-- Structural tier comparison table (Frontend vs. Core Gateway vs. AI Service).
-- Embedded diagram reference to why_python_retained_arch.jpg.
-- Future re-evaluation triggers (e.g. release of a native Go SDK for Reasoning Engine).
-
-### R7. Google Docs Deliverable
-Create an executive Google Doc using the workspace MCP tool (create_document):
-- Title: Google Cloud Architecture Brief: Why Python is Retained in Conductor v3
-- Formats the briefing cleanly for executive readers.
-- Replaces raw Mermaid diagrams with clean narrative sections and references to the Nano Banana diagram.
+- Google Slides CLI: `/google/bin/releases/gemini-agents-gslides/gslides`
+- Adversarial slide & speaker-notes verifier: Update or parameterize `tests/test_slides_adversarial_review.py` (or add a dedicated test function in `tests/test_slides_adversarial_review.py` that validates the new presentation ID alongside `1EXtNoj3Hp9G2WlBH3dkTaLmc8Jb9cZdpDkH3KpLBg3Q`) to verify all 13 slides pass:
+  - `Main Takeaway` present, single sentence, `<= 20` words
+  - `Storylines` has exactly 3 bullets
+  - `Anticipated Q&A` has 2–3 Q&A pairs
+  - Zero Google Writing Style violations across all slide text and speaker notes
+- Visual thumbnail inspection: Export PNG thumbnails for all 13 slides using `/google/bin/releases/gemini-agents-gslides/gslides readonly export-thumbnail <NEW_PRES_ID> /tmp/narrative_slide_<N>.png --slide <SLIDE_ID>` and inspect them via `view_file` to confirm zero overlapping text, clean image placement, and crisp visual hierarchy.
 
 ## Acceptance Criteria
 
-### Technical Grounding & Accuracy
-- [ ] docs/why_python_is_retained.md exists and is non-empty.
-- [ ] Explicitly identifies Vertex AI Agent Engine's Python-only SDK constraint as the primary technical reason.
-- [ ] Confirms Python is completely absent from the user serving path on Cloud Run.
-- [ ] Cites empirical pipeline metrics (94s saved, <146MB slim container).
-- [ ] Identifies the concrete future triggers that would prompt re-evaluating Python.
+- [ ] A brand-new 13-slide Google Slides presentation telling the persona-driven `Build -> Deploy -> Operate` story of RFI Conductor v3 is created in Google Enterprise Light Theme, and its editable URL (`https://docs.google.com/presentation/d/<NEW_PRES_ID>/edit`) is returned.
+- [ ] All 5 new Nano Banana diagrams (`slide_act0_maturity_gap_paved_road.jpg`, `slide_act1_wiz_shift_left_build.jpg`, `slide_act2_binauthz_sdtrust_deploy.jpg`, `slide_act3_agent_governance_gateway.jpg`, `slide_act3_scc_apphub_wiz_operate.jpg`) are generated via `generate_image`, saved in `docs/images/` (and copied to the artifact directory), and embedded cleanly onto the corresponding slides alongside the existing pipeline diagrams.
+- [ ] Every slide (Slides 0–12) has structured speaker notes (`Main Takeaway` single sentence `<= 20` words, 3 `Storylines` bullets, and 2–3 `Anticipated Q&A` pairs) injected into the bottom speaker notes section.
+- [ ] PNG thumbnails for all 13 slides are exported via `gslides readonly export-thumbnail` and visually verified via `view_file` with zero text overlap, zero literal Markdown syntax, and clean card/diagram layout.
+- [ ] `python3 tests/test_slides_adversarial_review.py` (and `pytest tests/test_slides_adversarial_review.py`) passes with **0 findings / 0 violations** across all 13 slides of the new presentation (while keeping the existing presentation `1EXtNoj3Hp9G2WlBH3dkTaLmc8Jb9cZdpDkH3KpLBg3Q` untouched).
 
-### Visual Assets & Formatting
-- [ ] docs/why_python_retained_arch.jpg exists as a valid 16:9 JPEG on a dark slate canvas (#0B1120).
-- [ ] Diagram passes image verification (headers, dimensions, contrast).
-- [ ] Google Doc created via create_document in Workspace Drive with complete text.
+## Follow-up — 2026-10-01T15:58:15Z
 
-### Style and Tone Compliance
-- [ ] Writing strictly conforms to Google Writing Style (sentences under 15–20 words, active voice, Oxford commas, en dashes).
-- [ ] Uses precise terms: Built-in, Primary/Secondary, Allowlist/Blocklist.
+Requested team: Full multi-agent team
 
-
-## Follow-up — 2026-09-02T00:34:34Z
-
-This is a single self-contained fix; keep it small and focused.
-
-Configure `--extra-index-url` across all build files and pipelines in Conductor that execute Python installations, enabling pip to access Artifact Registry alongside public PyPI.
+Create a brand-new **v2 revision** of the **RFI Conductor v3 (`Build -> Deploy -> Operate`)** executive narrative Google Slides presentation cloned from the **[Google Cloud Tech] Slide Deck Template 2025** (`https://docs.google.com/presentation/d/1Pxl5zIjIqpJzCo4Cbe8kSInll2YL3TDXJcuIjzeY-tc/edit?slide=id.g32d0c1d47c3_1_233#slide=id.g32d0c1d47c3_1_233`), replacing dense on-slide text with punchy visual storytelling (`<= 45` words per content slide, `<= 8` words per unpunctuated single-line bullet, large `16:9` diagrams, and product/category icons from template slide `g32d0c1d47c3_1_233`), inserting **4 section divider slides** (*Setup -> Build*, *Build -> Deploy*, *Deploy -> Operate*, and *Operate -> Conclusion*), and moving detailed talking points into structured speaker notes on every slide. Keep both the v1 narrative presentation (`1YDpkTh54REcKUh6JF59r0_oLU2oiuwT2lAgNmNviK3s`) and the technical pipeline presentation (`1EXtNoj3Hp9G2WlBH3dkTaLmc8Jb9cZdpDkH3KpLBg3Q`) untouched.
 
 Working directory: /usr/local/google/home/averyn/agentdemos/rficonductorv2
 Integrity mode: development
 
-## Reference Material
-* Artifact Registry PyPI Repository: `https://us-central1-python.pkg.dev/riccardo-blog-test-v1/python-pypi/simple/`
-* CloudBuild CI Pipeline: `cloudbuild.yaml`
-* Agent Engine Pipeline: `cloudbuild-agent-engine.yaml`
-* Root Python Dockerfile: `Dockerfile`
-* Agent Engine Requirements: `infra/agent_engine/requirements.txt`
-* Existing Test Suite: `tests/test_ci_cd_pipeline_configurations.py`
+Reference Material & Skills:
+- **Google Cloud Tech 2025 Template Deck**: `1Pxl5zIjIqpJzCo4Cbe8kSInll2YL3TDXJcuIjzeY-tc` (specifically product/category icon library slide `g32d0c1d47c3_1_233` and slides `24–35`, Title layout `g31e1cfab9de_0_59`, Section/Headline layout `g321efb82195_0_12`, Numbered items layout `g31e1cfab9de_0_273`, Big numbers layout `g31e1cfab9de_0_303` / `g31e1cfab9de_0_315`, Bullets with image layout `g31e1cfab9de_0_524`, and Pause/Statement layout `g31e1cfab9de_0_486`).
+- **v1 Narrative Presentation (keep untouched as baseline)**: `1YDpkTh54REcKUh6JF59r0_oLU2oiuwT2lAgNmNviK3s` (`scripts/build_narrative_deck.py`)
+- **Existing Technical Pipeline Deck (keep untouched)**: `1EXtNoj3Hp9G2WlBH3dkTaLmc8Jb9cZdpDkH3KpLBg3Q`
+- **Google Slides & Writing Skills**:
+  - `/usr/local/google/home/averyn/.gemini/config/skills/gslides/SKILL.md`
+  - `/usr/local/google/home/averyn/.gemini/config/skills/executive-presentations-gslides/SKILL.md`
+  - `/usr/local/google/home/averyn/.gemini/config/skills/executive-tech-deck-creator/SKILL.md`
+  - `/usr/local/google/home/averyn/.gemini/config/skills/slide-creator/SKILL.md`
+  - `/usr/local/google/home/averyn/.gemini/config/skills/slide-designer/SKILL.md`
+  - `/usr/local/google/home/averyn/.gemini/config/skills/speakernotes/SKILL.md`
+  - `/usr/local/google/home/averyn/.gemini/config/skills/google-writing-style-and-tone/SKILL.md`
 
 ## Requirements
 
-### R1. CloudBuild Pipeline Updates
-Add `--extra-index-url https://us-central1-python.pkg.dev/riccardo-blog-test-v1/python-pypi/simple/` to all `pip install` invocation commands in `cloudbuild.yaml` and `cloudbuild-agent-engine.yaml`.
+### R1. Template-Cloned 17-Slide Structure & 4 Section Divider Slides (`1Pxl5zIjIqpJzCo4Cbe8kSInll2YL3TDXJcuIjzeY-tc`)
+Create a brand-new v2 Google Slides presentation titled **"Paved Roads for the Agentic Enterprise (v2): The Build, Deploy, and Operate Story of RFI Conductor v3"** by cloning template `1Pxl5zIjIqpJzCo4Cbe8kSInll2YL3TDXJcuIjzeY-tc` via `/google/bin/releases/gemini-agents-gslides/gslides mutate copy` (preserving the template's master theme, `Google Sans` / `Google Sans Text` typography, 4-color bar, and vector icon groups from slide `g32d0c1d47c3_1_233` and slides `24–35`, while removing all unused template instruction slides). Structure the deck into **17 slides** (`Slide 0` through `Slide 16`), including **4 dedicated section divider slides**:
+1. **Slide 0 – Title Slide**: Styled after template slide `g31e1cfab9de_0_59` (4-color Google top bar, large `Google Sans` headline with Google Blue `#4285F4` keyword highlight, concise subtitle).
+2. **Slide 1 – Setup (Act 0): The Autonomy Maturity Gap**: Visualizes `Write L3` vs. `Deploy L2` vs. `Security L1` with large embedded `docs/images/slide_act0_maturity_gap_paved_road.jpg` and 3–4 short single-line bullets.
+3. **Slide 2 – Setup (Act 0): Meet the Cast (4 Personas)**: Styled after template Numbered Items slide `g31e1cfab9de_0_273` (`01 Maya`, `02 Alex & Priya`, `03 Jetski & Conductor`, `04 Elena`) with ultra-concise role & guardrail tags.
+4. **Slide 3 – Setup (Act 0): End-to-End CUJ & Technology Map**: Clean 3-column visual map (`Build`, `Deploy`, `Operate`) with category badges/icons from `g32d0c1d47c3_1_233` (`Developer Tools`, `DevOps`, `Security Identity`, `Observability`) mapping `CUJ 1` through `CUJ 6`.
+5. **Slide 4 – Section Divider 1 (`Setup -> Build`)**: Styled after template headline/icon slide `g321efb82195_0_12` with `Developer Tools` / `AI / Machine Learning` icon from `g32d0c1d47c3_1_233`, large `Google Sans` headline highlighting **01 Build** in `#4285F4`, and a 1-line subhead on sovereign inner-loop velocity and shift-left security.
+6. **Slide 5 – BUILD (CUJ 1): Sovereign Inner-Loop & Shift-Down Sandboxes**: Styled after template Bullets-with-Image slide `g31e1cfab9de_0_524` — large `docs/images/workstation_jetski_sandbox_pipeline_diagram.jpg` (`50–60%` slide width) + 4–5 punchy single-line bullets (`Cloud Workstations`, `Jetski`, `ADC`, `Assured OSS`).
+7. **Slide 6 – BUILD (CUJ 2): Pre-Artifact Security with Wiz & Hermetic Builds**: Large `docs/images/slide_act1_wiz_shift_left_build.jpg` + 4–5 punchy single-line bullets (`2nd-Gen Developer Connect`, `Wiz multi-level review`, `Artifact Analysis + App Hub`, `Syft SPDX 2.3 SBOM`).
+8. **Slide 7 – Section Divider 2 (`Build -> Deploy`)**: Styled after template headline/icon slide `g321efb82195_0_12` with `DevOps` / `Containers` icon from `g32d0c1d47c3_1_233`, large `Google Sans` headline highlighting **02 Deploy** in `#4285F4`, and a 1-line subhead on decoupled progressive delivery and cryptographic admission.
+9. **Slide 8 – DEPLOY (CUJ 3): Decoupled Multi-Track Pipelines & Full-Stack Sandboxes**: Large `docs/images/cloud_run_pipeline_diagram.jpg` + 4–5 punchy single-line bullets (`3 Cloud Deploy tracks`, `Path-isolated triggers`, `Terraform replica sandboxes`).
+10. **Slide 9 – DEPLOY (CUJ 4A): Agentic Verification & Canary Evaluation Sandbox**: Large `docs/images/agent_engine_pipeline_diagram.jpg` + 4–5 punchy single-line bullets (`Skaffold verifyJob probers`, `SANDBOX_MODE canary eval`, `>= 0.80 groundedness gate`, `7-point Gateway prober`).
+11. **Slide 10 – DEPLOY (CUJ 4B): Binary Authorization, SD Trust & CAB Governance**: Large `docs/images/slide_act2_binauthz_sdtrust_deploy.jpg` + 4–5 punchy single-line bullets (`SLSA L3 & SD Trust`, `Binary Authorization`, `Cloud Deploy freeze windows`, `Crawl -> Walk -> Run CAB`).
+12. **Slide 11 – Section Divider 3 (`Deploy -> Operate`)**: Styled after template headline/icon slide `g321efb82195_0_12` with `Observability` / `Security Identity` icon from `g32d0c1d47c3_1_233`, large `Google Sans` headline highlighting **03 Operate** in `#4285F4`, and a 1-line subhead on runtime agent governance, observability, and continuous compliance.
+13. **Slide 12 – OPERATE (CUJ 5A): Runtime Agent Gateway, Model Armor & SPIFFE**: Large `docs/images/slide_act3_agent_governance_gateway.jpg` + 4–5 punchy single-line bullets (`Option A Agent Gateway`, `Inline Model Armor DLP`, `SPIFFE mTLS identity`, `X-Governed-By loop guard`).
+14. **Slide 13 – OPERATE (CUJ 5B): Behavioral Observability, Trace Playback & Continuous Eval**: Styled after template Big Numbers + 3-column layout (`g31e1cfab9de_0_303` / `g31e1cfab9de_0_288`) featuring bold metric callouts (`>= 85%` grounding, `0.82–0.98` rubric score, `100%` trace playback) and short single-line bullets (`Cloud Trace`, `Vertex AI Evaluation`, `Citizen-dev KPIs`).
+15. **Slide 14 – OPERATE (CUJ 6): Live SBOM-to-Owner (`App Hub` + `Wiz`) & Continuous Compliance (`SCC`)**: Large `docs/images/slide_act3_scc_apphub_wiz_operate.jpg` + 4–5 punchy single-line bullets (`App Hub + Wiz runtime map`, `100% owner attribution`, `ADC replica patch test`, `SCC Audit Manager`).
+16. **Slide 15 – Section Divider 4 (`Operate -> Conclusion`)**: Styled after template statement/headline divider (`g31e1cfab9de_0_486` / `g321efb82195_0_12`), highlighting **Conclusion: Freedom Through Guardrails** in `#4285F4` with a 1-line subhead transitioning from production operations to enterprise impact.
+17. **Slide 16 – Executive Summary: The Hardened Agentic SDLC Blueprint**: Styled after template Big Numbers layout (`g31e1cfab9de_0_315`) + 3-column phase synthesis (`Build`, `Deploy`, `Operate`) showcasing the 5 headline metrics (`< 2 min` commit-to-dev, `13.56 MB` WASM image, `< 40 ms` cold start, `100%` SBOM-to-owner link, `580+` tests passing).
 
-### R2. Container Build Configuration
-Ensure `Dockerfile` includes `--extra-index-url https://us-central1-python.pkg.dev/riccardo-blog-test-v1/python-pypi/simple/` during the package installation step, enabling dual-index access to Artifact Registry and public PyPI.
+### R2. Radical On-Slide De-Wording, Template Iconography & Visual Prominence
+Follow the `[Google Cloud Tech] Slide Deck Template 2025` rules (`g31e1cfab9de_0_446` and `g31e1cfab9de_0_524`: *"Bullets should be clear & punchy / Single lines when possible / Use no more than 6-8 bullets / Don't punctuate bullet points / Images help do the heavy-lifting in a slide"*):
+- **Total words per slide**:
+  - Title Slide (`Slide 0`) and Section Divider Slides (`Slides 4, 7, 11, 15`): **`<= 18` words total** on the slide.
+  - Content Slides (`Slides 1, 2, 3, 5, 6, 8, 9, 10, 12, 13, 14, 16`): **`<= 45` words total** on the slide (a ~65–75% reduction compared to v1).
+- **Bullet & item brevity**:
+  - Maximum **4 to 5 bullets** (or 3–4 numbered/metric items) per content slide.
+  - Every bullet must be **8 words or fewer** (`<= 8` words), formatted as a single scannable line with **no trailing period**.
+  - Zero multi-sentence paragraphs or dense gray text boxes on any slide.
+- **Visuals & Template Icons**:
+  - Scale embedded `16:9` Nano Banana diagrams on image slides (`Slides 1, 5, 6, 8, 9, 10, 12, 14`) to occupy **50%–60% of the slide width** on a clean `#FFFFFF` canvas.
+  - Incorporate category/product icons from template slide `g32d0c1d47c3_1_233` (and slides `24–31`) on the Section Divider slides and Lifecycle/Summary slides.
 
-### R3. Requirements & Deployment Consistency
-Ensure root `requirements.txt` and `infra/agent_engine/requirements.txt` consistently configure or support `--extra-index-url` without disrupting package dependency resolution.
+### R3. Comprehensive Structured Speaker Notes & Google Writing Style Compliance
+While the slides themselves remain visual and minimal, preserve the complete narrative depth, persona stories, CUJ walkthroughs, and technical details in the **Speaker Notes** on all 17 slides (`Slides 0–16`):
+- Inject structured speaker notes via `gslides mutate set-notes` on every slide (including the 4 Section Divider slides) following the exact schema:
+  - `Main Takeaway: <Single sentence, <= 20 words, ending with a period.>`
+  - `Storylines:` followed by **exactly 3** detailed narrative bullets (`• ...`) that give the speaker the full rich story, persona context, and Google Cloud + Wiz + GEAP architecture details removed from the slide face.
+  - `Anticipated Q&A:` followed by **2 to 3** `• Q: ...` / `• A: ...` pairs.
+- Strictly enforce the **Google Writing Style and Tone Invariant** (`/usr/local/google/home/averyn/.gemini/config/rules/google_writing_style.md`) across all slide text and speaker notes (zero occurrences of *native*, *walkthrough* / *walk through*, *every step of the way*, *first-class citizen*, *master/slave*, *whitelist/blacklist*, *grandfathered*, *tipping point*, *click here*, or unspaced em-dashes/double-hyphens `—` / `--`).
 
-### R4. Test Suite and Regression Validation
-Update or extend `tests/test_ci_cd_pipeline_configurations.py` to assert that all Python pipeline steps configure `--extra-index-url` for the `python-pypi` Artifact Registry repository, and verify all tests pass cleanly.
+## Verification Resources
+
+- Google Slides CLI: `/google/bin/releases/gemini-agents-gslides/gslides`
+- Adversarial slide & speaker-notes test suite: Update `tests/test_slides_adversarial_review.py` to validate the new 17-slide v2 presentation alongside the untouched v1 narrative deck (`1YDpkTh54REcKUh6JF59r0_oLU2oiuwT2lAgNmNviK3s`) and untouched 11-slide technical deck (`1EXtNoj3Hp9G2WlBH3dkTaLmc8Jb9cZdpDkH3KpLBg3Q`), including programmatic word-count assertions (`<= 18` words on title/divider slides, `<= 45` words on content slides, `<= 8` words per bullet).
+- Visual thumbnail inspection: Export PNG thumbnails for all 17 slides of the v2 presentation using `/google/bin/releases/gemini-agents-gslides/gslides readonly export-thumbnail <V2_PRES_ID> /tmp/v2_narrative_slide_<N>.png --slide <SLIDE_ID>` and inspect them via `view_file` to verify clean visual layout, zero text overlap, and adherence to the `[Google Cloud Tech] Slide Deck Template 2025` aesthetic.
 
 ## Acceptance Criteria
 
-### Configuration Standards
-- [ ] All `pip install` commands in `cloudbuild.yaml` include `--extra-index-url https://us-central1-python.pkg.dev/riccardo-blog-test-v1/python-pypi/simple/`.
-- [ ] All `pip install` commands in `cloudbuild-agent-engine.yaml` include `--extra-index-url https://us-central1-python.pkg.dev/riccardo-blog-test-v1/python-pypi/simple/`.
-- [ ] `Dockerfile` configures `--extra-index-url https://us-central1-python.pkg.dev/riccardo-blog-test-v1/python-pypi/simple/` in the builder stage.
-- [ ] `infra/agent_engine/requirements.txt` retains its `--extra-index-url` configuration for `python-pypi`.
+- [ ] A brand-new 17-slide v2 Google Slides presentation cloned from `1Pxl5zIjIqpJzCo4Cbe8kSInll2YL3TDXJcuIjzeY-tc` is created, all unused template instruction slides are removed, and its editable URL (`https://docs.google.com/presentation/d/<V2_PRES_ID>/edit`) is returned while keeping `1YDpkTh54REcKUh6JF59r0_oLU2oiuwT2lAgNmNviK3s` and `1EXtNoj3Hp9G2WlBH3dkTaLmc8Jb9cZdpDkH3KpLBg3Q` untouched.
+- [ ] All 4 section divider slides (`Slide 4: 01 Build`, `Slide 7: 02 Deploy`, `Slide 11: 03 Operate`, `Slide 15: Conclusion`) are present at the exact narrative transitions and incorporate template typography (`Google Sans` with `#4285F4` keyword highlights) and category icons from template slide `g32d0c1d47c3_1_233`.
+- [ ] Programmatic word-count verification in `tests/test_slides_adversarial_review.py` confirms that every Title/Divider slide (`Slides 0, 4, 7, 11, 15`) has `<= 18` words, every Content slide (`Slides 1, 2, 3, 5, 6, 8, 9, 10, 12, 13, 14, 16`) has `<= 45` words, and every bullet line has `<= 8` words with zero trailing periods.
+- [ ] All 17 slides (`Slides 0–16`) have rich structured speaker notes (`Main Takeaway` single sentence `<= 20` words, 3 detailed `Storylines` bullets carrying the full spoken narrative, and 2–3 `Anticipated Q&A` pairs) injected into the bottom speaker notes section.
+- [ ] All 17 slide thumbnails (`/tmp/v2_narrative_slide_0.png` through `/tmp/v2_narrative_slide_16.png`) are exported and visually verified via `view_file` with zero overlapping text, large readable diagrams (`50–60%` width), and zero raw Markdown syntax.
+- [ ] `python3 tests/test_slides_adversarial_review.py` and `.venv/bin/pytest tests/test_slides_adversarial_review.py -v` pass with **0 findings / 0 violations** across all three presentations (v2 narrative, v1 narrative, and technical pipeline deck).
 
-### Verification & Test Passing
-- [ ] `python3 -m pytest tests/test_ci_cd_pipeline_configurations.py -v` exits with code 0.
-- [ ] `python3 tests/test_v3_container_and_pipeline.py` exits with code 0.
-- [ ] No regression or syntax errors are introduced.
+## Follow-up — 2026-10-02T04:28:15Z
 
-## Follow-up — 2026-09-02T01:26:28Z
+Requested team: Full multi-agent team
 
-This is a single self-contained fix; keep it small and focused.
-
-Implement the repository cleanup plan to eliminate extraneous pipeline steps, archive deprecated Python deployer assets, and remove obsolete build patches.
+Clean up and rebuild `/usr/local/google/home/averyn/Desktop/Paved Roads for the Agentic Enterprise_  Build, Deploy, and Operate v2.pdf` (sourced from live Google Slides presentation `1iAOH9KPZEjFs5rhHvVwwkdNUl-PaldwalHvY7ZGm0sc`) into a brand-new, cohesive **26-slide Google Slides presentation** guided by the **Gemini Enterprise Agent Platform Pitch Deck** (`1pvuBo2gw-25Iqr4HxV2-971ekOa3DakLZZH8CqCplzY`, slide `g3efb9012787_3728_0`) and the **Cloudstyle Slides Template** (`1d_e5F_fxixzu1zpFU8iQISPiCLkSSlvgjrMwU-ePods`, slide `g3d86b35270b_737_1311`). Fix the Title typo (`Governace` -> `Governance`), replace all `Lorem ipsum` placeholders (`Contents` and `Stats, few`), fix the overlapping icons on `Why Google Cloud?`, convert the 3 pasted screenshot slides (`Automating compliance`, `Elastic, anti-exfiltration cloud workspaces`, and `Visibility, governance, proactive defense`) into native editable Cloudstyle slides (scrubbing customer-specific `"Nokia"` references) placed in their logical sections, consolidate the 3 pairs of duplicate section dividers (`Build`, `Deploy`, `Operate`), unify the visual theme across all Persona and CUJ slides to match `1pvuBo2gw-25Iqr4HxV2-971ekOa3DakLZZH8CqCplzY` and `1d_e5F_fxixzu1zpFU8iQISPiCLkSSlvgjrMwU-ePods`, and populate structured speaker notes across all 26 slides. Keep existing presentations (`1iAOH9KPZEjFs5rhHvVwwkdNUl-PaldwalHvY7ZGm0sc`, `1iXaHVc76ToPeAKeD4wi_5c7M0RdtaMa5OBznA9Ud1SA`, `1M04GAFm-WV7CXIxrAVJG5RzmNd0e6o0ilOJTziBRdFI`, `1YDpkTh54REcKUh6JF59r0_oLU2oiuwT2lAgNmNviK3s`, and `1EXtNoj3Hp9G2WlBH3dkTaLmc8Jb9cZdpDkH3KpLBg3Q`) untouched.
 
 Working directory: /usr/local/google/home/averyn/agentdemos/rficonductorv2
 Integrity mode: development
 
-## Reference Material
-* Cleanup Implementation Plan: plan.md
-* CloudBuild Agent Engine Pipeline: cloudbuild-agent-engine.yaml
-* CloudBuild v3 Pipeline: cloudbuild-v3.yaml
-* Multi-stage Distroless Dockerfile: Dockerfile.v3
-* Backend Dockerfile: backend/Dockerfile
-* Agent Engine Infra Directory: infra/agent_engine/
-* Pipeline Conformance Tests: tests/test_ci_cd_pipeline_configurations.py
-* Architectural Decision Record: docs/adr/ADR-20260901-02-adk-go-agent-engine-migration.md
+Reference Material & Skills:
+- **Source PDF to Clean Up**: `/usr/local/google/home/averyn/Desktop/Paved Roads for the Agentic Enterprise_  Build, Deploy, and Operate v2.pdf`
+- **Live Google Slides Source Deck (clone from this, keep untouched)**: `1iAOH9KPZEjFs5rhHvVwwkdNUl-PaldwalHvY7ZGm0sc` (and backup copy `1iXaHVc76ToPeAKeD4wi_5c7M0RdtaMa5OBznA9Ud1SA`)
+- **Reference Guide Deck 1 — Gemini Enterprise Agent Platform Pitch Deck (`go/pitch-agentplatform`)**: `1pvuBo2gw-25Iqr4HxV2-971ekOa3DakLZZH8CqCplzY` (specifically slide `g3efb9012787_3728_0` and slides `4–9, 14, 35, 40, 50`: rounded `#F8F9FA` / `#F1F3F4` cards, `#4285F4` circular icon badges, `#202124` + `#4285F4` `Google Sans` headlines, 3D gradient section dividers, and `Google Cloud | Proprietary & Confidential` footers).
+- **Reference Guide Deck 2 — Cloudstyle Slides Template (`go/googlecloudslides`)**: `1d_e5F_fxixzu1zpFU8iQISPiCLkSSlvgjrMwU-ePods` (specifically slide `g3d86b35270b_737_1311`, `Contents` slide `g3d86b35270b_737_1342`, `Numbered items` slide `g3d86b35270b_737_1584`, `Stats, few` slide `g3d86b35270b_737_1626`, and `Bullets with image` slide `g3d86b35270b_737_1841`).
+- **Google Slides & Writing Skills**:
+  - `/usr/local/google/home/averyn/.gemini/config/skills/gslides/SKILL.md`
+  - `/usr/local/google/home/averyn/.gemini/config/skills/executive-presentations-gslides/SKILL.md`
+  - `/usr/local/google/home/averyn/.gemini/config/skills/executive-tech-deck-creator/SKILL.md`
+  - `/usr/local/google/home/averyn/.gemini/config/skills/slide-creator/SKILL.md`
+  - `/usr/local/google/home/averyn/.gemini/config/skills/slide-designer/SKILL.md`
+  - `/usr/local/google/home/averyn/.gemini/config/skills/speakernotes/SKILL.md`
+  - `/usr/local/google/home/averyn/.gemini/config/skills/google-writing-style-and-tone/SKILL.md`
 
 ## Requirements
 
-### R1. Streamline Agent Engine Pipeline
-Update `cloudbuild-agent-engine.yaml` to decouple the Vertex AI Agent Engine pipeline from the Cloud Run container build:
-- Remove Step 1 (`unit-and-agent-engine-tests`).
-- Remove Step 2 (`build-and-push-container-image`).
-- Remove SBOM generation and upload steps for `conductor-backend-v3`.
-- Retain Step 0 (`go-adk-agent-tests`), Step 4 (`build-and-push-adk-deployer`), Step 5 (`apply-cloud-deploy-pipeline`), and Step 6 (`create-cloud-deploy-release`).
+### R1. Clone Source Deck & Fix Title, Placeholder (`Lorem ipsum`), and Overlap Defects (Pages 1, 2, 3, 8)
+Clone `1iAOH9KPZEjFs5rhHvVwwkdNUl-PaldwalHvY7ZGm0sc` via `/google/bin/releases/gemini-agents-gslides/gslides mutate copy` into a new presentation titled **"Agentic Governance for the Enterprise: Paved Roads to Build, Deploy, and Operate (v3)"** (preserving the `720.0 x 405.0 PT` / `9,144,000 x 5,143,500 EMU` Cloudstyle canvas, master layouts, and 3D gradient divider graphics) and remediate all placeholder and layout defects:
+1. **Slide 0 (Page 1, `h57c6b61f997b5f7c_1_243` – Title Slide)**: Fix the spelling typo `"Agentic Governace For The Enterprise"` -> `"Agentic Governance for the Enterprise"` (using sentence-style capitalization and clean `Google Sans` line breaks).
+2. **Slide 1 (Page 2, `h57c6b61f997b5f7c_1_1146` – `Contents`)**: Replace all placeholder `Lorem ipsum` items (`01 Keep these`, `02 Short`, `03 Ipsum ase`, `04 Lorem ipsum`, `05 Doler sey`, `06 Amit lorems`, `07 Lorem`) with the real 6-part presentation structure:
+   - `01` `Why Google Cloud & Gemini Enterprise`
+   - `02` `The Autonomy Maturity Gap & Personas`
+   - `03` `Build: Sovereign Workspaces & Shift-Left Security`
+   - `04` `Deploy: Progressive Delivery & Admission Controls`
+   - `05` `Operate: Runtime Governance & Compliance`
+   - `06` `Conclusion: Quantified Enterprise Impact`
+   (Remove the unused `07` row or keep the list cleanly aligned to 6 items.)
+3. **Slide 2 (Page 3, `h57c6b61f997b5f7c_1_3452` – `Why Google Cloud?`)**: Fix the 3rd card (`Trusted, reliable, enterprise-ready hyperscaler`) where the 4 Gemini sparkle icons currently overlap the text `"Scalability"` and `"Sovereignty"`, and replace the unspaced em-dash in card 2 (`evolves — without`) with a spaced en-dash (`evolves – without`).
+4. **Executive Impact Stats Slide (Page 8, `h57c6b61f997b5f7c_1_2060` – `Stats, few`)**: Replace all placeholder text (`Stats, few`, `Lorem ipsum dolor sit amet...`, `100 Billion lorem ipsum dolor`, `9 Million lorem ipsum dolor`, `20 Thousand lorem ipsum dolor`) with real quantified RFI Conductor v3 & Hardened ASDLC outcomes:
+   - Headline: `Hardened Agentic SDLC impact` (or `Quantified enterprise outcomes`)
+   - Left summary text: Concise 2-sentence summary of how shift-left and shift-down guardrails accelerate delivery without sacrificing security or ownership traceability.
+   - 3 Big Stat Callouts (`#4285F4` numbers + bold unit + 1-line description):
+     - `< 2` `Minutes` / `Commit-to-dev velocity across 3 decoupled pipelines`
+     - `13.56` `Megabytes` / `Hermetic WASM frontend image with < 40 ms Go cold start`
+     - `100%` `Traceability` / `Live SBOM-to-owner mapping across 580+ verified tests`
+   - Move this populated stats slide to **Slide 24** (immediately after the `Conclusion: Freedom Through Guardrails` divider and right before `Thank you`).
 
-### R2. Archive Deprecated Python Deployer Assets
-Create directory `infra/agent_engine/archive_python/` with a `README.md` explaining that these scripts implemented the legacy Python `cloudpickle` pattern and are preserved for historical reference.
-Move the following legacy files into `infra/agent_engine/archive_python/`:
-- `infra/agent_engine/deploy_agent_engine.py`
-- `infra/agent_engine/render_agent_engine.py`
-- `infra/agent_engine/verify_agent_engine.py`
-- `infra/agent_engine/promote_and_verify_all.py`
-- `infra/agent_engine/Dockerfile.runner`
-- `infra/agent_engine/cloudbuild-runner.yaml`
+### R2. Rebuild the 3 Pasted Screenshot Slides as Native Editable Cloudstyle Slides & Place in Logical Sections (Pages 10, 11, 12)
+In `1iAOH9KPZEjFs5rhHvVwwkdNUl-PaldwalHvY7ZGm0sc`, Slides 10 (`h57c6b61f997b5f7c_1_6242`), 11 (`h57c6b61f997b5f7c_1_6246`), and 12 (`h57c6b61f997b5f7c_1_6250`) are single full-slide pasted bitmap screenshots with mismatched typography and customer-specific `"Nokia"` text. Delete the pasted screenshot images on all three slides, rebuild them using **native editable Google Slides shapes and `Google Sans` textboxes** matching the GEAP Pitch Deck (`1pvuBo2gw-25Iqr4HxV2-971ekOa3DakLZZH8CqCplzY` Slides 7–8) and Cloudstyle (`1d_e5F_fxixzu1zpFU8iQISPiCLkSSlvgjrMwU-ePods`) card layouts (`#F8F9FA` rounded cards, `#4285F4` circular icon badges, `#202124` + `#4285F4` two-tone headlines, and standard `Google Cloud | Proprietary & Confidential` footers), and reorder them into their matching lifecycle sections:
+1. **`Elastic, anti-exfiltration cloud workspaces` (`h57c6b61f997b5f7c_1_6246`) -> Move to `Build` section (right after the `Build` section divider)**:
+   - Rebuild as a native 3-card Cloudstyle slide (`Managed workstations`, `Data protection`, `Hardware elasticity`).
+   - **Scrub customer-specific references**: Replace `"running Cursor securely inside Nokia VPC"` with `"running Jetski and Antigravity securely inside private VPC-SC perimeters"`, and replace `"stay inside Nokia boundaries with baked-in DLP"` with `"stay inside sovereign enterprise boundaries with CMEK and built-in DLP"`.
+2. **`Automating compliance` (`h57c6b61f997b5f7c_1_6242`) -> Move to `Build` section (alongside `CUJ 2: Artifact Security`)**:
+   - Rebuild as a native 3-card Cloudstyle slide (`Seamless integration`, `Guided delivery`, `Trusted code`) detailing zero-PAT Developer Connect/Gerrit integration, automated Cloud Build compliance gates, and Assured Open Source Software (AOSS) package vetting.
+3. **`Visibility, governance, proactive defense` (`h57c6b61f997b5f7c_1_6250`) -> Move to `Operate` section (right after the `Operate` section divider)**:
+   - Rebuild as a native 4-card Cloudstyle slide (`Traceable actions`, `Single-pane visibility`, `Safe debugging`, `Model Armor`) matching the 4-card layout of Slides 5 & 6 (`h57c6b61f997b5f7c_1_3496` / `h57c6b61f997b5f7c_1_3513`).
 
-### R3. Remove Obsolete Go Sed Workarounds
-Remove the runtime `sed -i 's/go 1\.25.../go 1.23.0/g'` commands from:
-- `cloudbuild-v3.yaml` (Step 1)
-- `Dockerfile.v3` (Stage 2)
-- `backend/Dockerfile` (Stage 1)
-Ensure `backend/go.mod` retains `go 1.23.0` statically.
+### R3. Consolidate Duplicate Section Dividers & Unify Visual Theme Across All 26 Slides
+Eliminate the visual clash between the GEAP Pitch Deck / Cloudstyle slides and the v2 CUJ slides, and merge the back-to-back duplicate section dividers so the final presentation has **26 cohesive slides (`Slide 0` through `Slide 25`)**:
+1. **Merge Duplicate Section Dividers (`Build`, `Deploy`, `Operate`)**:
+   - Delete the 3 redundant white divider slides (`slide_1790873605654137096_126`, `slide_1790873605654287116_223`, `slide_1790873605654436046_338`).
+   - On the 3 vibrant full-bleed 3D gradient section dividers (`h57c6b61f997b5f7c_1_5406` `Build`, `h57c6b61f997b5f7c_1_5410` `Deploy`, `h57c6b61f997b5f7c_1_5414` `Operate`), add a clean white `Google Sans` subtitle directly beneath the section title:
+     - **Build Divider**: `Build` + subtitle `"Sovereign inner-loop velocity, ADC guardrails, and shift-left Wiz security"`
+     - **Deploy Divider**: `Deploy` + subtitle `"Multi-track Cloud Deploy pipelines, replica sandboxes, and cryptographic admission"`
+     - **Operate Divider**: `Operate` + subtitle `"Real-time Agent Gateway protection, trace playback, and continuous compliance"`
+   - Style the **Conclusion Divider** (`slide_1790873605654579206_456` – `Conclusion: Freedom Through Guardrails`) in the clean Cloudstyle break layout (removing the 4-color top bar, using large `Google Sans` with `#4285F4` keyword highlight and the standard `Google Cloud | Proprietary & Confidential` footer).
+2. **Unify Visual Styling on All Persona & CUJ Content Slides**:
+   - On `The Autonomy Maturity Gap`, `Meet the Cast: Enterprise Personas`, `End-to-End CUJ Map`, `CUJ 1`, `CUJ 2`, `CUJ 3`, `CUJ 4A`, `CUJ 4B`, `CUJ 5A`, and `CUJ 6`:
+     - Remove the legacy 4-color top accent bars and thin vertical left-border stripes.
+     - Apply the Cloudstyle / GEAP Pitch Deck visual language: clean `#FFFFFF` canvas, `Google Sans` two-tone headlines (`#202124` + `#4285F4`), soft rounded `#F8F9FA` cards with `#4285F4` circular Material Icon badges for `Meet the Cast` (4 cards like Slide 5/6) and `End-to-End CUJ Map` (3 cards), clean rounded `#F8F9FA` callout pills/cards for the 4 short bullets on the left side of each CUJ diagram slide (`<= 8` words per bullet, no trailing period), and consistent `Google Cloud | Proprietary & Confidential` footers.
+3. **Final 26-Slide Sequence (`Slide 0` to `Slide 25`)**:
+   - `Slide 0`: Title Slide – *Agentic Governance for the Enterprise*
+   - `Slide 1`: *Contents* (01–06 populated)
+   - `Slide 2`: *Why Google Cloud?* (icons fixed)
+   - `Slide 3`: *Google Cloud is the only provider to offer first-party solutions across the entire AI stack.*
+   - `Slide 4`: *How do enterprises achieve high quality business outcomes with AI Agents?*
+   - `Slide 5`: *How Gemini Enterprise addresses these challenges*
+   - `Slide 6`: *Gemini Enterprise* (Full architecture stack `g3efb9012787_3728_0`)
+   - `Slide 7`: *The Autonomy Maturity Gap* (`Write L3 vs. Deploy L2 vs. Security L1` + diagram)
+   - `Slide 8`: *Meet the Cast: Enterprise Personas* (`01 Maya`, `02 Alex & Priya`, `03 Jetski & Conductor`, `04 Elena` in 4 Cloudstyle cards)
+   - `Slide 9`: *End-to-End CUJ Map* (`Build`, `Deploy`, `Operate` in 3 Cloudstyle cards)
+   - `Slide 10`: **Section Divider – `Build`** (3D gradient + subtitle)
+   - `Slide 11`: *Elastic, anti-exfiltration cloud workspaces* (native Cloudstyle 3-card slide, zero `"Nokia"`)
+   - `Slide 12`: *CUJ 1: Sovereign Inner-Loop & Sandboxes* (Cloudstyle left callouts + diagram)
+   - `Slide 13`: *Automating compliance* (native Cloudstyle 3-card slide)
+   - `Slide 14`: *CUJ 2: Artifact Security* (Cloudstyle left callouts + diagram)
+   - `Slide 15`: **Section Divider – `Deploy`** (3D gradient + subtitle)
+   - `Slide 16`: *CUJ 3: Decoupled Pipelines & Sandboxes* (Cloudstyle left callouts + diagram)
+   - `Slide 17`: *CUJ 4A: Verification & Canary Sandbox* (Cloudstyle left callouts + diagram)
+   - `Slide 18`: *CUJ 4B: Admission Controls* (Cloudstyle left callouts + diagram)
+   - `Slide 19`: **Section Divider – `Operate`** (3D gradient + subtitle)
+   - `Slide 20`: *Visibility, governance, proactive defense* (native Cloudstyle 4-card slide)
+   - `Slide 21`: *CUJ 5A: Agent Data Protection* (Cloudstyle left callouts + diagram)
+   - `Slide 22`: *CUJ 6: Compliance* (Cloudstyle left callouts + diagram)
+   - `Slide 23`: **Section Divider – `Conclusion: Freedom Through Guardrails`** (Cloudstyle break slide)
+   - `Slide 24`: *Hardened Agentic SDLC impact* (Populated Cloudstyle `Stats, few` slide with `< 2 min`, `13.56 MB`, `100%`)
+   - `Slide 25`: *Thank you* (Cloudstyle closing slide)
 
-### R4. Update Tests and Documentation
-Update `tests/test_ci_cd_pipeline_configurations.py` to reflect that `cloudbuild-agent-engine.yaml` is now dedicated to Go, and ensure all pipeline conformance tests pass.
-Add an addendum to `docs/adr/ADR-20260901-02-adk-go-agent-engine-migration.md` summarizing the pipeline decoupling and asset archival.
+### R4. Structured Speaker Notes & Google Writing Style Compliance Across All 26 Slides
+- Populate structured speaker notes via `gslides mutate set-notes` on **all 26 slides (`Slides 0–25`)** using the exact schema:
+  - `Main Takeaway: <Single sentence, <= 20 words, ending with a period.>`
+  - `Storylines:` followed by **exactly 3** detailed narrative bullets (`• ...`) expanding the executive pitch, persona story, and Google Cloud + Wiz + GEAP technical details.
+  - `Anticipated Q&A:` followed by **2 to 3** `• Q: ...` / `• A: ...` pairs.
+- Enforce the **Google Writing Style and Tone Invariant** (`/usr/local/google/home/averyn/.gemini/config/rules/google_writing_style.md`) across all slide text and speaker notes (zero occurrences of `Governace`, `Lorem`, `ipsum`, `Nokia`, `walkthrough`, `every step of the way`, `first-class citizen`, `master/slave`, `whitelist/blacklist`, `grandfathered`, `tipping point`, `click here`, or unspaced em-dashes `—` / `--`).
 
-## Acceptance Criteria
+## Verification Resources
 
-### Configuration & File Structure
-- [ ] `cloudbuild-agent-engine.yaml` contains only Go ADK test, deployer build, and Cloud Deploy release steps (no Python unit tests, no Cloud Run image builds).
-- [ ] `infra/agent_engine/archive_python/` contains the 4 deprecated Python deployer scripts, `Dockerfile.runner`, `cloudbuild-runner.yaml`, and `README.md`.
-- [ ] Active directory `infra/agent_engine/` contains only active Go ADK assets (`Dockerfile.adk-deployer`, `skaffold-agent-engine.yaml`, `verify_agent_engine.go`, `clouddeploy-agent-engine.yaml`, and `deployed_engine.json`).
-- [ ] `sed` patch lines are removed from `Dockerfile.v3`, `backend/Dockerfile`, and `cloudbuild-v3.yaml`.
-
-### Verification & Test Passing
-- [ ] `python3 -m pytest tests/test_ci_cd_pipeline_configurations.py -v` passes 100% of tests.
-- [ ] `python3 tests/test_v3_container_and_pipeline.py` passes 100% of tests.
-- [ ] `cd app/agent_engine_go && go test -v ./...` passes in 0.00s.
-- [ ] `cd backend && go test -mod=vendor -v ./...` compiles and passes without runtime sed commands.
-
-
-## Follow-up — 2026-09-02T02:07:30Z
-
-This is a single self-contained fix; keep it small and focused.
-
-Apply a simple, non-breaking version bump and validation marker across both the Go Agent Engine and Cloud Run backend, then execute and verify live deployments through both Google Cloud delivery pipelines.
-
-Working directory: /usr/local/google/home/averyn/agentdemos/rficonductorv2
-Integrity mode: development
-
-## Reference Material
-* Agent Engine Pipeline Manifest: cloudbuild-agent-engine.yaml
-* Cloud Run v3 Pipeline Manifest: cloudbuild-v3.yaml
-* Go Agent Engine Source: app/agent_engine_go/agent/conductor_agent.go
-* Go Backend Server Source: backend/cmd/server/main.go
-* Agent Engine Delivery Pipeline: conductor-agent-engine-pipeline
-* Cloud Run Delivery Pipeline: conductor-v3-pipeline
-* Project ID: riccardo-blog-test-v1, Region: us-central1
-
-## Requirements
-
-### R1. Non-Breaking Code Modifications
-Apply coordinated, non-breaking version updates:
-- In `app/agent_engine_go/agent/conductor_agent.go`: increment version to `3.2.0-adk-go` and add a new validation rubric item under `ENTERPRISE_AI` ("Continuous Automated Governance"). Update `conductor_agent_test.go` accordingly.
-- In `backend/Dockerfile`, `Dockerfile.v3`, and `backend/cmd/server/main.go`: bump `SERVICE_VERSION` to `3.3.2` and verification marker to `v3.3.2-verified`.
-
-### R2. Hermetic Unit Test Validation
-Ensure all local unit tests compile and pass cleanly prior to deployment:
-- `cd app/agent_engine_go && go test -v ./...`
-- `cd backend && go test -mod=vendor -v ./...`
-- `python3 -m pytest tests/test_ci_cd_pipeline_configurations.py -v`
-
-### R3. Live Agent Engine Pipeline Execution & Verification
-Submit and monitor the streamlined Agent Engine build via Cloud Build:
-`gcloud builds submit --config=cloudbuild-agent-engine.yaml --project=riccardo-blog-test-v1`
-Monitor the resulting Cloud Deploy rollout on `conductor-agent-engine-pipeline` targeting `agent-engine-dev` until both `deployJob` and `verifyJob` achieve status `SUCCEEDED`.
-
-### R4. Live Cloud Run v3 Pipeline Execution & Verification
-Submit and monitor the Cloud Run v3 build via Cloud Build:
-`gcloud builds submit --config=cloudbuild-v3.yaml --project=riccardo-blog-test-v1`
-Monitor the resulting Cloud Deploy rollout on `conductor-v3-pipeline` targeting the dev tier until the deployment achieves status `SUCCEEDED`.
-
-## Acceptance Criteria
-
-### Code Updates & Hermetic Tests
-- [ ] `conductor_agent.go` reports version `3.2.0-adk-go` and includes the new rubric.
-- [ ] Backend Go code reports `3.3.2` / `v3.3.2-verified`.
-- [ ] All local tests in `app/agent_engine_go` and `backend` pass with 0 failures.
-
-### Live Agent Engine Pipeline
-- [ ] Cloud Build execution for `cloudbuild-agent-engine.yaml` completes with status `SUCCESS`.
-- [ ] Cloud Deploy rollout on `conductor-agent-engine-pipeline` (target `agent-engine-dev`) reaches `state: SUCCEEDED`.
-- [ ] Automated smoke test prober in `verifyJob` passes all scenarios against Reasoning Engine `7652483831332601856`.
-
-### Live Cloud Run v3 Pipeline
-- [ ] Cloud Build execution for `cloudbuild-v3.yaml` completes with status `SUCCESS`.
-- [ ] Cloud Deploy rollout on `conductor-v3-pipeline` reaches `state: SUCCEEDED`.
-- [ ] Live Cloud Run service responds to HTTP health check verifying version `3.3.2`.
-
-## Follow-up — 2026-09-02T03:40:17Z
-
-This is a single self-contained fix; keep it small and focused.
-
-Examine the Conductor v3 Cloud Run delivery pipeline, determine appropriate in-pipeline verification mechanisms, and synthesize a comprehensive verification and approval implementation plan document.
-
-Working directory: /usr/local/google/home/averyn/agentdemos/rficonductorv2
-Integrity mode: development
-
-## Reference Material
-* Cloud Run v3 Delivery Pipeline: clouddeploy-v3.yaml
-* Cloud Run v3 Build Manifest: cloudbuild-v3.yaml
-* Cloud Run v3 Skaffold Manifest: skaffold-v3.yaml
-* Cloud Run Service Manifests: infra/cloudrun/service-v3-dev.yaml, infra/cloudrun/service-v3-staging.yaml, infra/cloudrun/service-v3.yaml
-* Reference Verified Agent Engine Pipeline: clouddeploy-agent-engine.yaml, infra/agent_engine/skaffold-agent-engine.yaml
-
-## Requirements
-
-### R1. Pipeline Gap Analysis & Verification Design
-Examine clouddeploy-v3.yaml and skaffold-v3.yaml to catalog the architectural gaps preventing automated verification and stage promotion.
-Design a multi-tiered in-pipeline verification strategy using Skaffold verifyJob specifications:
-- Tier 1: Service health readiness probe (/healthz responding with HTTP 200).
-- Tier 2: Deployment identity and version consistency check (/version.json validating SERVICE_VERSION and VERIFICATION_MARKER).
-- Tier 3: Synthetic API smoke test executing authenticated query routing through Model Armor DLP filters.
-
-### R2. Automated Promotion & Approval Blueprint
-Formulate an enterprise promotion and approval plan across Dev, Staging, and Production targets:
-- Automatic promotion: Specify Google Cloud Deploy Automation resources (kind: Automation with promoteReleaseRule) to automatically advance releases from dev to staging upon successful verification.
-- Staging validation: Define pre-promotion verification criteria before entering production.
-- Production governance: Incorporate manual approval gates (requireApproval: true) and enforce a progressive deployment sequence of 25%, 50%, and stable (100% traffic shift).
-
-### R3. Implementation Document Deliverable
-Synthesize findings and specifications into a clear, executive-ready technical document saved to docs/cloud_run_v3_verification_and_promotion_plan.md:
-- Architecture flow diagram (Mermaid) illustrating build, deploy, verify, auto-promote, and canary approval stages.
-- Ready-to-apply manifest snippets for skaffold-v3.yaml and clouddeploy-v3.yaml demonstrating the 25%, 50%, and stable canary progression.
-- Operational rollback procedures and error handling protocols.
+- Google Slides CLI: `/google/bin/releases/gemini-agents-gslides/gslides`
+- Builder & cleanup script: Create `scripts/build_narrative_deck_v3.py` in `/usr/local/google/home/averyn/agentdemos/rficonductorv2/scripts/` that clones `1iAOH9KPZEjFs5rhHvVwwkdNUl-PaldwalHvY7ZGm0sc` and deterministically transforms it into the 26-slide v3 presentation.
+- Adversarial test suite: Update `tests/test_slides_adversarial_review.py` to verify the new 26-slide v3 presentation alongside the untouched baseline decks, asserting:
+  - Exactly 26 slides in the specified sequence
+  - Zero occurrences of `"Governace"`, `"Lorem"`, `"ipsum"`, `"Doler"`, `"Amit"`, `"Keep these"`, or `"Nokia"` across all slides and speaker notes
+  - Slides 11, 13, and 20 (`Elastic, anti-exfiltration cloud workspaces`, `Automating compliance`, `Visibility, governance, proactive defense`) contain native editable textboxes/cards and zero full-slide pasted screenshot images
+  - Zero overlapping textboxes across all 26 slides (including `Why Google Cloud?` Card 3 icons/labels)
+  - Structured speaker notes (`Main Takeaway` `<= 20` words, 3 `Storylines` bullets, 2–3 `Anticipated Q&A` pairs) and zero Google Writing Style violations on all 26 slides.
+- Visual thumbnail inspection: Export PNG thumbnails for all 26 slides (`/tmp/v3_narrative_slide_0.png` through `/tmp/v3_narrative_slide_25.png`) via `gslides readonly export-thumbnail` and visually verify via `view_file`.
 
 ## Acceptance Criteria
 
-### Technical Grounding & Architecture
-- [ ] Document docs/cloud_run_v3_verification_and_promotion_plan.md exists and is non-empty.
-- [ ] Identifies the missing verify stanza in skaffold-v3.yaml and absent Automation resource in clouddeploy-v3.yaml.
-- [ ] Verification design details exact container images, probe commands, target endpoints, and failure exit codes for all 3 verification tiers.
-- [ ] Promotion plan defines valid Cloud Deploy Automation resource syntax targeting staging with wait: 0s post-verification.
-- [ ] Production rollout policy retains manual approval (requireApproval: true) and enforces a progressive deployment sequence of 25%, 50%, and stable.
+- [ ] A brand-new 26-slide v3 Google Slides presentation cloned from `1iAOH9KPZEjFs5rhHvVwwkdNUl-PaldwalHvY7ZGm0sc` is created and its editable URL (`https://docs.google.com/presentation/d/<V3_PRES_ID>/edit`) is returned, while `1iAOH9KPZEjFs5rhHvVwwkdNUl-PaldwalHvY7ZGm0sc` and `1iXaHVc76ToPeAKeD4wi_5c7M0RdtaMa5OBznA9Ud1SA` remain untouched.
+- [ ] All placeholder and typo defects are fixed: Slide 0 says `"Agentic Governance for the Enterprise"`, Slide 1 (`Contents`) lists the real 01–06 sections, Slide 2 (`Why Google Cloud?`) has non-overlapping icons/text on `"Scalability"` and `"Sovereignty"`, and Slide 24 (`Stats`) displays real RFI Conductor v3 metrics (`< 2` Minutes, `13.56` Megabytes, `100%` Traceability) with zero `"Lorem ipsum"` text anywhere in the deck.
+- [ ] The 3 pasted screenshot slides (`Elastic, anti-exfiltration cloud workspaces`, `Automating compliance`, `Visibility, governance, proactive defense`) are rebuilt as crisp, native editable Cloudstyle slides with zero `"Nokia"` references and placed in their matching `Build` and `Operate` sections.
+- [ ] The 3 pairs of duplicate section dividers (`Build`, `Deploy`, `Operate`) are consolidated into single unified 3D gradient dividers with subtitles, and all Persona and CUJ slides are restyled into the cohesive Cloudstyle / GEAP Pitch Deck theme (rounded `#F8F9FA` cards, `#4285F4` circular icon badges, unified footers, no legacy 4-color top bars).
+- [ ] All 26 slides (`Slides 0–25`) have valid structured speaker notes (`Main Takeaway` single sentence `<= 20` words, 3 `Storylines` bullets, 2–3 `Anticipated Q&A` pairs) and pass `python3 tests/test_slides_adversarial_review.py` and `.venv/bin/pytest tests/test_slides_adversarial_review.py -v` with **0 findings / 0 violations**, verified visually via all 26 exported PNG thumbnails (`/tmp/v3_narrative_slide_0.png`..`25.png`).
 
+## Follow-up — 2026-10-02T16:39:56Z
 
-## Follow-up — 2026-09-02T15:37:01Z
+Requested team: Full multi-agent team
 
-This is a single self-contained fix; keep it small and focused.
-
-Apply the Conductor v3 Cloud Run in-pipeline verification configuration to `skaffold-v3.yaml` and `clouddeploy-v3.yaml`, register the delivery pipeline and automations in Google Cloud Deploy (project `riccardo-blog-test-v1`), and verify a live release deployment through Dev with automated promotion to Staging.
-
-Working directory: /usr/local/google/home/averyn/agentdemos/rficonductorv2
-Integrity mode: development
-
-## Reference Material
-* Architecture & Promotion Plan: `docs/cloud_run_v3_verification_and_promotion_plan.md`
-* Standalone Verification Prober: `infra/cloudrun/verify_cloudrun_v3.sh`
-* Pipeline Conformance Tests: `tests/test_cloud_run_v3_verification_plan.py`, `tests/test_ci_cd_pipeline_configurations.py`
-* Delivery Pipeline Manifest: `clouddeploy-v3.yaml`
-* Skaffold Manifest: `skaffold-v3.yaml`
-* Build Manifest: `cloudbuild-v3.yaml`
-* Project ID: `riccardo-blog-test-v1`, Region: `us-central1`
-
-## Requirements
-
-### R1. Declarative Pipeline and Verification Manifest Updates
-Update `skaffold-v3.yaml` and `clouddeploy-v3.yaml` based on `docs/cloud_run_v3_verification_and_promotion_plan.md`:
-- Configure a top-level `verify:` block in `skaffold-v3.yaml` executing `infra/cloudrun/verify_cloudrun_v3.sh` inside container image `gcr.io/google.com/cloudsdktool/cloud-sdk:slim`.
-- Configure `strategy.standard.verify: true` for the `dev` and `staging` stages in `clouddeploy-v3.yaml`.
-- Define a Google Cloud Deploy `Automation` resource (`kind: Automation`) with `promoteReleaseRule` (`wait: 0s`) to automatically advance releases from `dev` to `staging` upon successful verification.
-- Ensure all existing local unit and conformance tests (`tests/test_cloud_run_v3_verification_plan.py`, `tests/test_ci_cd_pipeline_configurations.py`) pass cleanly.
-
-### R2. Google Cloud Deploy Resource Registration
-Using `gcloud deploy apply` with Application Default Credentials in project `riccardo-blog-test-v1` (`us-central1`):
-- Apply `clouddeploy-v3.yaml` to update the delivery pipeline and targets.
-- Apply the automation resource to register the `promoteReleaseRule`.
-
-### R3. Live Build Submission and Rollout Verification
-Submit and monitor a live release through the updated pipeline:
-- Submit the build via Cloud Build using `cloudbuild-v3.yaml` (or create a new Cloud Deploy release targeting `conductor-v3-pipeline`).
-- Monitor rollout progression to `dev`: verify container deployment and observe `verifyJob` completing with `state: SUCCEEDED`.
-- Verify automated promotion to `staging`: confirm Cloud Deploy schedules and executes the rollout to `staging`, running `verifyJob` to `state: SUCCEEDED`.
-- Empirically verify live endpoints respond with HTTP 200, version `3.3.2`, and verification marker `v3.3.2-verified`.
-
-## Acceptance Criteria
-
-### Declarative Manifest & Schema Integrity
-- [ ] `skaffold-v3.yaml` contains top-level `verify:` block invoking `verify_cloudrun_v3.sh`.
-- [ ] `clouddeploy-v3.yaml` configures `strategy.standard.verify: true` on `dev` and `staging`.
-- [ ] `clouddeploy-v3.yaml` includes valid `kind: Automation` resource syntax for `promoteReleaseRule`.
-- [ ] Conformance tests (`python3 -m pytest tests/test_cloud_run_v3_verification_plan.py -v`) pass 100%.
-
-### Cloud Deploy Control Plane Registration
-- [ ] `gcloud deploy apply --file=clouddeploy-v3.yaml --project=riccardo-blog-test-v1 --region=us-central1` completes with exit code 0.
-- [ ] Target and Automation resources are active and visible in Cloud Deploy.
-
-### Live Multi-Tier Rollout & Autonomous Promotion
-- [ ] Cloud Build and Cloud Deploy create a live release on `conductor-v3-pipeline`.
-- [ ] Rollout on `dev` completes with `phases.VERIFY.state: SUCCEEDED`.
-- [ ] Automation rule automatically advances release to `staging`.
-- [ ] Rollout on `staging` completes with `phases.VERIFY.state: SUCCEEDED`.
-- [ ] Live Cloud Run Dev and Staging endpoints confirm operational health (HTTP 200, version `3.3.2`).
-
-## Follow-up — 2026-09-02T17:21:04Z
-
-This is a single self-contained fix; keep it small and focused. Requested team: Small focused team (SWE Light: sequential refinement loop with adversarial reviewers and victory auditor).
-
-Complete the verification audit for Conductor v3 on Dev and Staging, and promote release release-v3-1788364823 to Production with automated canary verification in Google Cloud Deploy.
-
-Working directory: /usr/local/google/home/averyn/agentdemos/rficonductorv2
-Integrity mode: development
-
-## Reference Material
-* Delivery Pipeline Manifest: clouddeploy-v3.yaml
-* Skaffold Manifest: skaffold-v3.yaml
-* Standalone Verification Script: infra/cloudrun/verify_cloudrun_v3.sh
-* Pipeline Conformance Tests: tests/test_cloud_run_v3_verification_plan.py, tests/test_ci_cd_pipeline_configurations.py
-* GCP Project: riccardo-blog-test-v1, Region: us-central1, Pipeline: conductor-v3-pipeline
-
-## Requirements
-
-### R1. Local Test Suite & Manifest Synchronization Verification
-Verify that all 274 repository unit, conformance, and integration tests pass with zero failures. Verify that the embedded prober payload in skaffold-v3.yaml matches infra/cloudrun/verify_cloudrun_v3.sh byte-for-byte.
-
-### R2. Dev and Staging Victory Audit
-Audit the completed rollouts for release release-v3-1788364823 on targets dev and staging. Confirm that phases.VERIFY.state reached SUCCEEDED on both targets and that both live Cloud Run services respond with HTTP 200, version 3.3.2, and verification marker v3.3.2-verified.
-
-### R3. Production Promotion and Canary Rollout
-Create and approve the rollout for release-v3-1788364823 to the prod target stage in conductor-v3-pipeline. Verify that Cloud Deploy executes in-pipeline verification on initial canary traffic (25%), advances through 50% via automation auto-advance-canary, and reaches 100% stable deployment with all verify jobs succeeding.
-
-### R4. Production Endpoint Health Validation
-Verify that the live conductor-v3-prod Cloud Run service responds with HTTP 200, version 3.3.2, and passes all three verification probe tiers (readiness, version consistency, and Model Armor DLP redaction).
-
-## Acceptance Criteria
-
-### Test & Manifest Conformance
-- [ ] ./.venv/bin/pytest passes with 274 passed tests and 0 failures.
-- [ ] Embedded base64 prober in skaffold-v3.yaml matches infra/cloudrun/verify_cloudrun_v3.sh byte-for-byte.
-
-### Cloud Deploy Dev & Staging Audit
-- [ ] Rollouts release-v3-1788364823-to-dev-0001 and release-v3-1788364823-to-staging-e603 confirmed SUCCEEDED with verified jobs.
-- [ ] Live endpoints conductor-v3-dev and conductor-v3-staging return HTTP 200 and version 3.3.2.
-
-### Production Canary Execution & Verification
-- [ ] Rollout to target prod created and approved for release-v3-1788364823.
-- [ ] Canary phases (25%, 50%, 100% stable) execute with in-pipeline verify jobs reaching SUCCEEDED.
-- [ ] Final rollout state on prod reaches SUCCEEDED.
-
-### Live Production Validation
-- [ ] Live conductor-v3-prod endpoint returns HTTP 200, version 3.3.2, and verification marker v3.3.2-verified.
-- [ ] infra/cloudrun/verify_cloudrun_v3.sh passes against conductor-v3-prod with exit code 0.
-- [ ] Victory auditor independently audits and confirms victory with 0 defects.
-
-## Follow-up — 2026-09-02T19:08:20Z
-
-This is a single self-contained fix; keep it small and focused. Requested team: Small focused team (SWE Light: sequential refinement loop with adversarial reviewers and victory auditor).
-
-Consolidate Conductor v3 Cloud Run manifests into a single Cloud Deploy parameterized template and optimize Cloud Deploy execution configurations to route RENDER, DEPLOY, and VERIFY jobs through the dedicated private worker pool with tuned timeouts.
-
-Working directory: /usr/local/google/home/averyn/agentdemos/rficonductorv2
-Integrity mode: development
-
-## Reference Material
-* Architectural Decision Record: docs/adr/ADR-20260902-05-cloud-deploy-private-pools-and-single-artifact-promotion.md
-* Target Cloud Deploy Manifest: clouddeploy-v3.yaml
-* Target Skaffold Manifest: skaffold-v3.yaml
-* Existing Cloud Run Manifests: infra/cloudrun/service-v3-dev.yaml, service-v3-staging.yaml, service-v3.yaml
-* Private Worker Pool: projects/riccardo-blog-test-v1/locations/us-central1/workerPools/cloudbuild-workerpool
-* GCP Project: riccardo-blog-test-v1, Region: us-central1, Pipeline: conductor-v3-pipeline
-
-## Requirements
-
-### R1. Cloud Run Manifest Parameterization
-Consolidate infra/cloudrun/service-v3-dev.yaml, service-v3-staging.yaml, and service-v3.yaml into a single parameterized template (infra/cloudrun/service-v3.yaml.template). Use Google Cloud Deploy # from-param: ${VAR_NAME} post-render comment directives for dynamic fields (name, labels.env, maxScale, apphub-display-name, apphub-description, ENVIRONMENT, and AGENT_DISPLAY_NAME). Update skaffold-v3.yaml to reference the single template file directly across all profiles.
-
-### R2. Cloud Deploy Parameter Injection & Private Worker Pool Routing
-Update clouddeploy-v3.yaml:
-- Configure target-level deployParameters for dev, staging, and prod targets with their respective environment values.
-- Update executionConfigs across all three targets to route RENDER, DEPLOY, and VERIFY jobs through private worker pool projects/riccardo-blog-test-v1/locations/us-central1/workerPools/cloudbuild-workerpool.
-- Set executionTimeout: 600s across all targets.
-- Apply the updated delivery pipeline and target resources in Google Cloud Deploy (project: riccardo-blog-test-v1, region: us-central1).
-
-### R3. Test Conformance and Manifest Validation
-Update pipeline conformance tests in tests/test_ci_cd_pipeline_configurations.py and tests/test_cloud_run_v3_verification_plan.py to assert the parameterized template structure, target deploy parameters, and private worker pool execution configs. Ensure all repository tests pass with 100% success.
-
-## Acceptance Criteria
-
-### Declarative Manifest & Schema Conformance
-- [ ] infra/cloudrun/service-v3.yaml.template exists with valid # from-param: directives.
-- [ ] skaffold-v3.yaml references service-v3.yaml.template without environment-specific raw YAML drift.
-- [ ] clouddeploy-v3.yaml contains deployParameters for targets dev, staging, and prod.
-- [ ] clouddeploy-v3.yaml sets workerPool to cloudbuild-workerpool and executionTimeout to 600s.
-
-### Test Conformance
-- [ ] ./.venv/bin/pytest tests/test_ci_cd_pipeline_configurations.py -v passes 100%.
-- [ ] ./.venv/bin/pytest tests/test_cloud_run_v3_verification_plan.py -v passes 100%.
-- [ ] Full repository test suite (./.venv/bin/pytest) passes cleanly with zero failures.
-
-### Cloud Deploy Control Plane Registration
-- [ ] gcloud deploy apply --file=clouddeploy-v3.yaml --project=riccardo-blog-test-v1 --region=us-central1 executes cleanly with exit code 0.
-- [ ] gcloud deploy targets describe dev, staging, and prod confirm deployParameters and private workerPool configuration active.
-
-### Independent Victory Audit
-- [ ] Independent victory auditor audits the changes and issues VICTORY CONFIRMED with 0 defects.
-
-
-## Follow-up — 2026-09-02T22:13:37Z
-
-# Teamwork Project Prompt
-
-This is a single self-contained fix; keep it small and focused. Requested team: Small focused team.
-
-Configure, register, and verify an automated Cloud Build 2nd-generation trigger for Conductor v3 connected via Developer Connect to the GitHub repository `nateaveryg/analyst-response-conductor`. Ensure git pushes to `main` trigger automated container builds and initiate Google Cloud Deploy releases.
+Clone the 67-slide source presentation (`1pT3sCGxCZU_NZT9iwLxBEufdcPbDVu2j2ZYkOi30TtA`) into a brand-new, consolidated (~45–55 slides), cohesive Cloudstyle v4 Google Slides presentation that tells the story of how Google Cloud and Cloud Foundations products empower enterprise teams across software creation (Build), delivery (Secure Deploy), and operations & security (Operate) to overcome differing AI trust levels and safely deploy agents to production. Generalize all examples, CUJs, diagrams, and speaker notes around a representative enterprise building and deploying software with Google Cloud tools—removing all specifics about the `RFI Conductor` app and its pipelines—and close with stage takeaway summaries, customer stories, a logo ("NASCAR") slide, a Roadmap slide, a Q&A slide, and a Thank You slide.
 
 Working directory: `/usr/local/google/home/averyn/agentdemos/rficonductorv2`
-Integrity mode: development
+Integrity mode: `development`
 
-## Reference Material
-* Architectural Decision Record: `docs/adr/ADR-20260902-05-cloud-deploy-private-pools-and-single-artifact-promotion.md`
-* Implementation Plan: `pipeline_optimization_and_triggers_plan.md`
-* Build Manifest: `cloudbuild-v3.yaml`
-* Delivery Pipeline: `clouddeploy-v3.yaml` (pipeline `conductor-v3-pipeline` in `us-central1`)
-* Developer Connect Connection: `projects/riccardo-blog-test-v1/locations/us-east4/connections/github-testing-02`
-* Git Repository Link: `projects/riccardo-blog-test-v1/locations/us-east4/connections/github-testing-02/gitRepositoryLinks/nateaveryg-analyst-response-conductor`
-
-## Requirements
-
-### R1. Cloud Build 2nd-Gen Trigger Declaration & Provisioning
-Create a declarative trigger configuration file under `infra/triggers/` and register the 2nd-generation Cloud Build trigger in Google Cloud (`riccardo-blog-test-v1`, region `us-central1`).
-The trigger must:
-1. Connect to Developer Connect repository link `projects/riccardo-blog-test-v1/locations/us-east4/connections/github-testing-02/gitRepositoryLinks/nateaveryg-analyst-response-conductor`.
-2. Fire on push events matching branch `^main$`.
-3. Filter on file changes matching: `backend/**`, `infra/**`, `Dockerfile.v3`, `cloudbuild-v3.yaml`, `clouddeploy-v3.yaml`, `skaffold-v3.yaml`.
-4. Execute `cloudbuild-v3.yaml` with substitution variables (`_REGION=us-central1`, `_REPO_NAME=conductor-repo`, `_SERVICE_NAME=conductor-v3`, `_DELIVERY_PIPELINE_NAME=conductor-v3-pipeline`).
-
-### R2. Test Conformance & Validation
-Update and extend repository test suites (such as `tests/test_ci_cd_pipeline_configurations.py`) to validate the declarative trigger manifest, schema properties, substitution variables, and path inclusion filters. All test suites in the repository must pass cleanly.
-
-### R3. End-to-End Trigger Invocation & Verification
-Execute a live trigger run (or test push) to verify that the 2nd-gen trigger fires, Cloud Build executes the multi-stage build, and a new release is created in Cloud Deploy (`conductor-v3-pipeline`), initiating rollout to the `dev` target.
-
-## Acceptance Criteria
-
-### Declarative Configuration & Registration
-- [ ] Trigger definition file exists under `infra/triggers/` with valid schema.
-- [ ] 2nd-generation Cloud Build trigger `conductor-v3-ci-trigger` is registered in `riccardo-blog-test-v1` / `us-central1`.
-- [ ] `gcloud builds triggers describe conductor-v3-ci-trigger --region=us-central1` confirms binding to Developer Connect repository link `nateaveryg-analyst-response-conductor`.
-
-### Test Conformance
-- [ ] `./.venv/bin/pytest tests/test_ci_cd_pipeline_configurations.py -v` passes 100%.
-- [ ] Full repository test suite (`./.venv/bin/pytest`) passes cleanly with 0 failures.
-
-### Live Trigger & Pipeline Verification
-- [ ] Trigger invocation initiates a build run that completes successfully (or advances to active Cloud Deploy release creation).
-- [ ] Cloud Deploy `conductor-v3-pipeline` receives a new release from the build run.
-
-### Independent Victory Audit
-- [ ] Independent victory auditor inspects all changes and verifies zero defects.
-
-## 2026-09-03T19:08:46Z
-
-# Teamwork Project Prompt
-
-> Status: Launched
-> Goal: Multi-agent execution via teamwork_preview
-> Requested team: Small focused team (SWE Light)
-
-This is a single self-contained fix; keep it small and focused. Requested team: Small focused team.
-
-Incorporate the verified production agent evaluation subsystem from `conductor_v3_prod_eval` into the primary Conductor v3 repository `rficonductorv2`. Integrate the canary evaluation verify phase into Cloud Deploy and Skaffold manifests, and verify all test suites pass.
-
-Working directory: `/usr/local/google/home/averyn/agentdemos/rficonductorv2`
-Integrity mode: development
-
-## Reference Material
-* Source evaluation artifacts: `/usr/local/google/home/averyn/teamwork_projects/conductor_v3_prod_eval`
-* ADR: `/usr/local/google/home/averyn/teamwork_projects/conductor_v3_prod_eval/docs/adr/ADR-20260903-08-production-canary-agent-evaluation.md`
-* Evaluation Runner: `/usr/local/google/home/averyn/teamwork_projects/conductor_v3_prod_eval/scripts/evaluate_production_agent.py`
-* Golden Dataset: `/usr/local/google/home/averyn/teamwork_projects/conductor_v3_prod_eval/data/golden_eval_dataset.json`
-* Verify Manifests: `/usr/local/google/home/averyn/teamwork_projects/conductor_v3_prod_eval/infra/clouddeploy/`
-* Delivery Pipeline: `clouddeploy-v3.yaml`
-* Skaffold Manifest: `skaffold-v3.yaml`
-* Parameterized Template: `infra/cloudrun/service-v3.yaml.template`
-
-## Requirements
-
-### R1. Merge Evaluation Artifacts into Primary Repository
-Copy and align the verified evaluation assets into `/usr/local/google/home/averyn/agentdemos/rficonductorv2`:
-1. Place ADR in `docs/adr/ADR-20260903-08-production-canary-agent-evaluation.md`.
-2. Place evaluation runner in `scripts/evaluate_production_agent.py` and dataset in `data/golden_eval_dataset.json`.
-3. Align imports, environment variables, and default paths with repository standards.
-
-### R2. Cloud Deploy Pipeline & Skaffold Integration
-Integrate the agent evaluation verify phase into the canonical v3 delivery pipeline:
-1. Update `clouddeploy-v3.yaml` to declare a canary verify phase for `canary-25` and `canary-50` in `conductor-v3-pipeline`.
-2. Update `skaffold-v3.yaml` with the custom verify action and container execution parameters.
-3. Preserve private worker pool routing (`cloudbuild-workerpool`) and 600-second execution timeouts per `ADR-20260902-05`.
-
-### R3. Test Suite Integration & Conformance
-Incorporate and update test coverage across the repository:
-1. Add `tests/test_agent_evaluation.py` to repository tests.
-2. Update `tests/test_ci_cd_pipeline_configurations.py` and `tests/test_v3_container_and_pipeline.py` to validate verify phase declarations, threshold environment variables, and Skaffold verify actions.
-3. Ensure all existing 287+ repository tests and Go backend unit tests pass 100%.
-
-## Acceptance Criteria
-
-### Repository Artifacts & Integration
-- [ ] `docs/adr/ADR-20260903-08-production-canary-agent-evaluation.md` is committed under `docs/adr/`.
-- [ ] `scripts/evaluate_production_agent.py` and `data/golden_eval_dataset.json` are present in the repository.
-- [ ] `clouddeploy-v3.yaml` declares verify configurations for production canary targets.
-- [ ] `skaffold-v3.yaml` declares the corresponding verify custom action.
-
-### Test Suite Execution
-- [ ] `./.venv/bin/pytest tests/test_agent_evaluation.py -v` passes 100% (52/52 tests).
-- [ ] Full repository test suite (`./.venv/bin/pytest`) passes cleanly with 0 failures (>= 339 passing tests).
-- [ ] Go backend tests (`go test ./...` in `backend/`) pass cleanly with 0 failures.
-
-### Independent Victory Audit
-- [ ] Independent victory auditor inspects all repository modifications and confirms zero defects.
+Reference materials & skills:
+- **Source presentation to clone (67 slides)**: `https://docs.google.com/presentation/d/1pT3sCGxCZU_NZT9iwLxBEufdcPbDVu2j2ZYkOi30TtA/edit?usp=sharing&resourcekey=0--vOToIuYbjyWp1zz52F5pA` (`1pT3sCGxCZU_NZT9iwLxBEufdcPbDVu2j2ZYkOi30TtA`)
+- **Style & layout guides**:
+  - Gemini Enterprise Agent Platform (GEAP) Pitch Deck: `1pvuBo2gw-25Iqr4HxV2-971ekOa3DakLZZH8CqCplzY`
+  - Cloudstyle Slides Template: `1d_e5F_fxixzu1zpFU8iQISPiCLkSSlvgjrMwU-ePods`
+- **Google Slides & Writing Skills**:
+  - `/usr/local/google/home/averyn/.gemini/config/skills/gslides/SKILL.md`
+  - `/usr/local/google/home/averyn/.gemini/config/skills/slide-creator/SKILL.md`
+  - `/usr/local/google/home/averyn/.gemini/config/skills/executive-presentations-gslides/SKILL.md`
+  - `/usr/local/google/home/averyn/.gemini/config/skills/executive-tech-deck-creator/SKILL.md`
+  - `/usr/local/google/home/averyn/.gemini/config/skills/slide-designer/SKILL.md`
+  - `/usr/local/google/home/averyn/.gemini/config/skills/speakernotes/SKILL.md`
+  - `/usr/local/google/home/averyn/.gemini/config/skills/google-writing-style-and-tone/SKILL.md`
 
 ---
-*Next: when approved → delegate via invoke_subagent (see Delegation Protocol)*
 
-## 2026-09-03T23:42:55Z
+## Requirements
 
-This is a single self-contained implementation and verification; keep it small and focused.
+### R1. Narrative Organization, Slide Consolidation (~45–55 Slides), and Complete Story Arc
+Clone `1pT3sCGxCZU_NZT9iwLxBEufdcPbDVu2j2ZYkOi30TtA` into a new v4 Google Slides presentation and organize/consolidate the deck into a logical, non-repetitive ~45–55 slide flow (deduplicating redundant slides such as duplicate Agent Registry and Agent Gateway slides across Deploy/Operate and removing blank optional placeholder slides while retaining every distinct product blurb and CUJ) following this exact narrative arc:
+1. **Title & Updated Table of Contents (`Contents`)**: Reflect the complete v4 narrative sections.
+2. **Why Google Cloud & Agentic Development Differentiators**: Start with the general *"Why Google Cloud?"* full-stack advantage, global AI momentum/challenges, *"Customer Zero"* & *"From lab to launch"*, customer momentum/unicorn stats, and then answer *"Why Google Cloud?"* from the perspective of **Agentic Development**—highlighting our full-stack differentiators, Gemini Enterprise, Agent Platform, and the evolving abstraction ladder of software engineering.
+3. **The Enterprise Trust Hypothesis & Cloud Foundations Spotlights**: Establish the core thesis that enterprises are eager to deploy agents to production, but teams accountable for **software creation (Build)**, **delivery (Secure Deploy)**, and **operations & security (Operate)** have different levels of trust in AI (*The Autonomy Persona Gap*). Show how Google Cloud bridges this gap via the *"Shift Down"* platform engineering philosophy, and highlight the two flagship Cloud Foundations focus areas: **AutoCloud Operator Agent** and **Agent Governance** (Agent Identity/SPIFFE, Agent Registry, Agent Gateway, Model Armor, and Security Command Center integration).
+4. **Enterprise Story, Cloud Foundations Tools, and Persona CUJs across Build, Secure Deploy, and Operate**: Tell a unified story of a representative enterprise with four stakeholders/personas (**Maya** – Developer, **Priya** – Application Security Engineer, **Alex** – Release/Platform Engineer, **Elena** – SRE / Cloud Operations Lead) accountable for different stages of the SDLC:
+   - **Stage 1 – Build**: Section divider → Product blurbs supporting Build (**Application Design Center**, **Google Antigravity**, **Cloud Workstations**, elastic anti-exfiltration workspaces, and **Developer Connect / Cloud Build / Artifact Registry / Assured OSS** automated compliance) → Generalized **CUJ 1 (Sovereign Inner-Loop & Sandboxes)** and **CUJ 2 (Pre-Artifact Security & SBOM Provenance)** → **Build Key Takeaways Summary Slide**.
+   - **Stage 2 – Secure Deploy**: Section divider → Product blurbs supporting Secure Deploy (*Why Embrace Agentic AI in SDLC*, **Agent Runtime**, **Agent Sandbox**, **Cloud Deploy**, **Binary Authorization**, and DORA / outcome metrics beyond vanity metrics) → Generalized **CUJ 3 (Decoupled Multi-Track Pipelines & Ephemeral Sandboxes)**, **CUJ 4A (Automated Canary Verification & Evaluation Sandboxes)**, and **CUJ 4B (Cryptographic Admission & Progressive Governance)** → **Secure Deploy Key Takeaways Summary Slide**.
+   - **Stage 3 – Operate**: Section divider → Product blurbs supporting Operate (**App Hub**, **Governing AI Agents with Google Cloud** [Agent Inventory, Lifecycle, SPIFFE Principal, Centralized Agent & Tool Registry, Agent Gateway Control Plane, Model Armor Content Safety & DLP, Integrated Security in SCC, Agent Anomaly Detection], and **Agent Observability** [Turnkey Tracing, Multi-Agent Topology, OTel Telemetry Router, Live Traffic Autoraters]) → Generalized **CUJ 5 (Runtime Agent Data Protection & Gateway Policy Enforcement)** and **CUJ 6 (Continuous Runtime Compliance & Live SBOM-to-Owner Reconciliation)** → **Operate Key Takeaways Summary Slide**.
+   - **Unified Build / Secure Deploy / Operate Synthesis Slide**: A high-level executive takeaway slide right after Stage 3 summarizing how solving trust across Build, Secure Deploy, and Operate unlocks enterprise-wide productivity gains.
+5. **Conclusion Section**:
+   - **Conclusion Section Divider** (*Freedom and Velocity Through Guardrails*).
+   - **Customer Stories & Quantified Impact**: Showcase enterprise customer stories and quantified outcomes for the products discussed (including the customer case studies from the deck and generalized enterprise SDLC impact metrics).
+   - **NASCAR Customer Logo Slide**: Leading organizations innovating with Google Cloud and Gemini Enterprise.
+   - **Roadmap Slide**: A clear, executive-ready Cloud Foundations & Agentic SDLC / Governance capability roadmap (Near-Term / GA Now → Next Wave → North Star).
+   - **Q&A Slide**: A dedicated executive Q&A / Discussion slide.
+   - **Thank You Closer Slide**: Clean Cloudstyle closing slide.
 
-Evaluate, implement, and verify Binary Authorization for Google Cloud Run to enforce container build provenance, ensuring that only container images built by Google Cloud Build with valid SLSA provenance can be deployed.
+### R2. Generalize Story & Scrub All Conductor App / Demo Pipeline Specifics (Text, Diagrams, and Notes)
+Generalize all examples, persona descriptions, CUJ callouts, embedded architecture diagrams, impact stats, and speaker notes so the story follows a representative enterprise building and deploying cloud-native and agentic software with Google Cloud tools—with **zero** specifics about the `RFI Conductor` application or its demo environment:
+- Scrub all occurrences of `RFI Conductor`, `conductor`, `conductor-v3`, `riccardo-blog-test`, `nateaverygg`, `3GPP`, `telecom RFI`, `7652483831332601856`, `313868238532378624`, `1423301859237429248`, `13.56`, `Nokia`, and internal codename `Jetski` (use **Google Antigravity** / **Gemini Code Assist** instead of `Jetski`) across **both** slide text/notes **and** embedded CUJ diagram images.
+- Replace or regenerate any CUJ diagram images (`CUJ 1` through `CUJ 6`) that currently have `conductor-v3`, `Jetski`, `riccardo-blog-test`, `3GPP`, or `1423301859237429248` baked into the image pixels so every diagram visually depicts the generalized enterprise architecture in a crisp, readable 16:9 layout.
+
+### R3. Consistent Cloudstyle Look & Feel and Visual Remediation
+Ensure the entire v4 presentation has a consistent, polished executive look and feel guided by `1pvuBo2gw-25Iqr4HxV2-971ekOa3DakLZZH8CqCplzY` and `1d_e5F_fxixzu1zpFU8iQISPiCLkSSlvgjrMwU-ePods`:
+- Convert any raw screenshot-only or poorly formatted draft slides (such as the raw UI screenshot on Slide 48 *"App Hub view service or workload details"* or textless screenshot slides) into structured Cloudstyle layouts with clear headlines, concise visual cards/callouts, and properly framed visuals.
+- Maintain consistent `Google Sans` typography, cohesive color hierarchy (`#FFFFFF` / `#F8F9FA` surfaces, `#202124` titles, `#3C4043` / `#5F6368` body/subtitles, `#4285F4` primary accents), consistent section dividers for each major transition, and zero overlapping text boxes or clipped elements.
+- Keep on-slide copy concise and scannable (following Smart Brevity and the Google Writing Style and Tone Guide).
+
+### R4. Structured Speaker Notes & Google Writing Style Compliance Across Every Slide
+Populate every slide in the new v4 presentation with structured speaker notes (`Main Takeaway:` single sentence `<= 20` words ending with a period, `Storylines:` with 3 `• ` bullets, and `Anticipated Q&A:` with 2 `• Q:` / `• A:` pairs) that elaborate on the product blurbs, the persona trust barriers, and the generalized enterprise narrative while strictly complying with the Google Writing Style and Tone invariant.
+
+### R5. Controlled Infrastructure & Baseline Preservation
+Use `/google/bin/releases/gemini-agents-gslides/gslides` for all Google Slides operations. Never modify or delete slides in the 67-slide source presentation (`1pT3sCGxCZU_NZT9iwLxBEufdcPbDVu2j2ZYkOi30TtA`) or any of the prior baseline presentations (`1xFG8hvDDQ3L4EDT7lJmC-qo-P0DYo9q1c8wX4UNyVOQ`, `1iAOH9KPZEjFs5rhHvVwwkdNUl-PaldwalHvY7ZGm0sc`, `1iXaHVc76ToPeAKeD4wi_5c7M0RdtaMa5OBznA9Ud1SA`, `1M04GAFm-WV7CXIxrAVJG5RzmNd0e6o0ilOJTziBRdFI`, `1YDpkTh54REcKUh6JF59r0_oLU2oiuwT2lAgNmNviK3s`, `1EXtNoj3Hp9G2WlBH3dkTaLmc8Jb9cZdpDkH3KpLBg3Q`).
+
+---
+
+## Acceptance Criteria
+
+### Narrative Structure & Completeness
+- [ ] A new v4 Google Slides presentation is created on Google Drive (`1440.0 x 810.0 PT` / 16:9 widescreen) with total slide count between **44 and 58 slides**, consolidating duplicate product slides and removing blank optional placeholders.
+- [ ] The presentation includes all required narrative sections in order: (1) Title & Contents, (2) Why Google Cloud & Agentic Development Differentiators, (3) Enterprise Trust Hypothesis + AutoCloud Operator Agent & Agent Governance focus, (4) Generalized Enterprise Story & Persona CUJs across **Build**, **Secure Deploy**, and **Operate** (each stage having product blurbs, generalized CUJs, and a stage takeaway summary slide, followed by a unified Build/Secure Deploy/Operate synthesis slide), and (5) Conclusion section containing Customer Stories, the NASCAR customer logo slide, a **Roadmap** slide, a **Q&A** slide, and a **Thank You** closer slide.
+
+### Generalization & Content Hygiene
+- [ ] **Zero** occurrences (case-insensitive) across all slide text, table cells, alt-text, speaker notes, and newly generated diagram sources of app/demo-specific or forbidden strings: `conductor`, `riccardo`, `nateaverygg`, `rfi `, `telecom`, `3gpp`, `7652483831332601856`, `313868238532378624`, `1423301859237429248`, `13.56`, `jetski`, `nokia`, `cursor`, `governace`, `lorem`, `ipsum`, `doler`, `amit`, `keep these`, `optional slide`.
+- [ ] All CUJ slides (`CUJ 1` through `CUJ 6`) use generalized enterprise diagrams (`16:9`) that contain zero `conductor`, `jetski`, `riccardo`, `3gpp`, or hardcoded numeric engine IDs in the rendered images.
+- [ ] **Zero** violations of the Google Writing Style and Tone invariant (`walkthrough`, `native`, `first-class`, `master`, `slave`, `whitelist`, `blacklist`, `grandfathered`, `tipping point`, unspaced em dashes `—`, double hyphens `--`, or raw markdown `**`) across all modified/authored slide copy and all speaker notes.
+
+### Visual Consistency, Speaker Notes & Programmatic Verification
+- [ ] Zero text-on-text bounding-box overlaps and zero off-canvas text elements across all slides in the v4 presentation.
+- [ ] Every slide (`0` through `N-1`) has structured speaker notes containing `Main Takeaway:` (1 sentence, `<= 20` words), `Storylines:` (3 bullets), and `Anticipated Q&A:` (2 Q&A pairs).
+- [ ] All slide thumbnails are exported via `gslides readonly export-thumbnail` and visually verified for layout consistency, contrast, and readability.
+- [ ] All 7 protected baseline presentations (including `1pT3sCGxCZU_NZT9iwLxBEufdcPbDVu2j2ZYkOi30TtA` and `1xFG8hvDDQ3L4EDT7lJmC-qo-P0DYo9q1c8wX4UNyVOQ`) are verified untouched.
+- [ ] An automated builder script (`scripts/build_narrative_deck_v4.py`) and updated adversarial pytest suite (`tests/test_slides_adversarial_review.py`) pass with `0` violations (`pytest` exit code `0`).
+
+
+## Follow-up — 2026-10-04T22:34:55Z
+
+Clone the 57-slide edited v4 presentation (`1T3X65fNWK5k1M80sKseVBKnreyt2ZXdzvQnecUZ-eso`) into a unified Cloudstyle **v5** Google Slides presentation (`1440.0 x 810.0 PT`) reorganized around the Cloud Foundations Advisory Council's 4 segments (**Build → Operate → Secure & Scale → Optimize**) — adding the **Optimize (Cost, Tokenomics & Quality Flywheel)** pillar (**Model Router**, **Token Manager**, **EDoS financial circuit breakers**, **Agent Simulation**, and **AutoRaters**), the **"Old Way vs. New Way with Cloud Foundations"** executive comparison slide, and the **2026/2027 telemetry proof points and roadmap pillars** from Vikas Anand's Uber narrative. Once the unified v5 presentation is built and verified, extract a standalone **8–12 slide CAB Opening Keynote** Google Slides presentation using the same Cloudstyle widescreen master (`1440.0 x 810.0 PT`) to set the expectations and pace for Day 1 of the Advisory Council.
+
+Working directory: `/usr/local/google/home/averyn/agentdemos/rficonductorv2`
+Integrity mode: `development`
+
+Reference materials & verification resources:
+- **Protected 57-slide v4 baseline presentation to clone**: `https://docs.google.com/presentation/d/1T3X65fNWK5k1M80sKseVBKnreyt2ZXdzvQnecUZ-eso/edit?usp=sharing&resourcekey=0-jwawFJmvlzbEiNsbBmeN1Q` (`1T3X65fNWK5k1M80sKseVBKnreyt2ZXdzvQnecUZ-eso`)
+- **Cloud Foundations Advisory Council 2026 Uber Narrative**: `https://docs.google.com/document/d/1qcDL1nkY4ETiA4FxygEZvDH1KdO61qpZNGzrqrzRPRo/edit?resourcekey=0-zUjt1qkkL7kFx1dSKTs1dQ&tab=t.ndl71duqb65k` (`1qcDL1nkY4ETiA4FxygEZvDH1KdO61qpZNGzrqrzRPRo`, cached in `/tmp/uber_narrative/tab_ndl71duqb65k.txt` and `/tmp/uber_narrative/default_tab.txt`)
+- **North America CAB Master Working Deck (protected reference)**: `https://docs.google.com/presentation/d/1cFMKyBPhNqbDHP4MecweYfAx21SSOqkKAB3BjEJmTlA/edit?resourcekey=0-c221WDehNhUjm_X93ybA5g` (`1cFMKyBPhNqbDHP4MecweYfAx21SSOqkKAB3BjEJmTlA`, cached in `/tmp/uber_narrative/na_working_deck.txt`)
+- **Cloud Foundations 2027 Strategy Plan (protected reference)**: `https://docs.google.com/presentation/d/1oiVrEk7NzAqd893NjJc5Mfk882BLGvN5RbXHkPT8OvE/edit` (`1oiVrEk7NzAqd893NjJc5Mfk882BLGvN5RbXHkPT8OvE`)
+- **v5 Evolution Specification**: `/usr/local/google/home/averyn/agentdemos/rficonductorv2/docs/v5_deck_evolution_options.md`
+- **Existing Builder Scripts & Adversarial Test Suite**:
+  - `/usr/local/google/home/averyn/agentdemos/rficonductorv2/scripts/build_narrative_deck_v4.py`
+  - `/usr/local/google/home/averyn/agentdemos/rficonductorv2/scripts/build_openness_slide_deck.py`
+  - `/usr/local/google/home/averyn/agentdemos/rficonductorv2/tests/test_slides_adversarial_review.py`
+- **Google Slides & Writing Skills**:
+  - `/usr/local/google/home/averyn/.gemini/config/skills/gslides/SKILL.md`
+  - `/usr/local/google/home/averyn/.gemini/config/skills/slide-creator/SKILL.md`
+  - `/usr/local/google/home/averyn/.gemini/config/skills/executive-presentations-gslides/SKILL.md`
+  - `/usr/local/google/home/averyn/.gemini/config/skills/executive-tech-deck-creator/SKILL.md`
+  - `/usr/local/google/home/averyn/.gemini/config/skills/slide-designer/SKILL.md`
+  - `/usr/local/google/home/averyn/.gemini/config/skills/speakernotes/SKILL.md`
+  - `/usr/local/google/home/averyn/.gemini/config/skills/google-writing-style-and-tone/SKILL.md`
+
+---
+
+## Requirements
+
+### R1. Unified Cloudstyle v5 Presentation Reorganized into the 4 CAB Segments (`Build → Operate → Secure & Scale → Optimize`)
+Clone the 57-slide edited v4 presentation (`1T3X65fNWK5k1M80sKseVBKnreyt2ZXdzvQnecUZ-eso`) into a new Cloudstyle **v5** presentation (preserving all user additions in v4, including Slide 08 *Openness and Standards*, Slide 11 *Our Hypothesis*, and the expanded Slide 07 full-stack context notes) and re-order/group the lifecycle stages to align with the 4 Cloud Foundations Advisory Council segments:
+1. **Part 1 – Title & Updated Table of Contents (`Contents`)**: Update title metadata to `(v5)` and update `Contents` to reflect the 4-segment Cloud Foundations narrative arc (*Build → Operate → Secure & Scale → Optimize*).
+2. **Part 2 – Why Google Cloud & Agentic Development Differentiators**: Retain the full-stack advantage, global AI challenges, Customer Zero / Lab to Launch, Unicorn momentum, Differentiators, First-Party AI Stack, and the user's **Openness and Standards** slide.
+3. **Part 3 – The Enterprise Trust Hypothesis, Old Way vs. New Way & Cloud Foundations Spotlights**: Include AI Agent Outcomes (*Quality, Scale, Govern*), the user's **Our Hypothesis** slide (with DORA Trust Split speaker notes), a new Cloudstyle **"Old Way vs. New Way with Cloud Foundations"** executive comparison slide (R2), Evolving Roles of Agents, The Autonomy Persona Gap, Gemini Enterprise, *"Shift Down"* Platform Engineering, **AutoCloud Operator Agent**, **Agent Governance Lifecycle**, **Meet the Cast: Enterprise Personas**, and an updated **End-to-End Critical User Journey (CUJ) Map** spanning all 4 segments.
+4. **Part 4 – The 4 Cloud Foundations Segments (`Build → Operate → Secure & Scale → Optimize`)**:
+   - **Segment 1 – Build**: Section divider → Product blurbs & capabilities supporting open, brownfield-ready development and deterministic CI/CD (**Application Design Center**, **Google Antigravity**, **OneMCP / A2A / Public Skills**, **Cloud Workstations** elastic anti-exfiltration workspaces, **Developer Connect / Cloud Build / Artifact Registry / Assured OSS**, **Why Embrace Agentic AI in SDLC**, **Cloud Deploy** progressive delivery, and **DORA Metric Alignment**) → Generalized CUJs (**CUJ 1: Sovereign Inner-Loop & Sandboxes**, **CUJ 2: Pre-Artifact Security & SBOM Provenance**, and **CUJ 3: Decoupled Multi-Track Pipelines**) → **Key Takeaways: Sovereign Velocity & Provenance**.
+   - **Segment 2 – Operate**: Section divider → Product blurbs & capabilities supporting serverless/container agent hosting and autonomous Day 2 operations (**Agent Runtime**, **Agent Sandbox**, **App Hub** application-centric topology & ownership, **Agent Observability** with OpenTelemetry trajectory tracing & multi-agent topology, and **AutoCloud Operator Agent** autonomous Day 2 ops behind HITL approvals) → Generalized CUJs (**CUJ 4A: Automated Canary Verification & Evaluation Sandboxes** and **CUJ 6: Continuous Runtime Compliance & Live SBOM-to-Owner Reconciliation**) → **Key Takeaways: Visibility, governance, proactive defense**.
+   - **Segment 3 – Secure & Scale**: Section divider (`Secure & Scale`) → Product blurbs & capabilities supporting enterprise-wide security and governance scaling from 5 pilot agents to 500+ production agents (**Governing AI Agents with Google Cloud**, **Built-in SPIFFE Agent Identity**, **Centralized Agent & Tool Registry**, **Agent Gateway Control Plane**, **Binary Authorization** cryptographic admission, **Model Armor + Sensitive Data Protection**, **CodeMender**, and **Security Command Center + Wiz** with Agent Anomaly Detection) → Generalized CUJs (**CUJ 4B: Cryptographic Admission & Progressive Governance** and **CUJ 5: Runtime Agent Data Protection**) → **Key Takeaways: Progressive Delivery & Trust** (aligned to the `Key Takeaways: ...` title format).
+   - **Segment 4 – Optimize (Cost, Tokenomics & Quality Flywheel)**: New section divider (`Optimize`) → New Cloudstyle product & capability slides covering:
+     1. **Model Router & Token Manager**: Dynamic prompt routing across Gemini, Gemma, Mistral, and third-party models, shared token budgets, task-level cost attribution, and **App Optimize / Flexible Savings Plan**.
+     2. **EDoS Financial Circuit Breakers & Online Trust Clustering**: Preventing bot-driven Economic Denial of Service (EDoS), cutting quota friction from 35% to 15% via Dynamic Shared Quotas, and dropping token abuse from 27% to 0.7%.
+     3. **Evaluation Services, Agent Simulation & AutoRaters (The Quality Flywheel)**: Offline golden datasets, synthetic user simulation, trajectory evaluation, and continuous production AutoRaters feeding directly back into Cloud Deploy canary release gates.
+     4. **Generalized Optimize CUJ (`CUJ 7: Continuous Quality Flywheel, Model Routing & Financial Guardrails`)**: A new Cloudstyle CUJ slide with a custom-generated 16:9 architecture diagram showing how evaluation scores, AutoRaters, Model Router, and EDoS circuit breakers govern production cost and quality.
+     5. **Key Takeaways: Cost, Tokenomics & Quality Flywheel**: Segment summary slide matching the `Key Takeaways: ...` format of the other segments.
+   - **Unified 4-Pillar Synthesis Slide**: Updated synthesis slide showing how *Build, Operate, Secure & Scale, and Optimize* converge to turn agent speed into trusted enterprise outcomes.
+5. **Part 5 – Conclusion Section**: Conclusion divider → Customer Stories & Quantified Impact → Leading Organizations (NASCAR logo slide) → Updated **Enterprise Adoption & 2027 Strategic Roadmap** slide → **Executive Q&A & Architectural Discussion** → **Thank you** closer.
+
+### R2. "Old Way vs. New Way with Cloud Foundations" Slide & 2026/2027 Telemetry Proof Points
+1. Create a Cloudstyle **"Old Way vs. New Way with Cloud Foundations"** executive comparison slide in Part 3 translating Section 6 of Vikas's Uber narrative across all four dimensions:
+   - *Innovation Velocity (Build)*: 19-step greenfield setup & manual ticketing vs. 7-step brownfield onboarding, open MCP/A2A protocols, and deterministic Dev2Prod pipelines.
+   - *Autonomous Operations (Operate)*: 84% manual ops toil & disconnected logs vs. AutoCloud Operator Agent behind HITL gates, App Hub topology, and OpenTelemetry trajectory tracing.
+   - *Security & Scalability (Secure & Scale)*: Static service accounts, shadow MCP servers, and perimeter firewalls vs. SPIFFE Agent Identity, Agent Registry (5 to 500+ agents), Agent Gateway, Binary Authorization, Model Armor, and SCC + Wiz.
+   - *Cost & Quality (Optimize)*: Static unit tests, unmonitored token burn, and quota bottlenecks vs. Agent Simulation, AutoRaters, Model Router, Token Manager, and EDoS financial circuit breakers.
+2. Integrate the verified 2026/2027 telemetry proof points and 2027 strategic roadmap pillars from Vikas's Uber narrative into the relevant v5 slides and speaker notes:
+   - *Market & Build*: `43.2M` monthly GitHub PRs (+23% YoY), `75%` AI-generated code at Google, `95%` isolated greenfield pilot failure rate (MIT), `40%+` agentic project cancellation risk by 2027 (Gartner), `19` to `7` step brownfield onboarding, `75+` OneMCP tools, `98+` public skills.
+   - *Operate*: `5.5M+` active developers across Cloud Run/Firebase, `560K+` active agent projects (`+49%` MoM on Cloud Run), `84%` developer week spent on maintenance toil (Chainguard), `89%` automated resolution rate and `50%–90%` faster RCA at Waze and Palo Alto Networks, `12K+` internal Google SRE/support DAUs, `90%` non-defect support ticket redirection target by June 2027.
+   - *Secure & Scale*: `88,000+` organizations on Security Command Center, Model Armor up `3x` YTD inspecting `400B` tokens daily, `>90%` faster Google SOC threat mitigation, `280+` services with regional compliance boundaries.
+   - *Optimize*: Quota friction reduced from `35%` to `15%` via Dynamic Shared Quotas, token abuse reduced from `27%` to `0.7%` via online trust clustering.
+
+### R3. Extract a Standalone 8–12 Slide CAB Opening Keynote Presentation (`Option 4`)
+Once the unified v5 presentation is complete, create a second, standalone **8–12 slide CAB Opening Keynote** Google Slides presentation cloned from the Cloudstyle v4/v5 widescreen master (`1440.0 x 810.0 PT`) designed for Michael Bachman, Ines Envid, and Vikas Anand to open Day 1 of the Cloud Foundations Advisory Council:
+1. **Slide 1 – Title Slide**: *Cloud Foundations Advisory Council 2026 – Opening Keynote: From Agent Velocity to Autonomous Cloud Operations*.
+2. **Slide 2 – Why Google Cloud in the Agentic Era**: Mission statement, Customer Zero scale (`75%` AI-generated code, `>90%` faster SOC mitigation), full-stack co-design, and openness by design (`MCP`, `A2A`, `OpenTelemetry`).
+3. **Slide 3 – The State of the Market & Our Core Thesis**: *"Agents are everywhere — platforms built around human operational limits are becoming obsolete"* + the DORA Trust Split (`76%–90%` adoption vs. `24%` high trust) + brownfield reality (`90%` existing apps, `84%` maintenance toil).
+4. **Slide 4 – The 4 Customer Priorities & Cloud Foundations Principles**: Innovation Velocity (Open & brownfield-ready), Autonomous Operations ("Shift down" toil), Security & Scalability (Built-in governance from 5 to 500+ agents), and Cost & Quality (Continuous evaluation & token economics).
+5. **Slide 5 – Old Way vs. New Way with Cloud Foundations**: Executive comparison matrix across all 4 dimensions.
+6. **Slides 6–9 – The 4 CAB Segments & Expected Council Outcomes (`1` slide per segment or consolidated)**:
+   - **Segment 1: Build** (Tools, OneMCP, ADC, Workstations, Dev2Prod + customer outcomes & feedback questions).
+   - **Segment 2: Operate** (Cloud Run, Agent Runtime/Sandbox, App Hub, OTel Tracing, AutoCloud Operator + customer outcomes & feedback questions).
+   - **Segment 3: Secure & Scale** (SPIFFE Identity, Agent Registry, Agent Gateway, Binary Authz, Model Armor, CodeMender, SCC + Wiz + customer outcomes & feedback questions).
+   - **Segment 4: Optimize** (Evaluation Services, Agent Simulation, AutoRaters, Model Router, Token Manager, EDoS protection + customer outcomes & feedback questions).
+7. **Slide 10 – 2027 Strategic Roadmap Pillars**: The 4 strategic bets from Section 8 (*Model-agnostic Agent Platform everywhere*, *Zero-SPOF regional resilience & automated compliance*, *Autonomous Cloud Operator & AI-native Console targeting 90% ticket redirection*, *Web-platform simplicity on hyperscale infrastructure*).
+8. **Slide 11 – 4 Priorities to Keep in Mind During the CAB**: Closing guidance slide from Section 9 of Vikas's narrative (*1. Update the brownfield platform you have; 2. Peace-of-mind security and governance that follow operations; 3. "Shift down" operational toil; 4. Keep accuracy and SLAs high while controlling token and infrastructure spend*).
+
+### R4. Cloudstyle Visual Quality, Structured Speaker Notes & Google Writing Style Compliance
+- Maintain 16:9 widescreen (`1440.0 x 810.0 PT`) Cloudstyle visual consistency across both the **v5** presentation and the **8–12 slide CAB Opening Keynote** presentation, with zero text-on-text bounding-box overlaps and zero off-canvas elements.
+- Populate every slide in both presentations with structured speaker notes (`Main Takeaway:` single sentence `<= 20` words ending with a period, `Storylines:` with `>= 3` `• ` bullets, and `Anticipated Q&A:` with `>= 2` `• Q:` / `• A:` pairs) strictly adhering to the Google Writing Style and Tone invariant.
+- Ensure zero occurrences of legacy `RFI Conductor` / demo-specific strings across all slides, notes, and diagrams in both presentations.
+
+### R5. Controlled Infrastructure & Protected Baseline Preservation
+- Use `/google/bin/releases/gemini-agents-gslides/gslides` for all Google Slides operations.
+- Never modify or delete slides in the 57-slide edited v4 baseline (`1T3X65fNWK5k1M80sKseVBKnreyt2ZXdzvQnecUZ-eso`), the standalone Openness slide deck (`1HpW37FS4hYRJNx0LwjG3fPqZNGa9dZ3QBKlX-9D-FZY`), the North America CAB Working Deck (`1cFMKyBPhNqbDHP4MecweYfAx21SSOqkKAB3BjEJmTlA`), the Cloud Foundations 2027 Strategy Plan (`1oiVrEk7NzAqd893NjJc5Mfk882BLGvN5RbXHkPT8OvE`), or any of the 7 prior protected baseline presentations (`1pT3sCGxCZU_NZT9iwLxBEufdcPbDVu2j2ZYkOi30TtA`, `1xFG8hvDDQ3L4EDT7lJmC-qo-P0DYo9q1c8wX4UNyVOQ`, `1iAOH9KPZEjFs5rhHvVwwkdNUl-PaldwalHvY7ZGm0sc`, `1iXaHVc76ToPeAKeD4wi_5c7M0RdtaMa5OBznA9Ud1SA`, `1M04GAFm-WV7CXIxrAVJG5RzmNd0e6o0ilOJTziBRdFI`, `1YDpkTh54REcKUh6JF59r0_oLU2oiuwT2lAgNmNviK3s`, `1EXtNoj3Hp9G2WlBH3dkTaLmc8Jb9cZdpDkH3KpLBg3Q`).
+
+---
+
+## Acceptance Criteria
+
+### Deliverable 1: Unified Cloudstyle v5 Presentation (`Options 1 + 2 + 3`)
+- [ ] A new **v5** Google Slides presentation is created on Google Drive (`1440.0 x 810.0 PT` / 16:9 widescreen, `0` skipped slides, total slide count between **60 and 66 slides**), preserving the user's v4 additions (*Openness and Standards*, *Our Hypothesis*, and expanded Slide 07 notes).
+- [ ] The v5 presentation is organized into the 4 CAB segments in order: **Segment 1: Build → Segment 2: Operate → Segment 3: Secure & Scale → Segment 4: Optimize**, with each segment ending in a `Key Takeaways: ...` summary slide.
+- [ ] **Segment 4: Optimize** includes dedicated Cloudstyle slides covering **Model Router**, **Token Manager**, **EDoS financial circuit breakers**, **Agent Simulation**, and **AutoRaters**, plus a generalized **Optimize CUJ (`CUJ 7`)** slide with a custom 16:9 diagram (`docs/images/v5_cuj7_optimize.jpg`) and a **Key Takeaways: Cost, Tokenomics & Quality Flywheel** slide.
+- [ ] Part 3 of the v5 presentation includes the **"Old Way vs. New Way with Cloud Foundations"** comparison slide, and the deck incorporates the verified 2026/2027 telemetry proof points (`43.2M`, `75%`, `84%`, `560K+`, `88,000+`, `400B`, `89%`, `90%`, `35%` to `15%`, `27%` to `0.7%`) and the 4 2027 strategic roadmap pillars.
+
+### Deliverable 2: Standalone 8–12 Slide CAB Opening Keynote Presentation (`Option 4`)
+- [ ] A separate **CAB Opening Keynote** Google Slides presentation is created on Google Drive (`1440.0 x 810.0 PT` / 16:9 widescreen, `0` skipped slides) containing between **8 and 12 slides**.
+- [ ] The CAB Opening Keynote covers: (1) Title & Opening framing, (2) Why Google Cloud & Customer Zero scale, (3) Market State, Core Thesis & DORA Trust Split, (4) 4 Customer Priorities & Cloud Foundations Principles, (5) Old Way vs. New Way matrix, (6) the 4 CAB Segments (*Build → Operate → Secure & Scale → Optimize*) with expected customer outcomes per segment, (7) 2027 Strategic Roadmap Pillars, and (8) the 4 Customer Priorities to keep in mind during the CAB.
+
+### Visual Hygiene, Writing Style, and Programmatic Verification
+- [ ] **Zero** occurrences (case-insensitive) across all slide text, table cells, alt-text, speaker notes, and newly generated diagram sources in both decks of forbidden strings: `conductor`, `riccardo`, `nateaverygg`, `rfi `, `telecom`, `3gpp`, `7652483831332601856`, `313868238532378624`, `1423301859237429248`, `13.56`, `jetski`, `nokia`, `governace`, `lorem`, `ipsum`, `doler`, `amit`, `keep these`, `optional slide`.
+- [ ] **Zero** violations of the Google Writing Style and Tone invariant (`walkthrough`, `native`, `first-class`, `master`, `slave`, `whitelist`, `blacklist`, `grandfathered`, `tipping point`, unspaced em dashes `—`, double hyphens `--`, or raw markdown `**`) across all modified/authored slide copy and all speaker notes in both decks.
+- [ ] Zero text-on-text bounding-box overlaps and zero off-canvas text elements across all slides in both the **v5** deck and the **CAB Opening Keynote** deck.
+- [ ] Every slide in both decks has structured speaker notes containing `Main Takeaway:` (1 sentence, `<= 20` words), `Storylines:` (`>= 3` bullets), and `Anticipated Q&A:` (`>= 2` Q&A pairs).
+- [ ] All slide thumbnails for both presentations are exported via `gslides readonly export-thumbnail` (`/tmp/v5_narrative_slide_*.png` and `/tmp/cab_opening_slide_*.png`) and verified as valid PNGs.
+- [ ] All protected baseline presentations (including `1T3X65fNWK5k1M80sKseVBKnreyt2ZXdzvQnecUZ-eso` at `57` slides, `1cFMKyBPhNqbDHP4MecweYfAx21SSOqkKAB3BjEJmTlA`, `1oiVrEk7NzAqd893NjJc5Mfk882BLGvN5RbXHkPT8OvE`, and the 7 prior baseline decks) are verified completely untouched.
+- [ ] Automated builder scripts (`scripts/build_narrative_deck_v5.py` and `scripts/build_cab_opening_keynote.py`) and the expanded adversarial pytest suite (`tests/test_slides_adversarial_review.py`) pass with `0` violations (`pytest` exit code `0`).
+
+
+## 2026-10-23T22:11:13Z
+
+Review the architectural intent of the Analyst Response Agent (`rficonductorv2`), evaluate every component and sub-agent through live browser-based end-to-end journeys, upgrade all agent and sub-agent models to `gemini-3.8-flash`, and execute 3 full cycles of review, recommended UI and behavioral refinement, and automated verification. The team is pre-authorized to implement the default recommended actions and improvements across all 3 cycles.
 
 Working directory: /usr/local/google/home/averyn/agentdemos/rficonductorv2
 Integrity mode: development
 
-## Requirements
-
-### R1. Architectural design and ADR formulation
-Document the complete architecture in docs/adr/ADR-20260903-09-binary-authorization-cloud-run-provenance.md:
-- Evaluate Binary Authorization for Cloud Run using the built-in built-by-cloud-build platform policy.
-- Detail SLSA build provenance attestation generated by Cloud Build, verification via Artifact Analysis, and Cloud Run admission enforcement.
-- Document breakglass procedures, audit logging in Cloud Logging, and rollout strategies.
-
-### R2. Declarative policy and infrastructure definitions
-Define declarative policy and configuration resources:
-- Create Binary Authorization platform policy definitions for Cloud Run under infra/binary_authorization/.
-- Configure Cloud Build and Cloud Deploy pipelines to ensure SLSA provenance generation.
-- Ensure integration with project riccardo-blog-test-v1 in us-central1.
-
-### R3. Automated test suite and adversarial verification
-Create an automated test suite in tests/test_binary_authorization_provenance.py covering:
-- Declarative policy syntax and rule validation (verifying built-by-cloud-build enforcement).
-- Mock and unit validation for admission controller decisions (verifying compliant vs non-compliant images).
-- Adversarial simulation testing: asserting that unverified images (e.g., built locally, untrusted registries, or stripped of provenance) are rejected.
-- Audit log parsing and alert trigger verification.
-
-### R4. Live deployment verification against test Cloud Run services
-Conduct deployment verification in riccardo-blog-test-v1 or an isolated testbed:
-- Deploy a test container built with Cloud Build to verify successful admission under the policy.
-- Attempt deployment of an unauthorized container image (e.g., unverified image from an external registry or without Cloud Build provenance) to verify immediate admission rejection.
-- Capture execution logs, error codes, and audit events confirming policy enforcement.
-
-## Acceptance Criteria
-
-### Architectural and design completeness
-- [ ] docs/adr/ADR-20260903-09-binary-authorization-cloud-run-provenance.md is authored and conforms to repository ADR standards.
-- [ ] ADR details the built-by-cloud-build policy, SLSA provenance verification, and operational runbooks.
-
-### Declarative policy and manifests
-- [ ] Declarative Binary Authorization policy manifests are created under infra/binary_authorization/.
-- [ ] Configuration explicitly enforces Cloud Build provenance for Cloud Run services.
-
-### Automated testing and verification
-- [ ] Automated test suite tests/test_binary_authorization_provenance.py passes 100%.
-- [ ] Adversarial tests verify that unauthorized images without Cloud Build provenance are blocked.
-- [ ] Existing repository test suites remain passing with zero regressions.
-
-### Deployment verification
-- [ ] Verification script or live test confirms that images built by Cloud Build deploy successfully, while unauthorized images are rejected by admission control.
-- [ ] Verification scorecard or execution report documents the enforcement results.
-
-
-
-## 2026-09-08T16:17:47Z
-
-This is a single self-contained deployment and verification; keep it small and focused. Requested team: Small focused team.
-
-Commit and push verified Binary Authorization changes, trigger the 2nd-generation Cloud Build pipeline, and promote the release across Google Cloud Deploy targets (dev → staging → prod) through progressive canary gates.
-
-Working directory: /usr/local/google/home/averyn/agentdemos/rficonductorv2
-Integrity mode: development
-
-## Reference material
-* Git repository: `main` branch tracking `origin/main`
-* Cloud Deploy pipeline: `clouddeploy-v3.yaml`
-* Skaffold manifest: `skaffold-v3.yaml`
-* Cloud Build CI trigger: `infra/triggers/conductor-v3-ci-trigger.yaml`
-* Parameterized Cloud Run template: `infra/cloudrun/service-v3.yaml.template`
-* Binary Authorization policy: `infra/binary_authorization/`
-* Verification test suite: `tests/test_binary_authorization_provenance.py`
-* Verification runner: `scripts/verify_binary_authorization_provenance.py`
+Reference material and verification resources:
+- Architectural intent and blueprint documents:
+  - `/usr/local/google/home/averyn/agentdemos/rficonductorv2/ANALYST_RESPONSE_AGENT_ARCHITECTURE.md`
+  - `/usr/local/google/home/averyn/agentdemos/rficonductorv2/SESSION_STATUS.md`
+  - `/usr/local/google/home/averyn/agentdemos/rficonductorv2/PROJECT.md`
+- Project engineering and adversarial security rules:
+  - `/usr/local/google/home/averyn/agentdemos/rficonductorv2/GEMINI.md`
+  - `/usr/local/google/home/averyn/.gemini/config/skills/google-writing-style-and-tone/SKILL.md`
+- Application code and sub-agents:
+  - FastAPI application, routers, and static A2UI portal (`app/main.py`, `app/api/v1/`, `app/services/`, `app/services/subagents/`, `app/static/index.html`)
+  - Agent Engine and Go backend services (`app/agent_engine/`, `app/agent_engine_go/`, `backend/`, `frontend/`, `infra/`)
+- Existing test and browser verification suites:
+  - `/usr/local/google/home/averyn/agentdemos/rficonductorv2/tests/test_ui_portal.py`
+  - `/usr/local/google/home/averyn/agentdemos/rficonductorv2/tests/test_ui_adversarial_agent.py`
+  - `/usr/local/google/home/averyn/agentdemos/rficonductorv2/run_visual_resilience_verification.py`
 
 ## Requirements
 
-### R1. Git Commit and Remote Synchronization
-Stage the Binary Authorization implementation files (policy manifests, ADR-20260903-09, tests, and scorecard), create a semantic commit, and push to branch `main` on GitHub (`origin/main`). Verify that the local working tree is clean.
+### R1. Application intent audit and live browser-based component evaluation
+Review the stated architectural intent of the application across all 7 operational phases, sub-agents (`Phase 1` criteria extraction, portfolio mapping, and go/no-go governance; `Phase 2` narrative strategy and dynamic GA capability aggregation; `Phase 3` timeline and kickoff engine; `Phase 4` multi-tab questionnaire RAG ingestion, vector retrieval, grounded synthesis, and compliance audit; `Phase 5` demo script architect and sandboxes; `Phase 6` executive governance and deficit waiver sub-agent; and `Phase 7` master portal publication and contributor recognition), multi-tenant workspaces, and saved artifacts. Exercise the live running application and each component or sub-agent via automated headless browser sessions (`Playwright` against the live FastAPI / A2UI portal), capturing visual screenshots and recording every gap where actual application behavior, sub-agent invocation, state persistence, or UI flow diverges from the documented intent.
 
-### R2. Cloud Build 2nd-Gen Pipeline Execution
-Trigger the 2nd-generation Cloud Build pipeline via Developer Connect or remote submission for project `riccardo-blog-test-v1` in `us-central1`. Monitor execution until completion, confirming that:
-1. Container image builds succeed and publish to Artifact Registry.
-2. Signed SLSA Level 3 provenance attestations and Syft SPDX SBOMs register in Artifact Analysis.
-3. Google Cloud Deploy automatically creates a new release for `conductor-v3-pipeline`.
+### R2. End-to-end user journey guidance and rapid step resumption improvements
+Review the user interface and implement the default recommended usability and workflow improvements so users are clearly guided through the end-to-end 7-phase journey and can rapidly resume from any previous step or workspace. Ensure the interface provides:
+- Unambiguous visual orientation across all 7 phases (current step, completion percentage, completed vs. upcoming phases, and direct interactive phase navigation).
+- Explicit, contextual next-step guidance and sub-agent status visibility on every phase surface so users always know the recommended action to advance.
+- One-click session and step resumption (such as a prominent resume banner, quick-resume header control, and workspace/artifact state restoration) that restores the user's active workspace, phase coordinates, form context, and last completed step without friction.
 
-### R3. Cloud Deploy Multi-Target Canary Rollout
-Execute progressive promotion and verification across Google Cloud Deploy targets:
-1. **Target `dev`**: Verify automated deployment and post-deploy test job success.
-2. **Target `staging`**: Promote release and verify automated post-deploy test job success.
-3. **Target `prod`**: Authorize the manual approval gate and monitor progressive canary rollout phases (25% → 50% → 100% stable). Confirm that all verify phases pass and active Cloud Run services enforce Binary Authorization admission.
+### R3. Upgrade agent and sub-agent models to Gemini Flash 3.8 (`gemini-3.8-flash`)
+Audit all model identifiers and configuration defaults used by the primary agent, sub-agents, Agent Engine modules, Go backend, infrastructure manifests, and evaluation harnesses. Upgrade legacy model defaults (such as `gemini-2.5-flash`, `gemini-3.5-flash`, and dated model version strings like `gemini-3.5-flash@2026-08`) to `gemini-3.8-flash` (and `gemini-3.8-flash@2026-10` where version-pinned strings are required) to improve reasoning quality and processing speed, and synchronize all unit, integration, and configuration tests with the updated model defaults.
 
-## Acceptance Criteria
+### R4. Three full iterative review, implementation, and browser verification cycles
+Execute 3 full, sequential cycles of review and refinement (`Cycle 1`, `Cycle 2`, and `Cycle 3`), implementing the default recommended actions in each cycle:
+1. **Cycle 1 (Baseline intent gap remediation, model upgrade, and core journey UX)**: Run the full baseline browser evaluation across all 7 phases and sub-agents, document all intent-vs-app mismatches, upgrade models to `gemini-3.8-flash`, implement the first round of UI journey and step-resumption improvements, and verify in the browser.
+2. **Cycle 2 (Deep sub-agent interaction, edge-case flow, and resumption refinement)**: Re-test all 7 phases, sub-agent conversational interactions, exports, workspace switching, and step-resumption paths in the browser; identify remaining friction points or visual/functional gaps; implement the second round of recommended refinements; and verify via browser and test suites.
+3. **Cycle 3 (End-to-end polish, adversarial hardening, and final verification)**: Conduct a final end-to-end browser evaluation across all components, verify zero remaining intent mismatches, expand adversarial and Playwright UI tests to cover all new UI controls and resumption flows (`GEMINI.md` invariant), and produce a comprehensive report (`docs/THREE_CYCLE_APP_REVIEW_AND_REFINEMENT_REPORT.md`) detailing the findings, changes made, and verification proofs across all 3 cycles.
 
-### Version control
-- [ ] Working tree in `/usr/local/google/home/averyn/agentdemos/rficonductorv2` has no uncommitted changes.
-- [ ] Latest commit is pushed to remote `origin/main` on GitHub.
-
-### Cloud Build and supply chain attestation
-- [ ] Cloud Build job finishes with `STATUS: SUCCESS`.
-- [ ] Container image is published to `us-central1-docker.pkg.dev/riccardo-blog-test-v1/conductor-repo/`.
-- [ ] Signed SLSA Level 3 provenance occurrence and SBOM occurrence are present in Artifact Analysis.
-- [ ] Cloud Deploy release is generated for `conductor-v3-pipeline`.
-
-### Cloud Deploy progressive promotion
-- [ ] Rollout on target `dev` reaches status `SUCCEEDED` with verify job passing.
-- [ ] Rollout on target `staging` reaches status `SUCCEEDED` with verify job passing.
-- [ ] Production rollout approval gate is approved.
-- [ ] Canary rollout phases (`canary-25`, `canary-50`, `stable`) reach status `SUCCEEDED`.
-- [ ] Production Cloud Run service revision is 100% active and running under Binary Authorization admission enforcement.
-
-
-## 2026-09-08T18:11:15Z
-
-This is a single self-contained implementation and verification; keep it small and focused. Requested team: Small focused team.
-
-Configure and implement the Full Agentic Governance Suite for Conductor v3, incorporating Cloud Run Agent Identity (`--functional-type AGENT`, system-managed SPIFFE identity), canary evaluation sandboxing in Cloud Deploy verify phases, and automated adversarial verification.
-
-Working directory: /usr/local/google/home/averyn/agentdemos/rficonductorv2
-Integrity mode: development
-
-## Reference material
-* Architectural decision record: `docs/adr/ADR-20260908-10-cloud-run-functional-type-agent-and-identity.md`
-* Parameterized Cloud Run template: `infra/cloudrun/service-v3.yaml.template`
-* Canary evaluation runner: `scripts/evaluate_production_agent.py`
-* Cloud Deploy pipeline: `clouddeploy-v3.yaml`
-* Skaffold verify manifest: `skaffold-v3.yaml`
-* Binary Authorization policy: `infra/binary_authorization/`
-
-## Requirements
-
-### R1. Cloud Run Agent Platform & SPIFFE Identity Configuration
-Configure Cloud Run declarative manifests and templates (`service-v3.yaml.template`, `clouddeploy-v3.yaml`, `skaffold-v3.yaml`) to declare `run.googleapis.com/functional-type: agent`, `run.googleapis.com/identity-type: agent-identity`, and `run.googleapis.com/identity-certificate-enabled: "true"`. Ensure deployment artifacts support automated registration in Google Cloud Agent Registry and native SPIFFE credentials.
-
-### R2. Isolated Canary Evaluation Sandboxing
-Enhance the production evaluation runner (`scripts/evaluate_production_agent.py`) and Cloud Deploy verification action to enforce runtime sandboxing. Ensure model evaluation queries against golden datasets execute within an isolated sandbox environment, preventing prompt injection side effects, state mutations, or unauthorized egress during canary rollout gates.
-
-### R3. Automated Test Suite & Verification Harness
-Create an automated test suite in `tests/test_agent_platform_governance.py` covering functional type parsing, SPIFFE identity token validation, evaluation sandbox constraints, and adversarial resilience. Author an automated verification runner `scripts/verify_agent_platform_governance.py` and output an empirical verification scorecard.
+### R5. Engineering safety, adversarial test invariant, and Google Writing Style compliance
+- Maintain full compliance with `GEMINI.md`: update and run `tests/test_ui_adversarial_agent.py` alongside the full `pytest` suite so 100% of unit, integration, browser UI, and adversarial security tests pass (`0` failures).
+- Ensure all documentation, UI copy, and reports follow `/usr/local/google/home/averyn/.gemini/config/skills/google-writing-style-and-tone/SKILL.md` (Smart Brevity, sentence-style headings, spaced en dashes ` – `, Oxford commas, and zero forbidden or ableist terms).
 
 ## Acceptance Criteria
 
-### Declarative manifests and configuration
-- [ ] `infra/cloudrun/service-v3.yaml.template` declares `run.googleapis.com/functional-type: agent` and `run.googleapis.com/identity-type: agent-identity`.
-- [ ] Manifest templates compile cleanly across `dev`, `staging`, and `prod` targets in `clouddeploy-v3.yaml`.
+### Intent alignment and 3-cycle browser evaluation verification
+- [ ] A live headless browser verification harness exercises all 7 operational phases, sub-agents, workspace switches, saved artifact drawer actions, and step-resumption flows against the running application across 3 documented cycles (`Cycle 1`, `Cycle 2`, and `Cycle 3`), saving visual screenshots for each cycle.
+- [ ] `docs/THREE_CYCLE_APP_REVIEW_AND_REFINEMENT_REPORT.md` documents the application intent audit, every mismatch discovered between intent and implementation, the concrete code/UI fixes applied in Cycles 1, 2, and 3, and before/after verification results.
 
-### Canary evaluation sandboxing
-- [ ] `scripts/evaluate_production_agent.py` supports sandboxed evaluation execution (`--sandbox`), preventing unvetted side effects during canary verify phases.
-- [ ] Skaffold verify action in `skaffold-v3.yaml` executes evaluation within the sandboxed context.
+### UI journey guidance and step resumption verification
+- [ ] Playwright browser tests verify that the top 7-phase journey bar, next-step guidance cues, sub-agent invocation actions, and one-click step/workspace resumption controls render and function cleanly across desktop and mobile viewports without console errors or unhandled HTTP 500 responses.
+- [ ] Automated tests confirm that switching or reloading a workspace accurately restores `current_phase`, `last_completed_step`, `last_action_id`, and UI surface state, allowing immediate resumption from the user's previous step.
 
-### Automated testing and verification
-- [ ] Automated test suite `tests/test_agent_platform_governance.py` passes 100%.
-- [ ] Adversarial tests assert that invalid functional types, unauthenticated callers, and sandbox escape attempts are blocked.
-- [ ] Full repository test suite passes with zero regressions.
-- [ ] `scripts/verify_agent_platform_governance.py` executes successfully and generates a verification scorecard.
+### Model upgrade verification (`gemini-3.8-flash`)
+- [ ] Programmatic checks confirm that default model configurations in `app/core/config.py`, `app/agent_engine/conductor_engine.py`, `app/services/`, `app/services/subagents/`, `backend/internal/config/config.go`, `backend/internal/agentengine/client.go`, `backend/internal/governance/`, and `infra/` use `gemini-3.8-flash` (or `gemini-3.8-flash@2026-10` for versioned provenance entries), with zero stale `gemini-2.5-flash` or `gemini-3.5-flash` runtime defaults remaining.
 
-## Follow-up — 2026-09-08T19:19:52Z
-
-This is a single self-contained deployment and verification; keep it small and focused. Requested team: Small focused team.
-
-Deliver Conductor v3 technical pipeline promotion: execute Cloud Build CI with SLSA Level 3 provenance, and promote the release across Google Cloud Deploy targets (dev → staging → prod) through sandboxed canary evaluation gates.
-
-Working directory: /usr/local/google/home/averyn/agentdemos/rficonductorv2
-Integrity mode: development
-
-## Reference material
-* Git repository: `main` branch tracking `origin/main` (commits `67e4f15`, `db58353`)
-* Cloud Build pipeline: `cloudbuild-v3.yaml`
-* Cloud Deploy pipeline: `clouddeploy-v3.yaml`
-* Skaffold manifest: `skaffold-v3.yaml`
-* CI trigger: `infra/triggers/conductor-v3-ci-trigger.yaml`
-* Parameterized Cloud Run template: `infra/cloudrun/service-v3.yaml.template`
-* Sandboxed canary evaluation runner: `scripts/evaluate_production_agent.py`
-* Governance verification prober: `scripts/verify_agent_platform_governance.py`
-* Binary Authorization policy: `infra/binary_authorization/`
-
-## Requirements
-
-### R1. Remote Synchronization and Delivery Submission
-Synchronize local commits (`67e4f15` and `db58353`) with remote tracking. Attempt remote push to `origin/main` using available credentials, or document sandbox credential constraints and update tracking references. Ensure the working tree is clean.
-
-### R2. Cloud Build Pipeline Execution with SLSA Level 3 Provenance
-Execute the 2nd-generation Cloud Build pipeline (`cloudbuild-v3.yaml`) in `us-central1` for project `riccardo-blog-test-v1` (via `conductor-v3-ci-trigger` or direct submission with commit SHA substitutions). Monitor execution until completion, confirming that:
-1. Go backend tests pass and the container image builds cleanly.
-2. Container image publishes to `us-central1-docker.pkg.dev/riccardo-blog-test-v1/conductor-repo/conductor-v3`.
-3. Signed SLSA Level 3 provenance and Syft SPDX SBOM occurrences register in Artifact Analysis.
-4. Google Cloud Deploy automatically creates a new release for `conductor-v3-pipeline`.
-
-### R3. Cloud Deploy Multi-Target Canary Rollout with Sandboxed Verification
-Execute progressive promotion and verification across Google Cloud Deploy targets:
-1. **Target `dev`**: Verify automated deployment and post-deploy test job success.
-2. **Target `staging`**: Promote release and verify automated post-deploy test job success.
-3. **Target `prod`**: Authorize the manual approval gate and monitor progressive canary rollout phases (`canary-25`, `canary-50`, and `stable`). Confirm that the sandboxed evaluation runner (`evaluate_production_agent.py --sandbox`) passes all quality gates.
-4. Confirm that active Cloud Run revisions enforce Binary Authorization admission control and declare agent platform annotations.
-
-## Acceptance Criteria
-
-### Version control
-- [ ] Working tree in `/usr/local/google/home/averyn/agentdemos/rficonductorv2` has no uncommitted changes.
-- [ ] Local commits `67e4f15` and `db58353` are accounted for in the deployment pipeline.
-
-### Cloud Build and supply chain attestation
-- [ ] Cloud Build job finishes with `STATUS: SUCCESS`.
-- [ ] Container image is published to `us-central1-docker.pkg.dev/riccardo-blog-test-v1/conductor-repo/conductor-v3`.
-- [ ] Signed SLSA Level 3 provenance occurrence and SBOM occurrence are present in Artifact Analysis.
-- [ ] Cloud Deploy release is generated for `conductor-v3-pipeline`.
-
-### Cloud Deploy progressive promotion
-- [ ] Rollout on target `dev` reaches status `SUCCEEDED` with verify job passing.
-- [ ] Rollout on target `staging` reaches status `SUCCEEDED` with verify job passing.
-- [ ] Production rollout approval gate is approved.
-- [ ] Canary rollout phases (`canary-25`, `canary-50`, `stable`) reach status `SUCCEEDED`.
-- [ ] Sandboxed canary evaluation verification passes at each progressive phase.
-- [ ] Production Cloud Run service revision is 100% active, running under Binary Authorization admission enforcement and Agent Platform governance.
-
-## Follow-up — 2026-09-08T20:58:41Z
-
-This is a single self-contained verification and rehearsal; keep it small and focused. Requested team: Small focused team.
-
-Execute an end-to-end Dev2Prod pipeline rehearsal across all stages (developer inception, supply chain attestations, Binary Authorization, Agent Platform governance, UAP egress filtering, AutoCloud rollout review, and breakglass alerting) to validate live telemetry and produce an empirical audit scorecard.
-
-Working directory: /usr/local/google/home/averyn/agentdemos/rficonductorv2
-Integrity mode: development
-
-## Reference material
-* Master plan: file:///usr/local/google/home/averyn/.gemini/jetski/brain/89fdaa72-fca3-41b5-af45-924efca592e0/pipeline_remaining_work_plan.md
-* Implementation guide: file:///usr/local/google/home/averyn/.gemini/jetski/brain/89fdaa72-fca3-41b5-af45-924efca592e0/walkthrough.md
-* Provenance prober: `scripts/verify_binary_authorization_provenance.py`
-* Agent governance prober: `scripts/verify_agent_platform_governance.py`
-* AutoCloud rollout review: `scripts/evaluate_autocloud_rollout.py`
-* Breakglass alerting prober: `scripts/verify_breakglass_alerting.py`
-* Canary evaluation runner: `scripts/evaluate_production_agent.py`
-
-## Requirements
-
-### R1. Pipeline Stage & Manifest Integrity Validation
-Validate the syntactic and architectural compliance of all declarative manifests across the pipeline:
-1. Cloud Workstations specifications (`infra/workstations/`) for private IP routing and CMEK encryption.
-2. Cloud Run frontend and backend services (`infra/cloudrun/`) for Binary Authorization admission rules and AppHub metadata.
-3. Unified Access Policy (`infra/security/unified_access_policy.yaml`) for CEL token bindings and egress destination filters.
-4. Binary Authorization alerting policy (`infra/binary_authorization/alerting-policy.yaml`) for notification channel bindings.
-
-### R2. Live Telemetry & Governance Prober Execution
-Execute the full battery of automated governance probers and verification suites against live and synthetic endpoints:
-1. Run `scripts/verify_binary_authorization_provenance.py --live` to verify SLSA Level 3 attestations and Syft SPDX SBOMs.
-2. Run `scripts/verify_agent_platform_governance.py --live` to verify `--functional-type agent` declarations and SPIFFE identity propagation.
-3. Run `scripts/evaluate_autocloud_rollout.py` to evaluate error rates, P99 latency, groundedness, and security constraints.
-4. Run `scripts/verify_breakglass_alerting.py --live` to verify Cloud Audit Log filtering and HTTP 412 denial detection.
-5. Run the full pytest test suite (`tests/`) and Go unit tests (`backend/...`) to guarantee zero regressions.
-
-### R3. Empirical Audit Scorecard & Rehearsal Report Generation
-Generate an executive-ready Dev2Prod Rehearsal Audit Report (`docs/dev2prod_rehearsal_audit_scorecard.md`) containing:
-1. Executive summary of pipeline health across all 5 governance tracks.
-2. Empirical telemetry table recording execution times, check statuses, and pass/fail verdicts.
-3. SLA compliance evaluation (error rate, P99 latency, groundedness score, adversarial rejection rate).
-4. Concrete operational recommendations for the Nokia EBC demo and Cloud Deploy release cut.
-
-## Acceptance Criteria
-
-### Automated test & prober execution
-- [ ] Full repository pytest test suite passes with 100% success (568+ passed, 0 failures).
-- [ ] Go backend unit test suite passes with 100% success (`TestVertexAgentEngineClient_*`).
-- [ ] `verify_binary_authorization_provenance.py` executes with all checks passing.
-- [ ] `verify_agent_platform_governance.py` executes with all checks passing.
-- [ ] `evaluate_autocloud_rollout.py` executes with 5/5 checks passing and emits an `ADVANCE` decision.
-- [ ] `verify_breakglass_alerting.py` executes with 5/5 checks passing.
-
-### Audit report deliverable
-- [ ] Audit scorecard file `docs/dev2prod_rehearsal_audit_scorecard.md` is authored and formatted according to Google writing style standards.
-- [ ] Report documents commit SHA `efb80b4`, project `riccardo-blog-test-v1`, and region `us-central1`.
-- [ ] Report includes empirical latency, groundedness, and error rate metrics.
-
-## 2026-09-08T23:33:02Z
-
-This is a single self-contained document and verification update; keep it small and focused. Requested team: Small focused team.
-
-Update the Executive Briefing Center (EBC) Dev2Prod demo runbook (`docs/nokia_ebc_demo_runbook.md`) to center squarely on the RFI Conductor application. Replace synthetic telecom jargon with a high-impact ISO 42001 AI Compliance Certification scenario, integrate Antigravity CLI (`agy`) developer acceleration in Step 1, and align all operational boundaries with live Cloud Workstation and canary governance realities.
-
-Working directory: /usr/local/google/home/averyn/agentdemos/rficonductorv2
-Integrity mode: development
-
-## Reference material
-* Runbook: `docs/nokia_ebc_demo_runbook.md`
-* Antigravity CLI binary: `/usr/bin/agy` (Google Antigravity platform)
-* Workstation keepalive sample: `/google/samples/agents/keepalive/antigravity/`
-* ADR-11: `docs/adr/ADR-20260908-11-cloud-workstations-sovereign-git-delivery-and-developer-connect.md`
-* Canary evaluation runner: `scripts/evaluate_autocloud_rollout.py`
-* Verification test suite: `tests/test_demo_enablement.py`
-* Live workstation host: `nokia-ebc-demo.cluster-d5k7c4kx5zhhyx4wywsbmhwqvm.cloudworkstations.dev`
-
-## Requirements
-
-### R1. RFI Conductor ISO 42001 Scenario in Step 1
-Reframe Step 1 (Developer Inception) around an authentic enterprise AI use case:
-1. Replace synthetic telecom network slicing with the **ISO 42001 AI Management System Compliance** update for RFI Conductor.
-2. In the Workstation Browser IDE terminal, feature a real Antigravity CLI command:
-   ```bash
-   agy -p "Update the RFI Conductor compliance corpus with ISO 42001 AI Management certification and add the corresponding evaluation test."
-   ```
-3. Show the developer reviewing the diff and staging the commit locally (`git commit`), demonstrating sovereign security under ADR-20260908-11 (zero personal access tokens or keys on disk).
-
-### R2. Complete Narrative Arc Across All 5 Stages
-Align all subsequent demo steps with the ISO 42001 RFI Conductor story:
-1. **Step 2 (Cloud Build)**: Show compilation of the Go backend and Syft SPDX SBOM recording the updated certification corpus with SLSA Level 3 provenance.
-2. **Step 3 (Binary Authorization)**: Demonstrate admission denial (HTTP 412) when an unverified container attempts to run, protecting enterprise integrity.
-3. **Step 4 (Cloud Deploy & AutoCloud)**: Connect the ISO 42001 update directly to the AutoCloud canary verify phase (`scripts/evaluate_autocloud_rollout.py`), showing semantic groundedness jumping to 0.94 and giving the `ADVANCE` decision.
-4. **Step 5 (Runtime Governance)**: Show the live Cloud Run endpoint responding to an ISO 42001 compliance query with verified SPIFFE identity and sub-40ms latency.
-
-### R3. Dual-Environment Clarity & Cost Governance
-1. Clearly designate **[Workstation Browser IDE]** for Step 1 and **[Presenter Bastion Terminal]** for Steps 2–5.
-2. Document the Antigravity keepalive hook (`PreInvocation` / `Stop`) and `IdleAction.SUSPEND` in the Executive Overview and Q&A, explaining how enterprises scale 40,000 developers while cutting compute costs by up to 70%.
-3. Preserve confidentiality: ensure `docs/nokia_ebc_demo_runbook.md` remains untracked and excluded in `.gitignore`.
-
-### R4. Automated Verification
-Update and run `tests/test_demo_enablement.py` to validate that all commands, paths, and narrative assertions in the updated runbook pass 100%.
-
-## Acceptance Criteria
-
-### Runbook Structure & Quality
-- [ ] `docs/nokia_ebc_demo_runbook.md` is updated to feature the ISO 42001 RFI Conductor compliance scenario from inception to production.
-- [ ] Step 1 features the concrete `agy` CLI command and ADR-11 local staging pattern.
-- [ ] Execution environments are explicitly labeled for every demo step.
-- [ ] Keepalive hook mechanics and 70% cost savings are documented in the architecture overview and Executive Q&A.
-- [ ] Prose strictly complies with Google Writing Style (crisp sentences under 15–20 words, Oxford commas, en dashes with spaces, zero wit).
-
-### Verification & Git Invariant
-- [ ] `pytest tests/test_demo_enablement.py` passes 100% with zero failures.
-- [ ] `docs/nokia_ebc_demo_runbook.md` remains untracked in Git status.
+### Test suite and style compliance verification
+- [ ] `.venv/bin/pytest tests/test_ui_adversarial_agent.py -v` and `.venv/bin/pytest tests/test_ui_portal.py -v` pass 100% (`0` failures), including new test cases covering the enhanced journey guidance and step-resumption UI controls.
+- [ ] All application unit and integration tests in `tests/` and Go backend tests (`go test -mod=vendor ./...` in `backend/`) pass with exit code `0`.
+- [ ] Style audit confirms `docs/THREE_CYCLE_APP_REVIEW_AND_REFINEMENT_REPORT.md` and updated UI copy adhere to the Google Writing Style and Tone guide with zero forbidden terms.

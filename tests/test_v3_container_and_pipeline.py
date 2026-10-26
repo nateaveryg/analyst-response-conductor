@@ -172,6 +172,7 @@ class TestConductorV3ContainerAndPipeline(unittest.TestCase):
             "apphub-description",
             "ENVIRONMENT",
             "AGENT_DISPLAY_NAME",
+            "AGENT_ENGINE_ENDPOINT_URL",
         }
         expected_target_params = {
             "dev": {
@@ -182,6 +183,7 @@ class TestConductorV3ContainerAndPipeline(unittest.TestCase):
                 "apphub-description": "Dev environment for Go serverless multi-agent platform",
                 "ENVIRONMENT": "development",
                 "AGENT_DISPLAY_NAME": "The Conductor v3 (Dev)",
+                "AGENT_ENGINE_ENDPOINT_URL": "https://conductor-gateway-105792947502.us-central1.rep.cloud.google.com",
             },
             "staging": {
                 "name": "conductor-v3-staging",
@@ -191,6 +193,7 @@ class TestConductorV3ContainerAndPipeline(unittest.TestCase):
                 "apphub-description": "Staging pre-production environment for Go serverless multi-agent platform",
                 "ENVIRONMENT": "staging",
                 "AGENT_DISPLAY_NAME": "The Conductor v3 (Staging)",
+                "AGENT_ENGINE_ENDPOINT_URL": "https://conductor-gateway-105792947502.us-central1.rep.cloud.google.com",
             },
             "prod": {
                 "name": "conductor-v3-prod",
@@ -200,6 +203,7 @@ class TestConductorV3ContainerAndPipeline(unittest.TestCase):
                 "apphub-description": "Production environment for Go serverless multi-agent platform",
                 "ENVIRONMENT": "production",
                 "AGENT_DISPLAY_NAME": "The Conductor v3 (Production)",
+                "AGENT_ENGINE_ENDPOINT_URL": "https://conductor-gateway-105792947502.us-central1.rep.cloud.google.com",
             },
         }
         for target in targets:

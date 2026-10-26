@@ -78,9 +78,14 @@ def test_gateway_dry_run_deployment(tmp_path):
 @pytest.fixture(scope="module")
 def gateway_environment():
     """Spins up Go backend server and Agent Gateway for integration testing."""
-    if not os.path.exists(BINARY_PATH):
-        build_res = subprocess.run(["go", "build", "-o", BINARY_PATH, "./cmd/server"], cwd=BACKEND_DIR, capture_output=True, text=True)
-        assert build_res.returncode == 0, f"Failed to build Go binary: {build_res.stderr}"
+    built_by_fixture = True
+    build_res = subprocess.run(
+        ["go", "build", "-mod=vendor", "-o", BINARY_PATH, "./cmd/server"],
+        cwd=BACKEND_DIR,
+        capture_output=True,
+        text=True,
+    )
+    assert build_res.returncode == 0, f"Failed to build Go binary: {build_res.stderr}"
 
     backend_port = find_free_port()
     gateway_port = find_free_port()
@@ -92,7 +97,8 @@ def gateway_environment():
     env["ENVIRONMENT"] = "test"
     env["VERTEX_AI_PROJECT"] = "riccardo-blog-test-v1"
     env["VERTEX_AI_LOCATION"] = "us-central1"
-    env["VERTEX_AI_MODEL"] = "gemini-3.5-flash"
+    env["VERTEX_AI_MODEL"] = "gemini-3.8-flash"
+    env["AGENT_ENGINE_ENDPOINT_URL"] = gateway_url
     env["SECURITY_SECRET_KEY"] = "conductor-v3-e2e-test-secret-key-32bytes!!"
 
     backend_proc = subprocess.Popen(
@@ -162,6 +168,11 @@ def gateway_environment():
         backend_proc.wait(timeout=2.0)
     except subprocess.TimeoutExpired:
         backend_proc.kill()
+    if built_by_fixture and os.path.exists(BINARY_PATH):
+        try:
+            os.remove(BINARY_PATH)
+        except OSError:
+            pass
 
 
 def test_cors_options_preflight(gateway_environment):
@@ -282,3 +293,147 @@ def test_decoupled_frontend_traversal(gateway_environment):
     assert "response" in res.json() or "response_text" in res.json()
     assert res.headers.get("Access-Control-Allow-Origin") == "*"
     assert res.headers.get("X-Agent-Identity") is not None
+
+
+def test_route_rules_reference_active_prod_go_adk_reasoning_engine():
+    """Verifies route_rules.yaml points all routes to active prod Go ADK Reasoning Engine 1423301859237429248."""
+    route_rules_path = os.path.join(GATEWAY_DIR, "route_rules.yaml")
+    with open(route_rules_path, "r", encoding="utf-8") as f:
+        raw = f.read()
+    assert "5851800444384313344" not in raw, "Legacy Reasoning Engine ID 5851800444384313344 must not appear in route_rules.yaml"
+    assert "1423301859237429248" in raw, "Active prod Go ADK Reasoning Engine ID 1423301859237429248 must appear in route_rules.yaml"
+
+
+def test_deploy_gateway_environment_tier_overrides(tmp_path):
+    """Verifies deploy_gateway.py resolves environment-specific Reasoning Engine IDs across dev, staging, and prod."""
+    deploy_script = os.path.join(GATEWAY_DIR, "deploy_gateway.py")
+    expected_tiers = {
+        "dev": "7652483831332601856",
+        "staging": "313868238532378624",
+        "prod": "1423301859237429248",
+    }
+    for env_name, expected_id in expected_tiers.items():
+        out_file = tmp_path / f"deployed_gateway_{env_name}.json"
+        res = subprocess.run(
+            [
+                PYTHON_BIN,
+                deploy_script,
+                "--dry-run",
+                "--env",
+                env_name,
+                "--manifest-dir",
+                GATEWAY_DIR,
+                "--output-file",
+                str(out_file),
+            ],
+            capture_output=True,
+            text=True,
+        )
+        assert res.returncode == 0, f"Dry-run failed for env={env_name}: {res.stderr}"
+        with open(out_file, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        assert data["env"] == env_name
+        assert data["reasoning_engine_id"] == expected_id
+        assert data["target_reasoning_engine"].endswith(f"/reasoningEngines/{expected_id}")
+
+
+def test_option_a_bidirectional_zero_proxy_loop(gateway_environment):
+    """Verifies zero proxy loop across /getAgentCard, /query, and /streamQuery when Go Backend and gateway_service.py point to each other."""
+    backend_url = gateway_environment["backend_url"]
+    gw_url = gateway_environment["gateway_url"]
+
+    for base_url in [backend_url, gw_url]:
+        # 1. /getAgentCard must complete in < 2.0s without hitting 5s recursive timeout
+        t0 = time.monotonic()
+        r_card = requests.get(f"{base_url}/getAgentCard", timeout=4.0)
+        elapsed_card = time.monotonic() - t0
+        assert r_card.status_code == 200
+        assert elapsed_card < 2.0, f"/getAgentCard on {base_url} took {elapsed_card:.2f}s (proxy loop suspected)"
+        assert "Analyst Response Agent" in r_card.json().get("name", "")
+
+        # 2. /query must complete in < 2.0s with Model Armor DLP sanitization
+        t0 = time.monotonic()
+        r_query = requests.post(
+            f"{base_url}/query",
+            json={"prompt": "Confirm partner discount is 45% and SSN 000-12-3456"},
+            timeout=4.0,
+        )
+        elapsed_query = time.monotonic() - t0
+        assert r_query.status_code == 200
+        assert elapsed_query < 2.0, f"/query on {base_url} took {elapsed_query:.2f}s (proxy loop suspected)"
+        assert "45%" not in r_query.text
+        assert "000-12-3456" not in r_query.text
+        assert "[CONFIDENTIAL_COMMERCIAL_RATE]" in r_query.text
+        assert "[REDACTED_SSN]" in r_query.text
+
+        # 3. /streamQuery must complete in < 2.0s and emit completion SSE event
+        t0 = time.monotonic()
+        r_stream = requests.post(
+            f"{base_url}/streamQuery",
+            json={"prompt": "Stream secret partner discount is 45%"},
+            stream=True,
+            timeout=4.0,
+        )
+        lines = [line for line in r_stream.iter_lines(decode_unicode=True) if line]
+        elapsed_stream = time.monotonic() - t0
+        stream_body = "\n".join(lines)
+        assert r_stream.status_code == 200
+        assert elapsed_stream < 2.0, f"/streamQuery on {base_url} took {elapsed_stream:.2f}s (proxy loop suspected)"
+        assert (
+            '"type":"completion"' in stream_body
+            or '"type": "completion"' in stream_body
+            or '"status":"completion"' in stream_body
+            or '"status": "completion"' in stream_body
+        )
+        assert "45%" not in stream_body
+        assert "[CONFIDENTIAL_COMMERCIAL_RATE]" in stream_body
+
+
+def test_deploy_gateway_temp_yaml_import_and_override(monkeypatch):
+    """Verifies execute_deployment writes rendered_routes to a temporary YAML file for gcloud import and honors --reasoning-engine-id."""
+    import yaml
+    from infra.gateway import deploy_gateway
+
+    validator = deploy_gateway.ManifestValidator(GATEWAY_DIR, "riccardo-blog-test-v1", "us-central1")
+    manifests = validator.validate_all()
+
+    captured_routes_yaml = {}
+
+    def fake_run(cmd, capture_output=True, text=True, check=False, **kwargs):
+        if "http-routes" in cmd and "import" in cmd:
+            source_arg = next(a for a in cmd if a.startswith("--source="))
+            source_path = source_arg.split("=", 1)[1]
+            assert source_path != os.path.join(GATEWAY_DIR, "route_rules.yaml")
+            assert os.path.exists(source_path)
+            with open(source_path, "r", encoding="utf-8") as f:
+                captured_routes_yaml["content"] = yaml.safe_load(f)
+                captured_routes_yaml["path"] = source_path
+
+        class Result:
+            returncode = 0
+            stdout = "ok"
+            stderr = ""
+
+        return Result()
+
+    monkeypatch.setattr(deploy_gateway, "check_gcloud_auth", lambda: True)
+    monkeypatch.setattr(deploy_gateway.subprocess, "run", fake_run)
+
+    res = deploy_gateway.execute_deployment(
+        manifests=manifests,
+        project="riccardo-blog-test-v1",
+        location="us-central1",
+        env="dev",
+        gateway_id="conductor-v3-ingress-gateway",
+        dry_run=False,
+        manifest_dir=GATEWAY_DIR,
+    )
+    assert res["status"] == "PROVISIONED"
+    assert res["reasoning_engine_id"] == "7652483831332601856"
+    assert "content" in captured_routes_yaml
+    for rule in captured_routes_yaml["content"]["rules"]:
+        for dest in rule["action"]["destinations"]:
+            assert dest["serviceName"].endswith("/reasoningEngines/7652483831332601856")
+    assert not os.path.exists(captured_routes_yaml["path"]), "Temporary route rules YAML must be cleaned up"
+
+

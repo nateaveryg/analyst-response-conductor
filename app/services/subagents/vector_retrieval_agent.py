@@ -15,6 +15,8 @@ class VectorRetrievalSubAgent:
     over pgvector historical RFI document chunks.
     """
 
+    DEFAULT_MODEL: str = "gemini-3.8-flash"
+
     FALLBACK_RAG_CORPUS = [
         {
             "source_document_id": "2025_Gartner_MQ_CNAP_Q6",
@@ -22,17 +24,17 @@ class VectorRetrievalSubAgent:
             "product_tag": "IAM & Workload Identity",
             "source_rfi_title": "2025 Gartner Magic Quadrant for CNAP — [Tab 2: Security & Identity] Q6",
             "original_question_text": "Describe authentication methods supported to integrate with enterprise IAM.",
-            "original_answer_text": "Natively integrates with Enterprise IAM via OIDC, SAML 2.0, Workload Identity Federation, and robust Secrets Manager integrations for container authentication.",
-            "chunk_text": "Question: Describe authentication methods supported to integrate with enterprise IAM.\nAnswer: Natively integrates with Enterprise IAM via OIDC, SAML 2.0, Workload Identity Federation, and robust Secrets Manager integrations for container authentication."
+            "original_answer_text": "Directly integrates with Enterprise IAM via OIDC, SAML 2.0, Workload Identity Federation, and robust Secrets Manager integrations for container authentication.",
+            "chunk_text": "Question: Describe authentication methods supported to integrate with enterprise IAM.\nAnswer: Directly integrates with Enterprise IAM via OIDC, SAML 2.0, Workload Identity Federation, and robust Secrets Manager integrations for container authentication."
         },
         {
             "source_document_id": "2025_Forrester_Wave_DevSecOps_Q9",
             "publication_year": 2025,
             "product_tag": "Gemini Code Assist & AI SDLC",
             "source_rfi_title": "2025 Forrester Wave for DevSecOps — [Tab 3: AI Augmentation] Q9",
-            "original_question_text": "What AI SDLC assistance is natively provided for bug remediation and local repository indexing?",
+            "original_question_text": "What AI SDLC assistance is directly provided for bug remediation and local repository indexing?",
             "original_answer_text": "Integrates advanced Gemini Code Assist agentic AI directly into inner/outer developer loops for autonomous multi-turn bug resolution and local RAG code indexing.",
-            "chunk_text": "Question: What AI SDLC assistance is natively provided for bug remediation and local repository indexing?\nAnswer: Integrates advanced Gemini Code Assist agentic AI directly into inner/outer developer loops for autonomous multi-turn bug resolution and local RAG code indexing."
+            "chunk_text": "Question: What AI SDLC assistance is directly provided for bug remediation and local repository indexing?\nAnswer: Integrates advanced Gemini Code Assist agentic AI directly into inner/outer developer loops for autonomous multi-turn bug resolution and local RAG code indexing."
         },
         {
             "source_document_id": "GCP_Data_Residency_Specs_2026",

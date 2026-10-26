@@ -17,7 +17,7 @@ class CriticalCapabilityUseCase(BaseModel):
     """
     Represents a critical capability definition and specific use case required or scored in the evaluation report.
     """
-    capability_name: str = Field(..., description="Name of the critical capability or use case (e.g., Multi-file Code Generation, Native IDE Integration)")
+    capability_name: str = Field(..., description="Name of the critical capability or use case (e.g., Multi-file Code Generation, Built-In IDE Integration)")
     definition: str = Field(default="", description="Formal definition of what the critical capability entails")
     is_mandatory: bool = Field(default=False, description="Whether this capability is mandatory for inclusion or optional/weighted")
     required_level: str = Field(default="Standard", description="Required capability level (e.g., Standard, Advanced, Enterprise-ready)")

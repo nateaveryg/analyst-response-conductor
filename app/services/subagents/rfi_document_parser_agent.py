@@ -13,6 +13,8 @@ class RfiDocumentParserSubAgent:
     Handles unhappy path input resilience (gibberish, empty, or malformed user text).
     """
 
+    DEFAULT_MODEL: str = "gemini-3.8-flash"
+
     @classmethod
     async def parse_document(cls, raw_input: str) -> DocumentParsingTaskResult:
         """Parses unstructured text, document URLs, or raw briefing packets into structured layout blocks."""

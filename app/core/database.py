@@ -286,11 +286,8 @@ async def init_db() -> None:
                     await session.commit()
                     logger.info("Updated existing enterprise workspaces with journey progress metadata.")
 
-            # Clear all saved artifacts from storage on initialization (Production clean state)
-            from sqlalchemy import delete
-            await session.execute(delete(SavedArtifact))
-            await session.commit()
-            logger.info("Cleared all saved artifacts from storage.")
+            # Preserve saved session artifacts across restarts so users can resume work seamlessly
+            logger.info("Preserving saved session artifacts in storage across initialization.")
 
             # Auto-seed foundational RagDocumentChunk historical memory if table is empty
             from app.models.core_models import RagDocumentChunk
@@ -306,8 +303,8 @@ async def init_db() -> None:
                         chunk_type="Prior_RFI_Answer",
                         source_rfi_title="2025 Gartner Magic Quadrant for CNAP — [Tab 2: Security & Identity] Q6",
                         original_question_text="Describe authentication methods supported to integrate with enterprise IAM.",
-                        original_answer_text="Natively integrates with Enterprise IAM via OIDC, SAML 2.0, Workload Identity Federation, and robust Secrets Manager integrations for container authentication.",
-                        chunk_text="Question: Describe authentication methods supported to integrate with enterprise IAM.\nAnswer: Natively integrates with Enterprise IAM via OIDC, SAML 2.0, Workload Identity Federation, and robust Secrets Manager integrations for container authentication."
+                        original_answer_text="Directly integrates with Enterprise IAM via OIDC, SAML 2.0, Workload Identity Federation, and robust Secrets Manager integrations for container authentication.",
+                        chunk_text="Question: Describe authentication methods supported to integrate with enterprise IAM.\nAnswer: Directly integrates with Enterprise IAM via OIDC, SAML 2.0, Workload Identity Federation, and robust Secrets Manager integrations for container authentication."
                     ),
                     RagDocumentChunk(
                         source_document_id="2025_Forrester_Wave_DevSecOps_Q9",
@@ -316,9 +313,9 @@ async def init_db() -> None:
                         ga_status_at_time_of_writing="Standard GA",
                         chunk_type="Prior_RFI_Answer",
                         source_rfi_title="2025 Forrester Wave for DevSecOps — [Tab 3: AI Augmentation] Q9",
-                        original_question_text="What AI SDLC assistance is natively provided for bug remediation and local repository indexing?",
+                        original_question_text="What AI SDLC assistance is directly provided for bug remediation and local repository indexing?",
                         original_answer_text="Integrates advanced Gemini Code Assist agentic AI directly into inner/outer developer loops for autonomous multi-turn bug resolution and local RAG code indexing.",
-                        chunk_text="Question: What AI SDLC assistance is natively provided for bug remediation and local repository indexing?\nAnswer: Integrates advanced Gemini Code Assist agentic AI directly into inner/outer developer loops for autonomous multi-turn bug resolution and local RAG code indexing."
+                        chunk_text="Question: What AI SDLC assistance is directly provided for bug remediation and local repository indexing?\nAnswer: Integrates advanced Gemini Code Assist agentic AI directly into inner/outer developer loops for autonomous multi-turn bug resolution and local RAG code indexing."
                     ),
                     RagDocumentChunk(
                         source_document_id="GCP_Data_Residency_Specs_2026",
@@ -339,8 +336,8 @@ async def init_db() -> None:
                         chunk_type="Official_Doc",
                         source_rfi_title="Google Cloud Run Concurrency & Serverless GPUs Specs (2026)",
                         original_question_text="Managed Serverless Container Runtimes & Scaling to Zero concurrency.",
-                        original_answer_text="Natively hosts serverless container applications with auto-scaling to zero, high multi-thread concurrency per instance, and integrated serverless GPU attachment.",
-                        chunk_text="Natively hosts serverless container applications with auto-scaling to zero, high multi-thread concurrency per instance, and integrated serverless GPU attachment."
+                        original_answer_text="Directly hosts serverless container applications with auto-scaling to zero, high multi-thread concurrency per instance, and integrated serverless GPU attachment.",
+                        chunk_text="Directly hosts serverless container applications with auto-scaling to zero, high multi-thread concurrency per instance, and integrated serverless GPU attachment."
                     )
                 ])
                 await session.commit()

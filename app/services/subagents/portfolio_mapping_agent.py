@@ -19,6 +19,8 @@ class PortfolioMappingSubAgent:
     Performs dynamic multi-SKU capability aggregation to prevent false capability deficits.
     """
 
+    DEFAULT_MODEL: str = "gemini-3.8-flash"
+
     @classmethod
     async def map_portfolio(
         cls,
@@ -35,10 +37,15 @@ class PortfolioMappingSubAgent:
                 result = await db_session.execute(select(Product))
                 db_products = result.scalars().all()
                 for p in db_products:
+                    ga_date_val = getattr(p, "current_ga_date", None)
+                    status_val = getattr(p, "ga_status", None) or (f"Standard GA ({ga_date_val})" if ga_date_val else "Standard GA")
+                    rev_val = getattr(p, "total_revenue_usd", None)
+                    if rev_val is None:
+                        rev_val = getattr(p, "revenue_usd", 0.0)
                     matched_products.append({
                         "name": p.name,
-                        "status": p.ga_status,
-                        "revenue": float(p.revenue_usd) if p.revenue_usd else 0.0,
+                        "status": status_val,
+                        "revenue": float(rev_val) if rev_val else 0.0,
                         "cagr": float(p.cagr_percentage) if p.cagr_percentage else 0.0,
                         "customers": p.enterprise_customer_count or 0
                     })

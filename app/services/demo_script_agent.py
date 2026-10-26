@@ -16,6 +16,8 @@ class DemoScriptAgentService:
     current/future capability narratives.
     """
 
+    DEFAULT_MODEL: str = "gemini-3.8-flash"
+
     @classmethod
     def generate_demo_playbook(cls, report_name: str | None = None, context_data: dict[str, Any] | None = None) -> dict[str, Any]:
         """
@@ -154,7 +156,7 @@ class DemoScriptAgentService:
                         "Filter metrics by product domain team to demonstrate executive engineering governance."
                     ],
                     "spoken_dialogue": (
-                        "Beyond infrastructure orchestration, our suite embeds natively integrated DORA analytics. Here, executive engineering leadership "
+                        "Beyond infrastructure orchestration, our suite embeds built-in DORA analytics. Here, executive engineering leadership "
                         "monitors software delivery performance in real time, translating build activity into actionable organizational velocity insights."
                     )
                 },
@@ -204,7 +206,7 @@ class DemoScriptAgentService:
                         "Present 18-month AI autonomous security scanning roadmap module and concluding slides."
                     ],
                     "spoken_dialogue": (
-                        "We conclude our evaluation walkthrough with enterprise governance and data sovereignty. Using Workload Identity Federation, "
+                        "We conclude our evaluation guide with enterprise governance and data sovereignty. Using Workload Identity Federation, "
                         "external CI/CD pipelines authenticate seamlessly without long-lived service account keys. Combined with our strict sovereign residency "
                         "guardrails and upcoming autonomous AI remediation engine, Google Cloud provides the definitive platform for secure enterprise software delivery."
                     )
@@ -243,7 +245,7 @@ class DemoScriptAgentService:
                 "not_on_the_page": (
                     "Implicit analyst evaluation psychology: demonstrating architectural cohesion (zero fragmentation across compute, security, and CI/CD), "
                     "day-2 operational elegance, executive engineering visibility (DORA), predictable Total Cost of Ownership (TCO), and AI integration that "
-                    "acts as a native multiplier rather than a bolted-on afterthought."
+                    "acts as a built-in multiplier rather than a bolted-on afterthought."
                 )
             },
             "narrative_overview": (
@@ -254,7 +256,7 @@ class DemoScriptAgentService:
             "scripted_modules": modules,
             "narrative_closeout": (
                 "In closing, this demonstration validates that Google Cloud delivers the industry's only unified, security-first application platform "
-                "where artificial intelligence natively illuminates every stage of the software developer lifecycle. By combining bedrock GA enterprise "
+                "where artificial intelligence directly illuminates every stage of the software developer lifecycle. By combining bedrock GA enterprise "
                 "stability with visionary autonomous AI capabilities, we provide engineering organizations with unmatched deployment velocity and security resilience."
             )
         }

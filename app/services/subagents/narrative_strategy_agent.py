@@ -13,6 +13,10 @@ class NarrativeStrategySubAgent:
     to demonstration timecodes and scoring rubrics.
     """
 
+    AGENT_ID: str = "ar-narrative-strategy-subagent"
+    PERSONA_NAME: str = "Mukul Saha — Sr. AR Lead Strategist"
+    DEFAULT_MODEL: str = "gemini-3.8-flash"
+
     ANALYST_DOSSIERS = {
         "cnap": {
             "lead_author": "Mukul Saha",
@@ -42,7 +46,7 @@ class NarrativeStrategySubAgent:
             ],
             "competitors": {
                 "GitLab": "Strong single-application footprint, but lacks custom silicon acceleration and deep GenAI model vertical integration.",
-                "Snyk": "Specialized security scanner, but lacks native build/deploy execution infrastructure."
+                "Snyk": "Specialized security scanner, but lacks built-in build/deploy execution infrastructure."
             }
         }
     }

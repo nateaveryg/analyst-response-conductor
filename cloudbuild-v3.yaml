@@ -19,9 +19,6 @@ steps:
       - |
         set -euo pipefail
         for i in 1 2 3; do
-          docker pull ghcr.io/cirruslabs/flutter:3.24.5 && break || sleep 5
-        done
-        for i in 1 2 3; do
           docker pull golang:1.24-bookworm && break || sleep 5
         done
         for i in 1 2 3; do

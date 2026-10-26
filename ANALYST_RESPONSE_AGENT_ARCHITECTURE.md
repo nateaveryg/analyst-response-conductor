@@ -18,7 +18,7 @@ Historically, preparing an analyst response has been an **ad-hoc, high-friction,
 * **Demonstration & Storyboard Scrambles:** Video demonstrations frequently miss explicit weighted criteria or implicit analyst psychological expectations ("what's not on the page"), fail strict duration limits, or lack timecoded table-of-contents proofs.
 * **Late Governance & Compliance Surprises:** Pricing rate sheets, open-source dependency licenses, and Sovereign Cloud data residency requirements surface during final approvals, creating release bottlenecks.
 
-The **Analyst Response Agent (Conductor v2)** transforms this manual fire-drill into an **automated, deterministic, multi-agent operational engine**. It guides cross-functional teams through a structured **7-Phase Operational Process**, combining **Gemini 3.5 Flash**, **Hybrid RAG Grounding via PostgreSQL + pgvector**, **A2UI Declarative Interfaces**, and **Multi-Tenant Workspace Isolation**.
+The **Analyst Response Agent (Conductor v2)** transforms this manual fire-drill into an **automated, deterministic, multi-agent operational engine**. It guides cross-functional teams through a structured **7-Phase Operational Process**, combining **Gemini 3.8 Flash**, **Hybrid RAG Grounding via PostgreSQL + pgvector**, **A2UI Declarative Interfaces**, and **Multi-Tenant Workspace Isolation**.
 
 This document details the architectural foundation, data models, sub-agent specializations, and operational recipes to enable peer OPM and AR teams to leverage Conductor v2 for their own analyst evaluations.
 
@@ -46,7 +46,7 @@ flowchart TD
         RouterStream["/api/v1/stream/ (SSE Telemetry)"]
     end
 
-    subgraph AgenticCore["3. Multi-Agent AI Sub-System (Vertex AI / Gemini 3.5 Flash)"]
+    subgraph AgenticCore["3. Multi-Agent AI Sub-System (Vertex AI / Gemini 3.8 Flash)"]
         Phase1Orchestrator["Phase 1 Intake Agent<br>• CriteriaExtractionAgent<br>• PortfolioMappingAgent<br>• GovernanceGoNoGoAgent"]
         Phase2Narrative["Phase 2 Narrative Strategy Agent<br>• Dynamic GA Capability Aggregator"]
         Phase3Timeline["Phase 3 Timeline & Alignment Engine<br>• Leadership Kickoff Generator"]

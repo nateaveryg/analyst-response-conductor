@@ -15,7 +15,7 @@ To adhere to the principle of least privilege, assign only the following exact r
 
 | Role | Role ID | Justification |
 | :--- | :--- | :--- |
-| **Vertex AI User** | `roles/aiplatform.user` | Required for invoking Vertex AI LLM (`gemini-3.5-flash`, `gemini-1.5-pro`) and text-embedding APIs (`text-embedding-004`). |
+| **Vertex AI User** | `roles/aiplatform.user` | Required for invoking Vertex AI LLM (`gemini-3.8-flash`, `gemini-1.5-pro`) and text-embedding APIs (`text-embedding-004`). |
 | **Cloud SQL Client** | `roles/cloudsql.client` | Required for connecting to Cloud SQL for PostgreSQL / AlloyDB instances via high-performance Unix domain sockets. |
 | **Secret Manager Secret Accessor** | `roles/secretmanager.secretAccessor` | Required for securely mounting `DATABASE_URL` and `SECURITY_SECRET_KEY` from Google Secret Manager as runtime environment variables. |
 | **Logs Writer** | `roles/logging.logWriter` | Required for emitting structured JSON audit logs correlated with Cloud Trace headers (`X-Cloud-Trace-Context`). |

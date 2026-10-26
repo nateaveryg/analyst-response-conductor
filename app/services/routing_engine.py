@@ -18,6 +18,8 @@ class RoutingEngine:
     using keyword matching and semantic similarity embeddings against product category rules.
     """
 
+    DEFAULT_MODEL: str = "gemini-3.8-flash"
+
     # Domain category mappings of keyword clusters to responsible SME email addresses
     DEFAULT_SME_MAPPINGS: dict[str, str] = {
         "ci/cd": "devops-sme@google.com",

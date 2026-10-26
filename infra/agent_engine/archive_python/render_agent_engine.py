@@ -101,7 +101,7 @@ def main():
         "release": args.release,
         "version": "2.2.0",
         "runtime": "Vertex AI Agent Engine (Reasoning Engine)",
-        "model": "gemini-2.5-flash",
+        "model": "gemini-3.8-flash",
         "region": "us-central1",
         "renderedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }

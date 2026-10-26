@@ -11,7 +11,7 @@ steps:
         cd app/agent_engine_go
         go test -v ./...
 
-  # Step: Build & Push ADK Deployer Image for Cloud Deploy Custom Targets
+  # Step 1: Build & Push ADK Deployer Image for Cloud Deploy Custom Targets
   - name: 'gcr.io/cloud-builders/docker'
     id: 'build-and-push-adk-deployer'
     entrypoint: 'bash'
@@ -25,16 +25,24 @@ steps:
           .
         docker push "${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO_NAME}/adk-deployer:latest"
 
-  # Step: Declaratively Apply / Synchronize Cloud Deploy Delivery Pipeline & Custom Targets
+  # Step 2: Validate Agent Platform Agent Gateway Declarative Manifests & Route Rules
+  - name: '${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_REPO_NAME}/adk-deployer:latest'
+    id: 'validate-agent-gateway-manifests'
+    entrypoint: 'python3'
+    args:
+      - 'infra/gateway/deploy_gateway.py'
+      - '--validate-only'
+
+  # Step 3: Declaratively Apply / Synchronize Cloud Deploy Delivery Pipeline & Custom Targets
   - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk:slim'
     id: 'apply-cloud-deploy-pipeline'
-    entrypoint: 'gcloud'
+    entrypoint: 'bash'
     args:
-      - 'deploy'
-      - 'apply'
-      - '--file=clouddeploy-agent-engine.yaml'
-      - '--region=${_REGION}'
-      - '--project=${PROJECT_ID}'
+      - '-c'
+      - |
+        set -euo pipefail
+        gcloud deploy apply --file=clouddeploy-agent-engine.yaml --region="${_REGION}" --project="${PROJECT_ID}"
+        gcloud deploy apply --file=infra/agent_engine/automations.yaml --region="${_REGION}" --project="${PROJECT_ID}"
 
   # Step: Create Google Cloud Deploy Release for Automated Stage Progression across Agent Engine Tiers
   - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk:slim'

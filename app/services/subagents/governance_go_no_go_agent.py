@@ -16,6 +16,8 @@ class GovernanceGoNoGoSubAgent:
     risk matrix ratings, and identifies non-GA roadmap features requiring Phase 6 Deficit Attestation Waivers.
     """
 
+    DEFAULT_MODEL: str = "gemini-3.8-flash"
+
     @classmethod
     async def evaluate_decision(
         cls,

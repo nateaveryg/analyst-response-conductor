@@ -237,7 +237,7 @@ func (h *A2UIHandler) HandleChat(c *gin.Context) {
 			// 3. Ad-hoc conversational AI query
 			prov := h.provenanceEng.StampProvenance(
 				"adhoc-"+uuid.New().String(),
-				"gemini-3.5-flash@2026-08",
+				"gemini-3.8-flash@2026-10",
 				"Universal Analyst Relations Evaluation Guidelines",
 				[]governance.GroundingChunk{
 					{

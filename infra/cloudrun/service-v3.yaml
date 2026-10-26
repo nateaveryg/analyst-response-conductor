@@ -57,7 +57,7 @@ spec:
             - name: VERTEX_AI_LOCATION
               value: "us-central1"
             - name: VERTEX_AI_MODEL
-              value: "gemini-3.5-flash"
+              value: "gemini-3.8-flash"
             - name: ENVIRONMENT
               value: "production"
             - name: SERVICE_VERSION
@@ -72,6 +72,8 @@ spec:
               value: "agent"
             - name: AGENT_DISPLAY_NAME
               value: "The Conductor v3 (Production)"
+            - name: AGENT_ENGINE_ENDPOINT_URL
+              value: "https://conductor-gateway-105792947502.us-central1.rep.cloud.google.com"
             - name: CLOUD_SQL_INSTANCE_CONNECTION_NAME
               value: "riccardo-blog-test-v1:us-central1:genai-rag-db-859a1005"
             - name: DATABASE_URL

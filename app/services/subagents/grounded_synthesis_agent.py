@@ -12,6 +12,8 @@ class GroundedSynthesisSubAgent:
     with dynamic confidence scores from matched RAG chunks.
     """
 
+    DEFAULT_MODEL: str = "gemini-3.8-flash"
+
     async def execute_synthesis(
         self,
         section_identifier: str,
@@ -32,7 +34,7 @@ class GroundedSynthesisSubAgent:
             synthesis_body = matched_answer
             confidence = 0.982
         else:
-            synthesis_body = f"Natively supported across Google Cloud enterprise portfolio with unified administration, IAM identity federation, and automated operations for {question_text}."
+            synthesis_body = f"Built-in support across the Google Cloud enterprise portfolio with unified administration, IAM identity federation, and automated operations for {question_text}."
             confidence = 0.920
 
         # Wrap in standardized purple markdown styling for SME review transparency

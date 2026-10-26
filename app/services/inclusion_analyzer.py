@@ -44,11 +44,13 @@ class InclusionAnalyzer:
     Now refactored to delegate sub-tasks to specialized Phase 1 Sub-Agents.
     """
 
+    DEFAULT_MODEL: str = "gemini-3.8-flash"
+
     def __init__(self, db_session: AsyncSession, model_name: str = settings.VERTEX_AI_MODEL) -> None:
         self.db = db_session
-        self.model_name = model_name
+        self.model_name = model_name or self.DEFAULT_MODEL
         self._vertex_initialized = False
-        self.criteria_subagent = CriteriaExtractionSubAgent(model_name=model_name)
+        self.criteria_subagent = CriteriaExtractionSubAgent(model_name=self.model_name)
 
     def _init_vertex(self) -> None:
         """Lazily initialize Vertex AI SDK."""
@@ -139,14 +141,14 @@ class InclusionAnalyzer:
             product_feature_map = {
                 "Gemini Code Assist Enterprise (Standard GA)": [
                     "Multi-file AI code generation", "Context-aware repository chatting", "Local RAG indexing",
-                    "Automated test generation", "IDE extension", "Native security scanning integration"
+                    "Automated test generation", "IDE extension", "Built-in security scanning integration"
                 ],
                 "Antigravity 2.0 (Standard GA)": [
                     "Agentic workflow orchestration", "Autonomous multi-turn task resolution", "Enterprise coding agent intelligence",
                     "Multi-file AI code generation", "Automated test generation"
                 ],
                 "Antigravity IDE (Standard GA)": [
-                    "Deep native IDE integration", "Agent-driven refactoring", "Real-time context streaming",
+                    "Deep built-in IDE integration", "Agent-driven refactoring", "Real-time context streaming",
                     "Continuous changelog feature velocity", "Multi-file AI code generation"
                 ],
                 "Artifact Registry (Standard GA)": [

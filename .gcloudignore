@@ -13,3 +13,22 @@ __pycache__/
 htmlcov/
 *.log
 .agents/
+
+# Compiled binaries
+backend/conductor-server
+backend/conductor-server*
+*/conductor-server
+*.exe
+*.o
+*.a
+
+# Build and test artifacts
+frontend/build/
+build/
+test_artifacts/
+*.png
+*.jpg
+*.jpeg
+
+# Docs and presentation schematics
+docs/

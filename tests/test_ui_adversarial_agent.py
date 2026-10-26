@@ -315,3 +315,106 @@ def test_adversarial_button_action_event_fuzzing(browser_context):
     assert user_input.input_value() == "Healthy after button fuzzing"
 
     page.close()
+
+
+def test_adversarial_table_component_xss_and_schema_fuzzing(browser_context):
+    """
+    Adversarial Vector 9: A2UI Table Component XSS & Schema Fuzzing
+    Fuzzes compObj.Table with malicious script tags, onerror handlers, null headers, and non-array rows.
+    """
+    page = browser_context.new_page()
+    page.goto(f"file://{STATIC_HTML_PATH.resolve()}")
+    page.evaluate("window.__xss_compromised = false;")
+
+    page.evaluate(
+        """
+        const payload = {
+            surfaceId: "fuzz_table",
+            components: [{
+                id: "tbl1",
+                component: {
+                    Table: {
+                        headers: ["<script>window.__xss_compromised=true;</script>", null, 42],
+                        rows: [
+                            ['<img src=x onerror="window.__xss_compromised=true">', "[Evil](javascript:window.__xss_compromised=true)", "Safe Cell"],
+                            "not_an_array_row",
+                            null
+                        ]
+                    }
+                }
+            }]
+        };
+        renderA2UISurface('<a2ui-json>' + JSON.stringify(payload) + '</a2ui-json>');
+        """
+    )
+    page.wait_for_timeout(150)
+
+    is_compromised = page.evaluate("window.__xss_compromised")
+    assert not is_compromised, "CRITICAL: Table renderer executed XSS payload!"
+    assert page.locator("#chat-messages table").count() >= 1
+    page.close()
+
+
+def test_adversarial_rapid_phase_pill_navigation_and_corrupted_localstorage(browser_context):
+    """
+    Adversarial Vector 10: Rapid 7-Phase Pill Clicking & Corrupted localStorage Recovery
+    Injects malformed JSON into localStorage and spams phase navigation and resumption controls.
+    """
+    page = browser_context.new_page()
+    page.route("**/api/v1/a2ui/chat", lambda route: route.fulfill(
+        status=200,
+        content_type="application/json",
+        body=json.dumps({
+            "agent_name": "ARA",
+            "response_text": "Phase transition ok",
+            "a2ui_payloads": [],
+            "restored_context": {"current_phase": 3, "last_completed_step": "Phase 3", "journey_percentage": 45},
+        }),
+    ))
+    page.goto(f"file://{STATIC_HTML_PATH.resolve()}")
+
+    page.evaluate(
+        """
+        try {
+            window.localStorage.setItem('rfi_conductor_session_v2', '{corrupted_json_payload');
+        } catch (e) {}
+        for (let p = -5; p <= 12; p++) {
+            navigateToPhase(p);
+        }
+        resumeActiveStep();
+        triggerRecommendedNextStep();
+        """
+    )
+    page.wait_for_timeout(200)
+
+    assert page.locator("#journey-progress-header").is_visible()
+    assert page.locator("#phase-guidance-banner").is_visible()
+    page.close()
+
+
+def test_adversarial_readonly_workspace_checkpoint_lock(browser_context):
+    """
+    Adversarial Vector 11: Read-Only Executive Workspace UI Lock Enforcement
+    Verifies that switching to a read-only workspace reveals #read-only-banner and disables #save-checkpoint-btn.
+    """
+    page = browser_context.new_page()
+    page.goto(f"file://{STATIC_HTML_PATH.resolve()}")
+
+    page.evaluate(
+        """
+        currentWorkspace = {
+            id: '11111111-2222-3333-4444-555555555503',
+            name: 'IDC MarketScape - Universal Platforms 2026',
+            can_edit: false,
+            current_phase: 1,
+            last_completed_step: 'Phase 1A: Criteria Document Intake'
+        };
+        applyWorkspaceState();
+        """
+    )
+    page.wait_for_timeout(100)
+
+    assert page.locator("#read-only-banner").is_visible()
+    assert page.locator("#save-checkpoint-btn").is_disabled()
+    page.close()
+

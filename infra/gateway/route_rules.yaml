@@ -18,7 +18,7 @@ rules:
       - fullPathMatch: /query
     action:
       destinations:
-        - serviceName: projects/riccardo-blog-test-v1/locations/us-central1/reasoningEngines/5851800444384313344
+        - serviceName: projects/riccardo-blog-test-v1/locations/us-central1/reasoningEngines/1423301859237429248
           weight: 100
       timeout: 60s
       corsPolicy:
@@ -46,7 +46,7 @@ rules:
       - fullPathMatch: /query:stream
     action:
       destinations:
-        - serviceName: projects/riccardo-blog-test-v1/locations/us-central1/reasoningEngines/5851800444384313344
+        - serviceName: projects/riccardo-blog-test-v1/locations/us-central1/reasoningEngines/1423301859237429248
           weight: 100
       timeout: 300s
       corsPolicy:
@@ -73,7 +73,7 @@ rules:
       - fullPathMatch: /getAgentCard
     action:
       destinations:
-        - serviceName: projects/riccardo-blog-test-v1/locations/us-central1/reasoningEngines/5851800444384313344
+        - serviceName: projects/riccardo-blog-test-v1/locations/us-central1/reasoningEngines/1423301859237429248
           weight: 100
       timeout: 30s
       corsPolicy:
@@ -100,7 +100,7 @@ rules:
       - prefixMatch: /api/v1/
     action:
       destinations:
-        - serviceName: projects/riccardo-blog-test-v1/locations/us-central1/reasoningEngines/5851800444384313344
+        - serviceName: projects/riccardo-blog-test-v1/locations/us-central1/reasoningEngines/1423301859237429248
           weight: 100
       timeout: 60s
       corsPolicy:
@@ -131,7 +131,7 @@ rules:
       - fullPathMatch: /healthz
     action:
       destinations:
-        - serviceName: projects/riccardo-blog-test-v1/locations/us-central1/reasoningEngines/5851800444384313344
+        - serviceName: projects/riccardo-blog-test-v1/locations/us-central1/reasoningEngines/1423301859237429248
           weight: 100
       timeout: 10s
       corsPolicy:

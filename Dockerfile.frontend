@@ -1,11 +1,22 @@
-# Ultra-lightweight Nginx Alpine Runtime for Conductor v3 Frontend (<20MB)
+# Multi-stage Ultra-lightweight Nginx Alpine Runtime for Conductor v3 Frontend (<20MB)
+
+# Stage 1: Hermetic Flutter Web compilation (WASM & CanvasKit)
+FROM ghcr.io/cirruslabs/flutter:3.24.5 AS flutter-builder
+WORKDIR /app
+COPY frontend/ .
+RUN git config --global --add safe.directory '*' || true
+RUN flutter pub get && flutter build web --wasm --release
+# Preserve canonical release version.json contract with verification_marker
+COPY frontend/build/web/version.json /app/build/web/version.json
+
+# Stage 2: Minimal Nginx Alpine runtime (<20MB compressed)
 FROM nginx:1.27-alpine-slim
 
 # Remove default nginx html and configuration
 RUN rm -rf /usr/share/nginx/html/* /etc/nginx/conf.d/*
 
 # Copy compiled Flutter Web assets into /usr/share/nginx/html/ (preserving 755 file modes)
-COPY frontend/build/web/ /usr/share/nginx/html/
+COPY --from=flutter-builder /app/build/web/ /usr/share/nginx/html/
 
 # Copy Nginx template into /etc/nginx/templates/default.conf.template
 COPY infra/frontend/nginx.conf.template /etc/nginx/templates/default.conf.template

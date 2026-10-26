@@ -33,10 +33,12 @@ class Phase1IntakeAgentService:
     multi-SKU capability aggregation, boundary auditing, and Go/No-Go decision synthesis.
     """
 
+    DEFAULT_MODEL: str = "gemini-3.8-flash"
+
     def __init__(self, db_session: AsyncSession, model_name: str = settings.VERTEX_AI_MODEL) -> None:
         self.db = db_session
-        self.model_name = model_name
-        self.criteria_extractor = CriteriaExtractionSubAgent(model_name=model_name)
+        self.model_name = model_name or self.DEFAULT_MODEL
+        self.criteria_extractor = CriteriaExtractionSubAgent(model_name=self.model_name)
 
     async def run_phase1_agentic_intake(
         self,

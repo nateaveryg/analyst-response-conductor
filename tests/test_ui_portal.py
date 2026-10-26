@@ -153,3 +153,88 @@ def test_ui_journey_progress_status_bar(browser_context):
 
     page.close()
 
+
+def test_ui_a2ui_table_component_rendering(browser_context):
+    """Verifies that buildComponentDom renders A2UI Table components into structured HTML tables."""
+    page = browser_context.new_page()
+    page.goto(f"file://{STATIC_HTML_PATH.resolve()}")
+
+    page.evaluate(
+        """
+        renderA2UISurface('<a2ui-json>{"surfaceId": "test_table_card", "components": [{"id": "t1", "component": {"Table": {"headers": ["Workstream", "SME Lead", "Status"], "rows": [["DevSecOps & CI/CD", "Nathen Harvey", "Assigned"], ["Strategic Narrative", "Mukul Saha", "Active"]]}}}]}</a2ui-json>');
+        """
+    )
+    page.wait_for_timeout(100)
+
+    tables = page.locator("#chat-messages table")
+    assert tables.count() >= 1
+    table_text = tables.last.inner_text()
+    assert "workstream" in table_text.lower()
+    assert "Nathen Harvey" in table_text
+    assert "Mukul Saha" in table_text
+    page.close()
+
+
+def test_ui_interactive_phase_pills_and_guidance_banner(browser_context):
+    """Verifies interactive 7-phase pills, state badges, and #phase-guidance-banner updates."""
+    page = browser_context.new_page()
+    page.goto(f"file://{STATIC_HTML_PATH.resolve()}")
+
+    # Verify guidance banner and gemini-3.8-flash badge
+    assert page.locator("#phase-guidance-banner").is_visible()
+    model_badge = page.locator("#subagent-model-badge").inner_text()
+    assert "gemini-3.8-flash" in model_badge
+
+    # Verify pill attributes and transition to Phase 5
+    page.evaluate("updateJourneyUI(5, 'Phase 5A: On-Demand Demo Environments & Sandboxes', 75)")
+    page.wait_for_timeout(100)
+
+    for i in range(1, 5):
+        pill = page.locator(f"#pill-p{i}")
+        assert pill.get_attribute("data-state") == "completed"
+        assert "✓" in pill.inner_text()
+
+    pill_5 = page.locator("#pill-p5")
+    assert pill_5.get_attribute("data-state") == "active"
+    assert "●" in pill_5.inner_text()
+
+    for i in range(6, 8):
+        pill = page.locator(f"#pill-p{i}")
+        assert pill.get_attribute("data-state") == "upcoming"
+
+    active_subagents = page.locator("#subagent-active-pills").inner_text()
+    assert "demo-script-architect-subagent" in active_subagents
+    next_step_btn = page.locator("#recommended-next-step-btn").inner_text()
+    assert "Invoke AI Demo Script Architect" in next_step_btn
+    page.close()
+
+
+def test_ui_session_resumption_controls_and_textfield_hydration(browser_context):
+    """Verifies one-click session resumption controls and pre-render TextField formContextStore hydration."""
+    page = browser_context.new_page()
+    page.goto(f"file://{STATIC_HTML_PATH.resolve()}")
+
+    assert page.locator("#quick-resume-btn").is_visible()
+    assert page.locator("#session-resume-banner").is_visible()
+    assert page.locator("#resume-step-action-btn").is_visible()
+    assert page.locator("#save-checkpoint-btn").is_visible()
+
+    # Populate formContextStore BEFORE rendering an A2UI surface with bound TextFields
+    page.evaluate(
+        """
+        safeUpdateContext({
+            welcome_packet_url: 'https://docs.google.com/document/d/restored_packet_2026',
+            analyst_notes: 'Restored GAAP threshold notes from saved session snapshot'
+        });
+        renderA2UISurface('<a2ui-json>{"surfaceId": "intake_form_card", "components": [{"id": "u1", "component": {"TextField": {"label": "Welcome Packet URL", "dataBinding": "/intake/welcome_packet_url", "allowBrowse": true}}}, {"id": "n1", "component": {"TextField": {"label": "Analyst Notes", "dataBinding": "/intake/analyst_notes", "multiline": true}}}]}</a2ui-json>');
+        """
+    )
+    page.wait_for_timeout(100)
+
+    url_val = page.locator("[data-bind-key='welcome_packet_url']").last.input_value()
+    notes_val = page.locator("[data-bind-key='analyst_notes']").last.input_value()
+    assert url_val == "https://docs.google.com/document/d/restored_packet_2026"
+    assert notes_val == "Restored GAAP threshold notes from saved session snapshot"
+    page.close()
+
+

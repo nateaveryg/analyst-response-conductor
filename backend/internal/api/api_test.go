@@ -469,6 +469,20 @@ func TestAgentEngineEndpoints(t *testing.T) {
 			t.Errorf("expected passed_evaluation=true, got %v", body["passed_evaluation"])
 		}
 	})
+
+	t.Run("POST /api/v1/agent-engine/evaluate with SQL injection attempt returns HTTP 400", func(t *testing.T) {
+		payload := []byte(`{
+			"question": "SELECT * FROM users; DROP TABLE workspaces; --",
+			"generated_answer": "Google Cloud Artifact Registry provides automated vulnerability scanning and SOC2 Type II compliance."
+		}`)
+		res, err := http.Post(ts.URL+"/api/v1/agent-engine/evaluate", "application/json", bytes.NewBuffer(payload))
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if res.StatusCode != http.StatusBadRequest {
+			t.Errorf("expected HTTP 400 for SQL injection in evaluate question, got %d", res.StatusCode)
+		}
+	})
 }
 
 func TestSPARouteFallbackAndMIMERegistration(t *testing.T) {
@@ -802,3 +816,158 @@ func TestAgentEngineTopLevelRoutes(t *testing.T) {
 		}
 	})
 }
+
+func TestOptionAAgentGatewayOutboundRoutingAndFallback(t *testing.T) {
+	observability.InitLogger()
+
+	var gatewayCalls int
+	mockGateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gatewayCalls++
+		switch r.URL.Path {
+		case "/query":
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"status":"success","category":"ENTERPRISE_AI","assigned_sme":"ai-sme@google.com","response":"Synthesized via Agent Gateway (conductor-v3-ingress-gateway)"}`))
+		case "/streamQuery":
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("data: {\"type\":\"stage_update\",\"phase\":\"INTAKE_VALIDATION\",\"message\":\"Gateway stage 1\"}\n\n"))
+			_, _ = w.Write([]byte("data: {\"type\":\"completion\",\"result\":{\"status\":\"success\",\"category\":\"ENTERPRISE_AI\",\"assigned_sme\":\"ai-sme@google.com\",\"response\":\"Streamed via Agent Gateway (conductor-v3-ingress-gateway)\"}}\n\n"))
+		case "/getAgentCard":
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"name":"conductor-agent-agent-engine-prod","version":"3.3.2","runtime":"Vertex AI Agent Engine"}`))
+		default:
+			w.WriteHeader(http.StatusBadGateway)
+		}
+	}))
+	defer mockGateway.Close()
+
+	cfg := config.LoadConfig()
+	cfg.Environment = "test"
+	cfg.AgentEngineEndpointURL = mockGateway.URL
+	database := &db.Database{Pool: nil}
+	repo := db.NewRepository(database)
+
+	router := SetupRouter(&RouterDependencies{
+		Config:     cfg,
+		Database:   database,
+		Repository: repo,
+	})
+	ts := httptest.NewServer(router)
+	defer ts.Close()
+
+	t.Run("POST /query routes outbound through AGENT_ENGINE_ENDPOINT_URL", func(t *testing.T) {
+		before := gatewayCalls
+		payload := []byte(`{"prompt": "Test outbound Option A gateway routing"}`)
+		res, err := http.Post(ts.URL+"/query", "application/json", bytes.NewBuffer(payload))
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("expected 200, got %d", res.StatusCode)
+		}
+		var body map[string]interface{}
+		_ = json.NewDecoder(res.Body).Decode(&body)
+		if !strings.Contains(body["response"].(string), "conductor-v3-ingress-gateway") {
+			t.Errorf("expected gateway response, got %v", body["response"])
+		}
+		if gatewayCalls <= before {
+			t.Errorf("expected mockGateway to receive request")
+		}
+	})
+
+	t.Run("Request with X-Governed-By header prevents proxy loop and uses embedded reasoning", func(t *testing.T) {
+		before := gatewayCalls
+		payload := []byte(`{"prompt": "Explain container vulnerability scanning and workload security"}`)
+		req, _ := http.NewRequest(http.MethodPost, ts.URL+"/query", bytes.NewBuffer(payload))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Governed-By", "conductor-v3-ingress-gateway")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("expected 200, got %d", res.StatusCode)
+		}
+		if gatewayCalls != before {
+			t.Errorf("expected X-Governed-By request not to call remote gateway again (before=%d, after=%d)", before, gatewayCalls)
+		}
+	})
+
+	t.Run("Direct CRUD and export endpoints bypass Agent Gateway", func(t *testing.T) {
+		before := gatewayCalls
+		res, err := http.Get(ts.URL + "/api/v1/workspaces")
+		if err != nil || res.StatusCode != http.StatusOK {
+			t.Fatalf("expected 200 on /api/v1/workspaces, got err=%v status=%v", err, res)
+		}
+		if gatewayCalls != before {
+			t.Errorf("expected /api/v1/workspaces to be served directly by Go Backend without calling gateway")
+		}
+	})
+
+	t.Run("SSE streaming routes deliver 20/20 completion events via Agent Gateway without truncation", func(t *testing.T) {
+		streamPaths := []string{
+			"/streamQuery",
+			"/query:stream",
+			"/api/v1/agent-engine/stream",
+			"/api/v1/agent-engine/streamQuery",
+			"/api/v1/agent-engine/query:stream",
+		}
+		completedCount := 0
+		totalRequests := 0
+		for i := 0; i < 4; i++ {
+			for _, p := range streamPaths {
+				totalRequests++
+				payload := []byte(`{"prompt": "Stream via Agent Gateway"}`)
+				res, err := http.Post(ts.URL+p, "application/json", bytes.NewBuffer(payload))
+				if err != nil {
+					t.Fatalf("unexpected error on %s (iter %d): %v", p, i, err)
+				}
+				if res.StatusCode != http.StatusOK {
+					t.Fatalf("expected 200 on %s (iter %d), got %d", p, i, res.StatusCode)
+				}
+				bodyBytes, _ := io.ReadAll(res.Body)
+				res.Body.Close()
+				bodyStr := string(bodyBytes)
+				if strings.Contains(bodyStr, `"type":"completion"`) && strings.Contains(bodyStr, "conductor-v3-ingress-gateway") {
+					completedCount++
+				} else {
+					t.Errorf("SSE stream truncated on %s (iter %d): %s", p, i, bodyStr)
+				}
+			}
+		}
+		if completedCount != 20 || totalRequests != 20 {
+			t.Fatalf("expected 20/20 completed SSE streams, got %d/%d", completedCount, totalRequests)
+		}
+	})
+
+	t.Run("Untrusted AGENT_ENGINE_ENDPOINT_URL is blocked by Unified Access Policy in SetupRouter", func(t *testing.T) {
+		untrustedCfg := config.LoadConfig()
+		untrustedCfg.Environment = "test"
+		untrustedCfg.AgentEngineEndpointURL = "https://evil.example.com"
+
+		untrustedRouter := SetupRouter(&RouterDependencies{
+			Config:     untrustedCfg,
+			Database:   database,
+			Repository: repo,
+		})
+		untrustedTS := httptest.NewServer(untrustedRouter)
+		defer untrustedTS.Close()
+
+		payload := []byte(`{"prompt": "Test blocked egress destination"}`)
+		res, err := http.Post(untrustedTS.URL+"/query", "application/json", bytes.NewBuffer(payload))
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		defer res.Body.Close()
+		if res.StatusCode == http.StatusOK {
+			t.Fatalf("expected non-200 status when AGENT_ENGINE_ENDPOINT_URL is untrusted, got 200")
+		}
+		bodyBytes, _ := io.ReadAll(res.Body)
+		if !strings.Contains(string(bodyBytes), "Unified Access Policy") {
+			t.Errorf("expected Unified Access Policy error detail, got: %s", string(bodyBytes))
+		}
+	})
+}
+

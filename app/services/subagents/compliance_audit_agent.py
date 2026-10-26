@@ -11,6 +11,7 @@ class ComplianceAuditSubAgent:
     Sovereign Cloud data residency, and financial revenue compliance before presenting to SMEs.
     """
 
+    DEFAULT_MODEL: str = "gemini-3.8-flash"
     NON_GA_TERMS = ["pre-ga", "alpha", "experimental", "roadmap target", "deprecated", "preview"]
 
     async def execute_audit(self, draft_response: str) -> ComplianceAuditTaskResult:

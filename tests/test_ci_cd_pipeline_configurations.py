@@ -405,7 +405,7 @@ def test_cloudrun_v3_parameterized_template_conformance():
 
     raw_content = template_path.read_text(encoding="utf-8")
 
-    # Assert all 7 dynamic fields have valid # from-param: comment directives.
+    # Assert all 8 dynamic fields have valid # from-param: comment directives.
     # Note: labels.env must occur at least twice (metadata.labels.env and spec.template.metadata.labels.env).
     required_directives = [
         (r"#\s*from-param:\s*\$\{name\}", 1),
@@ -415,6 +415,7 @@ def test_cloudrun_v3_parameterized_template_conformance():
         (r"#\s*from-param:\s*\$\{apphub-description\}", 1),
         (r"#\s*from-param:\s*\$\{ENVIRONMENT\}", 1),
         (r"#\s*from-param:\s*\$\{AGENT_DISPLAY_NAME\}", 1),
+        (r"#\s*from-param:\s*\$\{AGENT_ENGINE_ENDPOINT_URL\}", 1),
     ]
     for pattern, min_count in required_directives:
         matches = re.findall(pattern, raw_content)
@@ -486,6 +487,7 @@ def test_clouddeploy_v3_deploy_parameters_and_private_worker_pool():
             "apphub-description": "Dev environment for Go serverless multi-agent platform",
             "ENVIRONMENT": "development",
             "AGENT_DISPLAY_NAME": "The Conductor v3 (Dev)",
+            "AGENT_ENGINE_ENDPOINT_URL": "https://conductor-gateway-105792947502.us-central1.rep.cloud.google.com",
         },
         "staging": {
             "name": "conductor-v3-staging",
@@ -495,6 +497,7 @@ def test_clouddeploy_v3_deploy_parameters_and_private_worker_pool():
             "apphub-description": "Staging pre-production environment for Go serverless multi-agent platform",
             "ENVIRONMENT": "staging",
             "AGENT_DISPLAY_NAME": "The Conductor v3 (Staging)",
+            "AGENT_ENGINE_ENDPOINT_URL": "https://conductor-gateway-105792947502.us-central1.rep.cloud.google.com",
         },
         "prod": {
             "name": "conductor-v3-prod",
@@ -504,6 +507,7 @@ def test_clouddeploy_v3_deploy_parameters_and_private_worker_pool():
             "apphub-description": "Production environment for Go serverless multi-agent platform",
             "ENVIRONMENT": "production",
             "AGENT_DISPLAY_NAME": "The Conductor v3 (Production)",
+            "AGENT_ENGINE_ENDPOINT_URL": "https://conductor-gateway-105792947502.us-central1.rep.cloud.google.com",
         },
     }
 
@@ -855,11 +859,127 @@ def test_clouddeploy_v3_agent_evaluation_canary_verify_and_skaffold_actions():
     assert env_vars.get("VERTEX_EXPERIMENT_NAME") == "conductor-v3-prod-canary-eval"
     assert env_vars.get("CANARY_PHASE") == "canary-25"
     assert env_vars.get("MOCK_AGENT") == "true"
+    assert env_vars.get("SANDBOX_MODE") == "true"
 
     cmd = " ".join(str(x) for x in c.get("command", []))
     assert "scripts/evaluate_production_agent.py" in cmd
+    assert "--sandbox" in cmd
     assert "EXTRA_ARGS" in cmd
     assert "${MOCK_AGENT:-true}" in cmd
+
+
+def test_dev2prod_pipeline_one_pager_and_diagrams_synchronization():
+    """
+    Validates that docs/DEV2PROD_PIPELINE_ONE_PAGER.md, the user-facing artifact
+    rficonductor_pipeline_one_pager.md, docs/DEV2PROD_PIPELINE_ONE_PAGER.docx,
+    and docs/images/workstation_jetski_sandbox_pipeline_diagram.jpg cover R1-R4,
+    resolve all image paths, and comply with Google Writing Style and Tone invariants.
+    """
+    import re
+    import zipfile
+
+    one_pager_md = REPO_ROOT / "docs" / "DEV2PROD_PIPELINE_ONE_PAGER.md"
+    artifact_dir = Path("/usr/local/google/home/averyn/.gemini/jetski/brain/628981e3-23d7-432a-b87c-34a1eacc04af")
+    artifact_md = artifact_dir / "rficonductor_pipeline_one_pager.md"
+    one_pager_docx = REPO_ROOT / "docs" / "DEV2PROD_PIPELINE_ONE_PAGER.docx"
+    ws_diagram = REPO_ROOT / "docs" / "images" / "workstation_jetski_sandbox_pipeline_diagram.jpg"
+    cr_diagram = REPO_ROOT / "docs" / "images" / "cloud_run_pipeline_diagram.jpg"
+    ae_diagram = REPO_ROOT / "docs" / "images" / "agent_engine_pipeline_diagram.jpg"
+
+    assert one_pager_md.exists() and one_pager_md.stat().st_size > 5000
+    assert artifact_md.exists() and artifact_md.stat().st_size > 5000
+    assert one_pager_docx.exists() and one_pager_docx.stat().st_size > 500_000
+    for diag in [ws_diagram, cr_diagram, ae_diagram]:
+        assert diag.exists() and diag.stat().st_size > 100_000, f"Diagram missing or too small: {diag}"
+        raw = diag.read_bytes()
+        assert raw[:3] == b"\xff\xd8\xff" and raw[-2:] == b"\xff\xd9", f"Invalid JPEG markers in {diag.name}"
+
+    md_text = one_pager_md.read_text(encoding="utf-8")
+    artifact_text = artifact_md.read_text(encoding="utf-8")
+    assert md_text.count("```mermaid") >= 3, "Expected at least 3 Mermaid diagrams in 1-pager"
+    assert artifact_text.count("```mermaid") >= 3, "Expected at least 3 Mermaid diagrams in artifact 1-pager"
+
+    # Verify all markdown image links resolve on disk (relative in docs/, absolute in artifact)
+    docs_img_links = re.findall(r"!\[[^\]]*\]\(([^)]+)\)", md_text)
+    artifact_img_links = re.findall(r"!\[[^\]]*\]\(([^)]+)\)", artifact_text)
+    assert len(docs_img_links) == 3 and len(artifact_img_links) == 3
+    for rel_link in docs_img_links:
+        assert rel_link.startswith("images/"), f"Expected relative images/ path in docs 1-pager, got {rel_link}"
+        resolved = (one_pager_md.parent / rel_link).resolve()
+        assert resolved.exists() and resolved.stat().st_size > 100_000, f"Unresolved docs image path: {resolved}"
+    for abs_link in artifact_img_links:
+        abs_path = Path(abs_link)
+        assert abs_path.is_absolute(), f"Expected absolute image path in artifact 1-pager, got {abs_link}"
+        assert abs_path.exists() and abs_path.stat().st_size > 100_000, f"Unresolved artifact image path: {abs_path}"
+
+    # Verify non-image lines match 1-to-1 between docs/DEV2PROD_PIPELINE_ONE_PAGER.md and artifact
+    non_img_docs = [l for l in md_text.splitlines() if not l.startswith("![")]
+    non_img_artifact = [l for l in artifact_text.splitlines() if not l.startswith("![")]
+    assert non_img_docs == non_img_artifact, "Non-image content drifted between docs 1-pager and artifact 1-pager"
+
+    # Google Writing Style & Tone checks: Smart Brevity (<= 19 raw words per prose sentence), en dashes, no forbidden terms
+    assert " – " in md_text, "Expected spaced en dashes (' – ') per Google Writing Style Guide"
+    assert "<20MB" not in md_text and "< 20 MB" in md_text, "Expected consistent '< 20 MB' spacing across 1-pager"
+    prose_only = re.sub(r"```.*?```", "", md_text, flags=re.S)
+    for line_no, line in enumerate(prose_only.splitlines(), 1):
+        if not line.strip() or line.startswith(("|", "![", "---", "#")):
+            continue
+        clean = re.sub(r"\*\*([^*]+)\*\*", r"\1", line)
+        clean = re.sub(r"^\*\s+", "", clean)
+        if line.startswith("**Headline**:"):
+            headline_words = clean.replace("Headline:", "").strip().split()
+            assert len(headline_words) <= 12, f"Headline exceeds ~10-word Smart Brevity target ({len(headline_words)} words): {clean}"
+        for sent in (s.strip() for s in re.split(r"(?<=[.!?])\s+", clean) if s.strip()):
+            raw_words = sent.split()
+            assert len(raw_words) <= 19, (
+                f"Line {line_no} exceeds 19-word Smart Brevity limit ({len(raw_words)} raw words): {sent}"
+            )
+
+    lower_prose = prose_only.lower()
+    for forbidden in ("walkthrough", "every step of the way", "first-class citizen", "whitelist", "blacklist", "grandfathered"):
+        assert forbidden not in lower_prose, f"Forbidden term '{forbidden}' found in 1-pager prose"
+
+    with zipfile.ZipFile(one_pager_docx) as z:
+        media_files = [n for n in z.namelist() if n.startswith("word/media/")]
+        assert len(media_files) >= 3, f"Expected at least 3 embedded images in DOCX, found {media_files}"
+        media_payloads = {z.read(m) for m in media_files}
+        assert ws_diagram.read_bytes() in media_payloads, "DOCX does not embed latest workstation_jetski_sandbox_pipeline_diagram.jpg"
+        doc_xml = z.read("word/document.xml").decode("utf-8")
+        for term in [
+            "conductor-v3-workstation-cluster",
+            "conductor-v3-dev-workstation",
+            "workstation-cluster.yaml",
+            "workstation-config.yaml",
+            "e2-standard-16",
+            "workstation-cmek",
+            "telecom_perimeter",
+            "3GPP_RELEASE_18",
+            "provision_demo_workstation.sh",
+            "teardown_demo_workstation.sh",
+            "nateaveryg-analyst-response-conductor",
+            "conductor-v3-frontend-ci-trigger.yaml",
+            "conductor-v3-ci-trigger.yaml",
+            "cloudbuild-agent-engine.yaml",
+            "demo_sandboxes",
+            "google_cloud_run_v2_service",
+            "test_and_deploy_sandboxes.sh",
+            "SANDBOX_MODE",
+            "evaluate_production_agent.py",
+            "golden_eval_dataset.json",
+            "canary-25",
+            "canary-50",
+            "Jetski",
+            "dev-workstation:latest",
+            "ANTIGRAVITY_ENABLED",
+            "/teamwork-preview",
+            "Playwright",
+            "verify_frontend.py",
+            "verify_cloudrun_v3.sh",
+            "verify_gateway.py",
+            "verify_agent_engine.go",
+        ]:
+            assert term in md_text, f"Missing '{term}' in DEV2PROD_PIPELINE_ONE_PAGER.md"
+            assert term in doc_xml, f"Missing '{term}' in DEV2PROD_PIPELINE_ONE_PAGER.docx"
 
 
 if __name__ == "__main__":
@@ -883,4 +1003,6 @@ if __name__ == "__main__":
     test_cloudbuild_v3_trigger_substitutions_contract_alignment()
     test_cloudbuild_v3_trigger_filter_precision_and_edge_cases()
     test_clouddeploy_v3_agent_evaluation_canary_verify_and_skaffold_actions()
-    print("✅ All 20 CI/CD, Agent Registry, Trigger, Pipeline & Agent Evaluation tests passed successfully!")
+    test_dev2prod_pipeline_one_pager_and_diagrams_synchronization()
+    print("✅ All 21 CI/CD, Agent Registry, Trigger, Pipeline, Agent Evaluation & 1-Pager tests passed successfully!")
+

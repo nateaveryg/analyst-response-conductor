@@ -8,6 +8,13 @@
     "resourceName": "projects/riccardo-blog-test-v1/locations/us-central1/agentGateways/conductor-v3-ingress-gateway",
     "governedAccessPath": "CLIENT_TO_AGENT",
     "ingressEndpoint": "https://conductor-gateway-105792947502.us-central1.rep.cloud.google.com",
-    "env": "prod"
+    "env": "prod",
+    "reasoningEngineId": "1423301859237429248",
+    "targetReasoningEngine": "projects/riccardo-blog-test-v1/locations/us-central1/reasoningEngines/1423301859237429248",
+    "tiers": {
+      "dev": "projects/riccardo-blog-test-v1/locations/us-central1/reasoningEngines/7652483831332601856",
+      "staging": "projects/riccardo-blog-test-v1/locations/us-central1/reasoningEngines/313868238532378624",
+      "prod": "projects/riccardo-blog-test-v1/locations/us-central1/reasoningEngines/1423301859237429248"
+    }
   }
 }

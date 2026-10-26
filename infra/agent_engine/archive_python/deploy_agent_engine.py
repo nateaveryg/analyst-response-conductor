@@ -160,7 +160,7 @@ def main():
         sys.exit(1)
 
     agent_engine_instance = ConductorAgentEngine(
-        model_name="gemini-2.5-flash",
+        model_name="gemini-3.8-flash",
         project=args.project,
         location=args.location,
     )

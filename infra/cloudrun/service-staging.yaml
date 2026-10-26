@@ -47,7 +47,7 @@ spec:
             - name: VERTEX_AI_PROJECT
               value: "riccardo-blog-test-v1"
             - name: VERTEX_AI_MODEL
-              value: "gemini-3.5-flash"
+              value: "gemini-3.8-flash"
             - name: ENVIRONMENT
               value: "staging"
             - name: AGENT_REGISTRY_ENABLED

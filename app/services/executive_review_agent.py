@@ -14,6 +14,8 @@ class ExecutiveReviewAgentService:
     Deficit Attestation Waiver Dossiers for executive sign-off.
     """
 
+    DEFAULT_MODEL: str = "gemini-3.8-flash"
+
     @classmethod
     def generate_governance_dossier(cls, report_name: str | None = None, context_data: dict[str, Any] | None = None) -> dict[str, Any]:
         """

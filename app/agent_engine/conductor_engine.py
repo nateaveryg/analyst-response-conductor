@@ -19,11 +19,11 @@ logger = logging.getLogger("conductor.agent_engine")
 class ConductorAgentEngine:
     """
     Enterprise RFI & Analyst Response Reasoning Engine for Gartner, Forrester, and IDC Evaluations.
-    Hosted natively inside Vertex AI Agent Engine.
+    Hosted directly inside Vertex AI Agent Engine.
     """
 
     VERSION: str = "2.2.0"
-    DEFAULT_MODEL: str = "gemini-2.5-flash"
+    DEFAULT_MODEL: str = "gemini-3.8-flash"
 
     # Evaluation Taxonomy for Analyst Questionnaires
     EVALUATION_TAXONOMIES: dict[str, dict[str, Any]] = {
@@ -91,7 +91,7 @@ class ConductorAgentEngine:
 
     def __init__(
         self,
-        model_name: str = "gemini-2.5-flash",
+        model_name: str = "gemini-3.8-flash",
         project: Optional[str] = None,
         location: Optional[str] = "us-central1",
         system_instruction: Optional[str] = None,

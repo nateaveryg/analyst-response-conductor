@@ -269,9 +269,11 @@ func SetupRouter(deps *RouterDependencies) *gin.Engine {
 	ragSvc := rag.NewRAGService()
 
 	agentEngineClient := agentengine.NewClient(agentengine.ClientConfig{
-		ProjectID: deps.Config.VertexAIProject,
-		Location:  deps.Config.VertexAILocation,
-		ModelName: deps.Config.VertexAIModel,
+		ProjectID:           deps.Config.VertexAIProject,
+		Location:            deps.Config.VertexAILocation,
+		ModelName:           deps.Config.VertexAIModel,
+		EndpointURL:         deps.Config.AgentEngineEndpointURL,
+		EgressFilterEnabled: true,
 	})
 
 	a2uiGen := services.NewA2UIGenerator()

@@ -28,7 +28,7 @@ func NewProvenanceEngine(secretKey string) *ProvenanceEngine {
 	// Seed default provenance for initial preview feature waiver
 	seedProv := eng.StampProvenance(
 		"waiver-agent-mode-preview",
-		"gemini-3.5-flash@2026-08",
+		"gemini-3.8-flash@2026-10",
 		"System Prompt: Enterprise Analyst Response Agent v3",
 		[]GroundingChunk{
 			{
@@ -99,7 +99,7 @@ func (p *ProvenanceEngine) GetProvenance(provID string) (*CryptographicProvenanc
 	if provID != "" {
 		rec = p.StampProvenance(
 			provID,
-			"gemini-3.5-flash@2026-08",
+			"gemini-3.8-flash@2026-10",
 			"System Prompt: Enterprise Analyst Response Agent v3",
 			[]GroundingChunk{
 				{

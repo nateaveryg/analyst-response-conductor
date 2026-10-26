@@ -16,8 +16,8 @@ class Settings(BaseSettings):
         description="Google Cloud Project ID where Vertex AI resources are provisioned"
     )
     VERTEX_AI_MODEL: str = Field(
-        default="gemini-3.5-flash",
-        description="Vertex AI / Google GenAI model endpoint (e.g., gemini-3.5-flash)"
+        default="gemini-3.8-flash",
+        description="Vertex AI / Google GenAI model endpoint (e.g., gemini-3.8-flash)"
     )
     SECURITY_SECRET_KEY: str = Field(
         default="super-secret-local-key-change-in-prod",

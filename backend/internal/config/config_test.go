@@ -95,6 +95,7 @@ func TestLoadConfig_EmptyEnvFallback(t *testing.T) {
 
 	os.Setenv("SERVICE_VERSION", "")
 	os.Setenv("VERIFICATION_MARKER", "")
+	os.Unsetenv("AGENT_ENGINE_ENDPOINT_URL")
 
 	cfg := LoadConfig()
 	if cfg.Version != "3.3.2" {
@@ -102,5 +103,27 @@ func TestLoadConfig_EmptyEnvFallback(t *testing.T) {
 	}
 	if cfg.VerificationMarker != "v3.3.2-verified" {
 		t.Errorf("expected empty string fallback to 'v3.3.2-verified', got %q", cfg.VerificationMarker)
+	}
+	if cfg.AgentEngineEndpointURL != "" {
+		t.Errorf("expected empty AgentEngineEndpointURL when unset, got %q", cfg.AgentEngineEndpointURL)
+	}
+}
+
+func TestLoadConfig_AgentEngineEndpointURL(t *testing.T) {
+	origEndpoint := os.Getenv("AGENT_ENGINE_ENDPOINT_URL")
+	defer func() {
+		if origEndpoint == "" {
+			os.Unsetenv("AGENT_ENGINE_ENDPOINT_URL")
+		} else {
+			os.Setenv("AGENT_ENGINE_ENDPOINT_URL", origEndpoint)
+		}
+	}()
+
+	expectedURL := "https://conductor-gateway-105792947502.us-central1.rep.cloud.google.com"
+	os.Setenv("AGENT_ENGINE_ENDPOINT_URL", "  "+expectedURL+"  ")
+
+	cfg := LoadConfig()
+	if cfg.AgentEngineEndpointURL != expectedURL {
+		t.Errorf("expected AgentEngineEndpointURL %q, got %q", expectedURL, cfg.AgentEngineEndpointURL)
 	}
 }

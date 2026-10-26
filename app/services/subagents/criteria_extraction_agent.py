@@ -20,8 +20,10 @@ class CriteriaExtractionSubAgent:
     Includes robust fallback handling for invalid inputs or model generation errors.
     """
 
+    DEFAULT_MODEL: str = "gemini-3.8-flash"
+
     def __init__(self, model_name: str = settings.VERTEX_AI_MODEL) -> None:
-        self.model_name = model_name
+        self.model_name = model_name or self.DEFAULT_MODEL
         self._vertex_initialized = False
 
     def _init_vertex(self) -> None:
@@ -142,7 +144,7 @@ Return ONLY valid JSON matching this schema:
 
         # Mandatory features fallback
         mandatory = [
-            "Continuous integration via native build automation",
+            "Continuous integration via built-in build automation",
             "CD/release orchestration with gated approvals",
             "Orchestration of security functions like threat modeling, SAST/DAST/SCA, and supply chain security"
         ]

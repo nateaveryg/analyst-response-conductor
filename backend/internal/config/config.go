@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"strconv"
+	"strings"
 )
 
 type Config struct {
@@ -11,6 +12,7 @@ type Config struct {
 	VertexAIProject        string
 	VertexAILocation       string
 	VertexAIModel          string
+	AgentEngineEndpointURL string
 	SecuritySecretKey      string
 	DefaultEnterpriseEmail string
 	Environment            string
@@ -38,8 +40,9 @@ func LoadConfig() *Config {
 	}
 	model := os.Getenv("VERTEX_AI_MODEL")
 	if model == "" {
-		model = "gemini-3.5-flash"
+		model = "gemini-3.8-flash"
 	}
+	agentEngineEndpointURL := strings.TrimSpace(os.Getenv("AGENT_ENGINE_ENDPOINT_URL"))
 	secKey := os.Getenv("SECURITY_SECRET_KEY")
 	if secKey == "" {
 		secKey = "dev-secret-key-conductor-ara-2026"
@@ -76,6 +79,7 @@ func LoadConfig() *Config {
 		VertexAIProject:        proj,
 		VertexAILocation:       loc,
 		VertexAIModel:          model,
+		AgentEngineEndpointURL: agentEngineEndpointURL,
 		SecuritySecretKey:      secKey,
 		DefaultEnterpriseEmail: defaultEmail,
 		Environment:            env,

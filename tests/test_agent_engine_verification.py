@@ -56,7 +56,7 @@ class TestCloudDeployVerifyGatingAndAutomations(unittest.TestCase):
             )
 
     def test_skaffold_declares_native_verify_block(self):
-        """Asserts Skaffold uses top-level verify: block referencing verify_agent_engine.py."""
+        """Asserts Skaffold uses top-level verify: block referencing verify_agent_engine.go and verify_gateway.py."""
         self.assertTrue(SKAFFOLD_FILE.exists(), f"Missing {SKAFFOLD_FILE}")
         with open(SKAFFOLD_FILE, "r", encoding="utf-8") as f:
             data = yaml.safe_load(f)
@@ -74,6 +74,12 @@ class TestCloudDeployVerifyGatingAndAutomations(unittest.TestCase):
         self.assertTrue("adk-deployer" in image or "agent-engine-deployer" in image, f"Unexpected verifier image: {image}")
         command_str = " ".join(container.get("command", []))
         self.assertTrue("verify_agent_engine.go" in command_str or "verify_agent_engine.py" in command_str, f"Unexpected verify command: {command_str}")
+        self.assertIn("verify_gateway.py", command_str, "Verify command must execute Agent Gateway 7-point verification suite")
+
+        deploy_action = next((a for a in data.get("customActions", []) if a.get("name") == "deploy-agent-engine"), None)
+        self.assertIsNotNone(deploy_action, "deploy-agent-engine customAction must exist")
+        deploy_cmd_str = " ".join(deploy_action.get("containers", [{}])[0].get("command", []))
+        self.assertIn("deploy_gateway.py", deploy_cmd_str, "Deploy action must execute deploy_gateway.py")
 
     def test_automations_declarative_schema_and_destinations(self):
         """Validates automations.yaml rules, selectors, and wait durations."""

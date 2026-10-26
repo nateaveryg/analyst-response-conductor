@@ -7,7 +7,7 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
     <style>
-        body { font-family: 'Google Sans', sans-serif; background-color: #f8fafd; }
+        html, body { font-family: 'Google Sans', sans-serif; background-color: #f8fafd; max-width: 100vw; overflow-x: hidden; }
         .chat-container { height: calc(100vh - 180px); }
         .a2ui-card { border-left: 4px solid #1a73e8; }
         .a2ui-violation { border-left: 4px solid #ea4335; }
@@ -21,21 +21,21 @@
 <body class="text-gray-800 flex flex-col h-screen overflow-hidden">
 
     <!-- Top Navigation Bar -->
-    <header class="bg-white border-b border-gray-200 px-6 py-4 flex items-center justify-between shadow-sm z-10">
-        <div class="flex items-center space-x-3">
-            <div class="bg-blue-600 text-white p-2 rounded-xl flex items-center justify-center font-bold text-xl shadow-md">
+    <header class="bg-white border-b border-gray-200 px-4 md:px-6 py-3 flex flex-wrap items-center justify-between gap-2 shadow-sm z-10 max-w-full overflow-x-hidden">
+        <div class="flex items-center space-x-3 min-w-0 max-w-full">
+            <div class="bg-blue-600 text-white p-2 rounded-xl flex items-center justify-center font-bold text-xl shadow-md shrink-0">
                 🎯
             </div>
-            <div>
-                <h1 class="text-xl font-bold text-gray-900 tracking-tight flex items-center">
-                    Analyst Response Agent (ARA)
-                    <span class="text-xs bg-blue-100 text-blue-700 font-semibold px-2 py-0.5 rounded-full ml-2">A2UI Protocol v0.9</span>
-                    <span id="app-version-badge" class="text-xs bg-emerald-100 text-emerald-800 font-semibold px-2 py-0.5 rounded-full ml-1.5 border border-emerald-200">v2.2.0</span>
+            <div class="min-w-0">
+                <h1 class="text-lg md:text-xl font-bold text-gray-900 tracking-tight flex flex-wrap items-center gap-1">
+                    <span>Analyst Response Agent (ARA)</span>
+                    <span class="text-xs bg-blue-100 text-blue-700 font-semibold px-2 py-0.5 rounded-full">A2UI Protocol v0.9</span>
+                    <span id="app-version-badge" class="text-xs bg-emerald-100 text-emerald-800 font-semibold px-2 py-0.5 rounded-full border border-emerald-200">v2.2.0</span>
                 </h1>
-                <p class="text-xs text-gray-500 font-medium">Universal Analyst Evaluation Portal (Gartner MQ/CC, Forrester Wave, IDC MarketScape)</p>
+                <p class="text-xs text-gray-500 font-medium truncate">Universal Analyst Evaluation Portal (Gartner MQ/CC, Forrester Wave, IDC MarketScape)</p>
             </div>
         </div>
-        <div class="flex items-center space-x-3">
+        <div class="flex flex-wrap items-center gap-2">
             <!-- Interactive Workspace Selector -->
             <div class="relative flex items-center bg-blue-50/80 border border-blue-200 px-3 py-1.5 rounded-xl shadow-sm">
                 <span class="text-xs font-bold text-gray-700 mr-2">Workspace:</span>
@@ -46,6 +46,10 @@
                     <span>➕ New</span>
                 </button>
             </div>
+            <button id="quick-resume-btn" type="button" onclick="resumeActiveStep()" title="Resume last active workspace step and context" class="text-xs font-semibold text-indigo-700 hover:text-white bg-indigo-50 hover:bg-indigo-600 border border-indigo-200 px-3 py-1.5 rounded-lg shadow-sm transition flex items-center space-x-1">
+                <span>🔄</span>
+                <span id="quick-resume-label">Resume Step 1</span>
+            </button>
             <a href="/docs" target="_blank" class="text-xs font-semibold text-blue-600 hover:text-blue-800 bg-blue-50 hover:bg-blue-100 px-3 py-1.5 rounded-lg transition">API Swagger Docs</a>
             <div class="flex items-center space-x-2 bg-green-50 text-green-700 px-3 py-1.5 rounded-lg border border-green-200 text-xs font-semibold">
                 <span class="w-2 h-2 rounded-full bg-green-500 animate-pulse"></span>
@@ -55,57 +59,92 @@
     </header>
 
     <!-- 7-Phase Journey Navigation & Progress Header -->
-    <nav id="journey-progress-header" class="bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900 text-white px-6 py-2.5 flex flex-wrap items-center justify-between text-xs border-b border-indigo-950 shadow-sm z-10 transition-all duration-300">
-        <div class="flex items-center space-x-3">
+    <nav id="journey-progress-header" class="bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900 text-white px-4 md:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs border-b border-indigo-950 shadow-sm z-10 transition-all duration-300">
+        <div class="flex items-center space-x-2.5">
             <span class="font-bold tracking-wider uppercase text-blue-300 flex items-center space-x-1.5 text-[11px]">
                 <span class="text-sm">🧭</span>
                 <span>Lifecycle Journey:</span>
             </span>
-            <span id="journey-step-badge" class="bg-blue-600/80 text-white font-semibold px-2.5 py-0.5 rounded-full border border-blue-400/40 text-[11px] shadow-sm">
-                Step 1 of 7 (14%)
+            <span id="journey-step-badge" class="bg-blue-600/80 text-white font-semibold px-2.5 py-0.5 rounded-full border border-blue-400/40 text-[11px] shadow-sm whitespace-nowrap">
+                Step 1 of 7 (15%)
             </span>
-            <span id="journey-step-name" class="font-bold text-blue-100 truncate max-w-md">
+            <span id="journey-step-name" class="font-bold text-blue-100 truncate max-w-xs md:max-w-md">
                 Phase 1: Criteria Intake & Governance
             </span>
         </div>
-        <div class="flex items-center space-x-4">
-            <!-- Mini Phase Step Breadcrumbs -->
-            <div id="journey-pill-row" class="hidden md:flex items-center space-x-1 text-[10px]">
-                <span id="pill-p1" class="px-2 py-0.5 rounded font-semibold bg-blue-500 text-white">1. Intake</span>
-                <span class="text-gray-500">›</span>
-                <span id="pill-p2" class="px-2 py-0.5 rounded font-semibold bg-gray-800 text-gray-400">2. Assign</span>
-                <span class="text-gray-500">›</span>
-                <span id="pill-p3" class="px-2 py-0.5 rounded font-semibold bg-gray-800 text-gray-400">3. Kickoff</span>
-                <span class="text-gray-500">›</span>
-                <span id="pill-p4" class="px-2 py-0.5 rounded font-semibold bg-gray-800 text-gray-400">4. RFI</span>
-                <span class="text-gray-500">›</span>
-                <span id="pill-p5" class="px-2 py-0.5 rounded font-semibold bg-gray-800 text-gray-400">5. Demo</span>
-                <span class="text-gray-500">›</span>
-                <span id="pill-p6" class="px-2 py-0.5 rounded font-semibold bg-gray-800 text-gray-400">6. Review</span>
-                <span class="text-gray-500">›</span>
-                <span id="pill-p7" class="px-2 py-0.5 rounded font-semibold bg-gray-800 text-gray-400">7. Publish</span>
+        <div class="flex flex-wrap items-center gap-3 max-w-full">
+            <!-- Interactive 7-Phase Step Breadcrumbs (visible on desktop and mobile) -->
+            <div id="journey-pill-row" class="flex items-center gap-1 overflow-x-auto max-w-full py-0.5 text-[10px]">
+                <button type="button" id="pill-p1" role="button" tabindex="0" data-phase="1" data-state="active" onclick="navigateToPhase(1)" class="px-2 py-0.5 rounded font-semibold bg-blue-500 text-white shadow-sm ring-1 ring-white/60 cursor-pointer transition whitespace-nowrap">● 1. Intake</button>
+                <span class="text-gray-400">›</span>
+                <button type="button" id="pill-p2" role="button" tabindex="0" data-phase="2" data-state="upcoming" onclick="navigateToPhase(2)" class="px-2 py-0.5 rounded font-semibold bg-gray-800 hover:bg-gray-700 text-gray-300 cursor-pointer transition whitespace-nowrap">2. Assign</button>
+                <span class="text-gray-400">›</span>
+                <button type="button" id="pill-p3" role="button" tabindex="0" data-phase="3" data-state="upcoming" onclick="navigateToPhase(3)" class="px-2 py-0.5 rounded font-semibold bg-gray-800 hover:bg-gray-700 text-gray-300 cursor-pointer transition whitespace-nowrap">3. Kickoff</button>
+                <span class="text-gray-400">›</span>
+                <button type="button" id="pill-p4" role="button" tabindex="0" data-phase="4" data-state="upcoming" onclick="navigateToPhase(4)" class="px-2 py-0.5 rounded font-semibold bg-gray-800 hover:bg-gray-700 text-gray-300 cursor-pointer transition whitespace-nowrap">4. RFI</button>
+                <span class="text-gray-400">›</span>
+                <button type="button" id="pill-p5" role="button" tabindex="0" data-phase="5" data-state="upcoming" onclick="navigateToPhase(5)" class="px-2 py-0.5 rounded font-semibold bg-gray-800 hover:bg-gray-700 text-gray-300 cursor-pointer transition whitespace-nowrap">5. Demo</button>
+                <span class="text-gray-400">›</span>
+                <button type="button" id="pill-p6" role="button" tabindex="0" data-phase="6" data-state="upcoming" onclick="navigateToPhase(6)" class="px-2 py-0.5 rounded font-semibold bg-gray-800 hover:bg-gray-700 text-gray-300 cursor-pointer transition whitespace-nowrap">6. Review</button>
+                <span class="text-gray-400">›</span>
+                <button type="button" id="pill-p7" role="button" tabindex="0" data-phase="7" data-state="upcoming" onclick="navigateToPhase(7)" class="px-2 py-0.5 rounded font-semibold bg-gray-800 hover:bg-gray-700 text-gray-300 cursor-pointer transition whitespace-nowrap">7. Publish</button>
             </div>
             <!-- Dynamic Progress Bar -->
             <div class="flex items-center space-x-2">
-                <div class="w-32 bg-gray-800/90 rounded-full h-2 overflow-hidden border border-gray-700">
-                    <div id="journey-progress-bar" class="bg-gradient-to-r from-blue-400 to-emerald-400 h-2 rounded-full transition-all duration-500" style="width: 14%;"></div>
+                <div class="w-24 md:w-32 bg-gray-800/90 rounded-full h-2 overflow-hidden border border-gray-700">
+                    <div id="journey-progress-bar" class="bg-gradient-to-r from-blue-400 to-emerald-400 h-2 rounded-full transition-all duration-500" style="width: 15%;"></div>
                 </div>
-                <span id="journey-percentage-text" class="text-emerald-300 font-mono font-bold text-[11px]">14%</span>
+                <span id="journey-percentage-text" class="text-emerald-300 font-mono font-bold text-[11px]">15%</span>
             </div>
         </div>
     </nav>
+
+    <!-- Persistent Sub-Agent & Recommended Next-Step Guidance Banner -->
+    <div id="phase-guidance-banner" class="bg-slate-50 border-b border-gray-200 px-4 md:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs z-10">
+        <div class="flex flex-wrap items-center gap-2">
+            <span id="subagent-model-badge" class="inline-flex items-center space-x-1 bg-indigo-100 text-indigo-800 font-mono font-bold px-2 py-0.5 rounded-md border border-indigo-200 text-[11px]">
+                <span>⚡</span>
+                <span>gemini-3.8-flash</span>
+            </span>
+            <span class="text-gray-500 font-semibold text-[11px]">Active Sub-Agents:</span>
+            <div id="subagent-active-pills" class="flex flex-wrap items-center gap-1">
+                <span class="bg-white text-slate-700 border border-slate-200 px-2 py-0.5 rounded text-[10px] font-mono">rfi-parser-subagent</span>
+                <span class="bg-white text-slate-700 border border-slate-200 px-2 py-0.5 rounded text-[10px] font-mono">criteria-extraction-subagent</span>
+                <span class="bg-white text-slate-700 border border-slate-200 px-2 py-0.5 rounded text-[10px] font-mono">portfolio-mapping-subagent</span>
+                <span class="bg-white text-slate-700 border border-slate-200 px-2 py-0.5 rounded text-[10px] font-mono">governance-go-no-go-subagent</span>
+            </div>
+        </div>
+        <div class="flex items-center gap-2">
+            <span class="text-[11px] text-gray-500 font-medium hidden sm:inline">Recommended Next Step:</span>
+            <button id="recommended-next-step-btn" type="button" onclick="triggerRecommendedNextStep()" class="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-3 py-1 rounded-lg text-[11px] shadow-sm transition flex items-center space-x-1">
+                <span id="recommended-next-step-label">📊 Run Portfolio Eligibility Scorecard</span>
+                <span>→</span>
+            </button>
+        </div>
+    </div>
 
     <!-- Main Workspace -->
     <main class="flex-1 flex overflow-hidden max-w-6xl mx-auto w-full p-4 gap-4">
         
         <!-- Left / Center: Interactive A2UI Chat Pane -->
         <section class="flex-1 bg-white border border-gray-200 rounded-2xl shadow-sm flex flex-col overflow-hidden">
-            <div class="border-b border-gray-100 px-5 py-3 flex items-center justify-between bg-gray-50/50">
+            <div class="border-b border-gray-100 px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 bg-gray-50/50">
                 <div class="flex items-center space-x-2">
                     <span class="text-sm font-semibold text-gray-700">Analyst Evaluation Assistant</span>
                     <span class="text-xs text-gray-400">| Declarative UI Streaming Active</span>
                 </div>
-                <button onclick="clearChat()" class="text-xs text-gray-400 hover:text-gray-600 underline">Clear Conversation</button>
+                <div id="session-resume-banner" class="flex flex-wrap items-center gap-2 text-xs">
+                    <span id="session-resume-status" class="text-[11px] text-slate-600 font-medium bg-white border border-gray-200 px-2.5 py-1 rounded-lg">
+                        📍 Active Step: Step 1 of 7 — Phase 1: Criteria Intake
+                    </span>
+                    <button id="resume-step-action-btn" type="button" onclick="resumeActiveStep()" class="bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-semibold px-2.5 py-1 rounded-lg text-[11px] transition">
+                        ⚡ Resume Active Step
+                    </button>
+                    <button id="save-checkpoint-btn" type="button" onclick="sendAction('save_current_context', 'Save Current Session Snapshot as Artifact')" class="bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-semibold px-2.5 py-1 rounded-lg text-[11px] transition">
+                        💾 Save Checkpoint
+                    </button>
+                    <button onclick="clearChat()" class="text-xs text-gray-400 hover:text-gray-600 underline ml-1">Clear Conversation</button>
+                </div>
             </div>
 
             <!-- Enterprise Read-Only Banner -->
@@ -246,12 +285,146 @@
         let currentWorkspaceId = null;
         let currentWorkspace = null;
         let availableWorkspaces = [];
+        let activePhaseState = {
+            phase: 1,
+            stepName: 'Phase 1: Criteria Intake & Governance',
+            actionId: 'open_intake',
+            percentage: 15
+        };
+
+        const PILL_LABELS = {
+            1: '1. Intake',
+            2: '2. Assign',
+            3: '3. Kickoff',
+            4: '4. RFI',
+            5: '5. Demo',
+            6: '6. Review',
+            7: '7. Publish'
+        };
+
+        const PHASE_PCT_MAP = {
+            1: 15,
+            2: 30,
+            3: 45,
+            4: 60,
+            5: 75,
+            6: 90,
+            7: 100
+        };
+
+        const PHASE_METADATA = {
+            1: {
+                actionId: 'open_intake',
+                displayText: 'Navigate to Phase 1: Criteria Document Intake',
+                stepName: 'Phase 1A: Criteria Document Intake',
+                pct: 15,
+                nextStepLabel: '📊 Run Portfolio Eligibility Scorecard',
+                nextActionId: 'submit_criteria_analysis',
+                subagents: ['rfi-parser-subagent', 'criteria-extraction-subagent', 'portfolio-mapping-subagent', 'governance-go-no-go-subagent']
+            },
+            2: {
+                actionId: 'assign_tasks',
+                displayText: 'Navigate to Phase 2: SME Task Routing & Workstream Assignment',
+                stepName: 'Phase 2: SME Task Routing & Workstream Assignment',
+                pct: 30,
+                nextStepLabel: '🧭 Synthesize AR Narrative Strategy (Mukul Saha)',
+                nextActionId: 'invoke_narrative_strategy',
+                subagents: ['sme-routing-engine', 'narrative-strategy-subagent (Mukul Saha)']
+            },
+            3: {
+                actionId: 'kickoff_project',
+                displayText: 'Navigate to Phase 3: Stakeholder Kickoff & OPM Alignment Charter',
+                stepName: 'Phase 3: Stakeholder Kickoff & OPM Alignment Charter',
+                pct: 45,
+                nextStepLabel: '📅 Generate Workback Schedule & Milestones',
+                nextActionId: 'generate_timeline',
+                subagents: ['workback-timeline-engine', 'opm-charter-coordinator']
+            },
+            4: {
+                actionId: 'upload_rfi',
+                displayText: 'Navigate to Phase 4: RFI Questionnaire Spreadsheet Intake & RAG Grounding',
+                stepName: 'Phase 4A: RFI Questionnaire Spreadsheet Intake',
+                pct: 60,
+                nextStepLabel: '🤖 Auto-Populate Grounded RFI Drafts (Phase 4B)',
+                nextActionId: 'generate_rfi_responses',
+                subagents: ['vector-retrieval-subagent', 'grounded-synthesis-subagent', 'compliance-audit-subagent']
+            },
+            5: {
+                actionId: 'open_demo_sandboxes',
+                displayText: 'Navigate to Phase 5: On-Demand Demo Environments & Storyboard Playbook',
+                stepName: 'Phase 5A: On-Demand Demo Environments & Sandboxes',
+                pct: 75,
+                nextStepLabel: '🎭 Invoke AI Demo Script Architect (Phase 5B)',
+                nextActionId: 'generate_demo_script_agent',
+                subagents: ['demo-script-architect-subagent', 'sandbox-provisioning-engine']
+            },
+            6: {
+                actionId: 'open_executive_review',
+                displayText: 'Navigate to Phase 6: Executive Review Panel & GA Deficit Waivers',
+                stepName: 'Phase 6A: Executive Review Panel & Deficit Waivers',
+                pct: 90,
+                nextStepLabel: '🛡️ Run VP/GM Governance & Compliance Audit (Phase 6B)',
+                nextActionId: 'generate_executive_review_agent',
+                subagents: ['executive-governance-subagent', 'ga-cutoff-waiver-auditor']
+            },
+            7: {
+                actionId: 'open_publication_recognition',
+                displayText: 'Navigate to Phase 7: Master Portal Publication & Recognition Manifesto',
+                stepName: 'Phase 7: Master Portal Publication & Recognition Manifesto',
+                pct: 100,
+                nextStepLabel: '📦 Download Final Master Publication Bundle (.md)',
+                nextActionId: 'download_publication_bundle',
+                subagents: ['continuous-rag-archiver', 'contributor-recognition-publisher']
+            }
+        };
+
+        function isSafeKey(key) {
+            return Boolean(key && key !== '__proto__' && key !== 'constructor' && key !== 'prototype' && !String(key).includes('__proto__') && !String(key).includes('prototype'));
+        }
 
         function safeUpdateContext(source) {
             if (!source || typeof source !== 'object') return;
             for (const key of Object.keys(source)) {
-                if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
+                if (!isSafeKey(key)) continue;
                 formContextStore[key] = source[key];
+            }
+            persistSessionToLocalStorage();
+        }
+
+        function persistSessionToLocalStorage() {
+            try {
+                const payload = {
+                    workspaceId: currentWorkspaceId,
+                    phase: activePhaseState.phase,
+                    stepName: activePhaseState.stepName,
+                    actionId: activePhaseState.actionId,
+                    percentage: activePhaseState.percentage,
+                    contextData: Object.assign({}, formContextStore)
+                };
+                window.localStorage.setItem('rfi_conductor_session_v2', JSON.stringify(payload));
+            } catch (e) {
+                // Ignore storage quota or sandbox errors
+            }
+        }
+
+        function updateWorkspaceSelectorOptionLabel(wsId, phase, stepName) {
+            if (!wsId) return;
+            const ws = availableWorkspaces.find(w => w.id === wsId);
+            if (ws) {
+                if (ws.can_edit !== false) {
+                    ws.current_phase = phase;
+                    if (stepName) ws.last_completed_step = stepName;
+                    if (formContextStore.last_action_id) ws.last_action_id = formContextStore.last_action_id;
+                }
+            }
+            const selector = document.getElementById('workspace-selector');
+            if (!selector) return;
+            for (let i = 0; i < selector.options.length; i++) {
+                const opt = selector.options[i];
+                if (opt.value === wsId && ws) {
+                    const shownPhase = ws.current_phase || phase || 1;
+                    opt.textContent = `📁 ${ws.name} [Step ${shownPhase}/7] (${ws.can_edit ? 'Edit' : 'Read-Only'})`;
+                }
             }
         }
 
@@ -260,11 +433,23 @@
             if (isNaN(phase) || phase < 1) phase = 1;
             if (phase > 7) phase = 7;
 
-            let percentage = (pct !== undefined && pct !== null && !isNaN(pct)) ? parseInt(pct, 10) : Math.round((phase / 7.0) * 100);
+            let percentage = (pct !== undefined && pct !== null && !isNaN(pct))
+                ? parseInt(pct, 10)
+                : (PHASE_PCT_MAP[phase] || Math.round((phase / 7.0) * 100));
             if (isNaN(percentage) || percentage < 0) percentage = 0;
             if (percentage > 100) percentage = 100;
 
-            const name = stepName || `Phase ${phase}: Evaluation in Progress`;
+            const meta = PHASE_METADATA[phase] || PHASE_METADATA[1];
+            const name = stepName || meta.stepName || `Phase ${phase}: Evaluation in Progress`;
+
+            activePhaseState.phase = phase;
+            activePhaseState.stepName = name;
+            activePhaseState.percentage = percentage;
+            if (formContextStore.last_action_id) {
+                activePhaseState.actionId = formContextStore.last_action_id;
+            } else {
+                activePhaseState.actionId = meta.actionId;
+            }
 
             const badge = document.getElementById('journey-step-badge');
             const stepNameEl = document.getElementById('journey-step-name');
@@ -276,23 +461,110 @@
             if (progressBar) progressBar.style.width = `${percentage}%`;
             if (pctText) pctText.textContent = `${percentage}%`;
 
-            // Update mini step pills
+            // Update interactive step pills with completed/active/upcoming states
             for (let i = 1; i <= 7; i++) {
                 const pill = document.getElementById(`pill-p${i}`);
                 if (pill) {
+                    const baseLabel = PILL_LABELS[i] || `${i}`;
                     if (i < phase) {
-                        pill.className = 'px-2 py-0.5 rounded font-semibold bg-emerald-600 text-white shadow-sm';
+                        pill.setAttribute('data-state', 'completed');
+                        pill.textContent = `✓ ${baseLabel}`;
+                        pill.className = 'px-2 py-0.5 rounded font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm cursor-pointer transition whitespace-nowrap';
                     } else if (i === phase) {
-                        pill.className = 'px-2 py-0.5 rounded font-semibold bg-blue-500 text-white shadow-sm ring-1 ring-white/50 animate-pulse';
+                        pill.setAttribute('data-state', 'active');
+                        pill.textContent = `● ${baseLabel}`;
+                        pill.className = 'px-2 py-0.5 rounded font-semibold bg-blue-500 hover:bg-blue-400 text-white shadow-sm ring-1 ring-white/60 cursor-pointer transition whitespace-nowrap';
                     } else {
-                        pill.className = 'px-2 py-0.5 rounded font-semibold bg-gray-800 text-gray-400';
+                        pill.setAttribute('data-state', 'upcoming');
+                        pill.textContent = baseLabel;
+                        pill.className = 'px-2 py-0.5 rounded font-semibold bg-gray-800 hover:bg-gray-700 text-gray-300 cursor-pointer transition whitespace-nowrap';
                     }
                 }
+            }
+
+            // Update #phase-guidance-banner sub-agents and next-step CTA
+            const subagentContainer = document.getElementById('subagent-active-pills');
+            if (subagentContainer && Array.isArray(meta.subagents)) {
+                subagentContainer.innerHTML = meta.subagents.map(sa =>
+                    `<span class="bg-white text-slate-700 border border-slate-200 px-2 py-0.5 rounded text-[10px] font-mono">${escapeHtml(sa)}</span>`
+                ).join('');
+            }
+            const nextStepLabelEl = document.getElementById('recommended-next-step-label');
+            const nextStepBtnEl = document.getElementById('recommended-next-step-btn');
+            if (nextStepLabelEl) {
+                nextStepLabelEl.textContent = meta.nextStepLabel;
+            }
+            if (nextStepBtnEl) {
+                nextStepBtnEl.setAttribute('data-next-action', meta.nextActionId);
+            }
+
+            // Update #quick-resume-btn and #session-resume-banner
+            const quickResumeLabel = document.getElementById('quick-resume-label');
+            if (quickResumeLabel) {
+                quickResumeLabel.textContent = `Resume Step ${phase} (${percentage}%)`;
+            }
+            const resumeStatusEl = document.getElementById('session-resume-status');
+            if (resumeStatusEl) {
+                const wsPrefix = currentWorkspace ? `${currentWorkspace.name} • ` : '';
+                resumeStatusEl.textContent = `📍 ${wsPrefix}Step ${phase} of 7 — ${name}`;
+            }
+
+            if (currentWorkspaceId) {
+                updateWorkspaceSelectorOptionLabel(currentWorkspaceId, phase, name);
+            }
+            persistSessionToLocalStorage();
+        }
+
+        function navigateToPhase(phaseNum) {
+            let p = parseInt(phaseNum, 10);
+            if (isNaN(p) || p < 1) p = 1;
+            if (p > 7) p = 7;
+            const meta = PHASE_METADATA[p] || PHASE_METADATA[1];
+            formContextStore.current_phase = p;
+            formContextStore.last_completed_step = meta.stepName;
+            formContextStore.last_action_id = meta.actionId;
+            updateJourneyUI(p, meta.stepName, meta.pct);
+            sendAction(meta.actionId, meta.displayText);
+        }
+
+        function triggerRecommendedNextStep() {
+            const phase = activePhaseState.phase || 1;
+            const meta = PHASE_METADATA[phase] || PHASE_METADATA[1];
+            if (meta.nextActionId === 'download_publication_bundle') {
+                const isCnap = (document.body.innerText || '').includes('Cloud-Native') || (document.body.innerText || '').includes('CNAP');
+                window.open('/api/v1/export/final-publication-bundle?report=' + (isCnap ? 'cnap' : 'devsecops'), '_blank');
+                return;
+            }
+            sendAction(meta.nextActionId, meta.nextStepLabel);
+        }
+
+        function resumeActiveStep() {
+            const actionToResume = (currentWorkspace && currentWorkspace.last_action_id)
+                || formContextStore.last_action_id
+                || activePhaseState.actionId
+                || 'resume_workspace';
+            const stepTitle = (currentWorkspace && currentWorkspace.last_completed_step)
+                || formContextStore.last_completed_step
+                || activePhaseState.stepName
+                || 'Active Workspace Step';
+            if (currentWorkspaceId) {
+                sendAction('resume_workspace', 'Resuming workspace: ' + (currentWorkspace ? currentWorkspace.name : stepTitle));
+            } else {
+                sendAction(actionToResume, 'Resume active step: ' + stepTitle);
             }
         }
 
         // Initialize connection and fetch workspace payload on load
         window.addEventListener('DOMContentLoaded', async () => {
+            try {
+                const cached = window.localStorage.getItem('rfi_conductor_session_v2');
+                if (cached) {
+                    const parsed = JSON.parse(cached);
+                    if (parsed && parsed.contextData && typeof parsed.contextData === 'object') {
+                        safeUpdateContext(parsed.contextData);
+                    }
+                }
+            } catch (e) {}
             await loadWorkspaces();
         });
 
@@ -315,8 +587,14 @@
                         selector.value = target.id;
                         currentWorkspaceId = target.id;
                         currentWorkspace = target;
+                        if (target.context_data_json) {
+                            try {
+                                const wsCtx = JSON.parse(target.context_data_json);
+                                safeUpdateContext(wsCtx);
+                            } catch (e) {}
+                        }
                         applyWorkspaceState();
-                        updateJourneyUI(target.current_phase, target.last_completed_step, target.current_phase ? Math.round((target.current_phase / 7.0) * 100) : 14);
+                        updateJourneyUI(target.current_phase, target.last_completed_step, target.current_phase ? Math.round((target.current_phase / 7.0) * 100) : 15);
                         sendAction('resume_workspace', 'Resuming workspace: ' + target.name);
                     }
                 } else {
@@ -330,13 +608,26 @@
 
         function switchWorkspace(workspaceId) {
             currentWorkspaceId = workspaceId;
-            currentWorkspace = availableWorkspaces.find(w => w.id === workspaceId);
+            currentWorkspace = availableWorkspaces.find(w => w.id === workspaceId) || null;
+            const selector = document.getElementById('workspace-selector');
+            if (selector && currentWorkspace) {
+                selector.value = workspaceId;
+            }
             applyWorkspaceState();
             if (currentWorkspace) {
+                if (currentWorkspace.context_data_json) {
+                    try {
+                        const wsCtx = JSON.parse(currentWorkspace.context_data_json);
+                        safeUpdateContext(wsCtx);
+                    } catch (e) {}
+                }
+                formContextStore.current_phase = currentWorkspace.current_phase || 1;
+                formContextStore.last_completed_step = currentWorkspace.last_completed_step || 'Phase 1A: Criteria Document Intake';
+                formContextStore.last_action_id = currentWorkspace.last_action_id || 'open_intake';
                 updateJourneyUI(
                     currentWorkspace.current_phase,
                     currentWorkspace.last_completed_step,
-                    currentWorkspace.current_phase ? Math.round((currentWorkspace.current_phase / 7.0) * 100) : 14
+                    currentWorkspace.current_phase ? Math.round((currentWorkspace.current_phase / 7.0) * 100) : 15
                 );
             }
             clearChat();
@@ -345,10 +636,19 @@
 
         function applyWorkspaceState() {
             const banner = document.getElementById('read-only-banner');
+            const saveBtn = document.getElementById('save-checkpoint-btn');
             if (!currentWorkspace || currentWorkspace.can_edit) {
                 if (banner) banner.classList.add('hidden');
+                if (saveBtn) {
+                    saveBtn.disabled = false;
+                    saveBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+                }
             } else {
                 if (banner) banner.classList.remove('hidden');
+                if (saveBtn) {
+                    saveBtn.disabled = true;
+                    saveBtn.classList.add('opacity-50', 'cursor-not-allowed');
+                }
             }
         }
 
@@ -431,6 +731,7 @@
                 
                 document.getElementById(typingId)?.remove();
 
+                // Update context and journey state BEFORE rendering A2UI surfaces so bound TextFields hydrate
                 if (data.restored_context && typeof data.restored_context === 'object') {
                     safeUpdateContext(data.restored_context);
                     if (data.restored_context.current_phase) {
@@ -505,7 +806,7 @@
             return msgDiv;
         }
 
-        // A2UI Client Native DOM Renderer (v0.9 protocol)
+        // A2UI Client Built-In DOM Renderer (v0.9 protocol)
         function renderA2UISurface(rawA2uiTag, autoScroll = true) {
             const container = document.getElementById('chat-messages');
             const surfaceWrapper = document.createElement('div');
@@ -536,6 +837,7 @@
                 // Render component tree
                 if (surfaceData.components && Array.isArray(surfaceData.components)) {
                     surfaceData.components.forEach(node => {
+                        if (!node || typeof node !== 'object') return;
                         const domElement = buildComponentDom(node.component, node.id);
                         if (domElement) cardContainer.appendChild(domElement);
                     });
@@ -553,7 +855,7 @@
         }
 
         function buildComponentDom(compObj, nodeId) {
-            if (!compObj) return null;
+            if (!compObj || typeof compObj !== 'object') return null;
 
             if (compObj.Text) {
                 const textVal = compObj.Text.text?.literalString || '';
@@ -570,6 +872,52 @@
                 return el;
             }
 
+            if (compObj.Table) {
+                const tbl = compObj.Table;
+                const wrapper = document.createElement('div');
+                wrapper.className = 'overflow-x-auto border border-gray-200 rounded-xl shadow-sm my-3 bg-white';
+                const tableEl = document.createElement('table');
+                tableEl.className = 'min-w-full divide-y divide-gray-200 text-xs text-left';
+
+                const hdrs = Array.isArray(tbl.headers) ? tbl.headers : (Array.isArray(tbl.columns) ? tbl.columns : []);
+                if (hdrs.length > 0) {
+                    const thead = document.createElement('thead');
+                    thead.className = 'bg-slate-100 text-slate-700 font-bold uppercase tracking-wider';
+                    const tr = document.createElement('tr');
+                    hdrs.forEach(h => {
+                        const th = document.createElement('th');
+                        th.className = 'px-3.5 py-2.5 border-b border-gray-200';
+                        th.textContent = String(h ?? '');
+                        tr.appendChild(th);
+                    });
+                    thead.appendChild(tr);
+                    tableEl.appendChild(thead);
+                }
+
+                if (Array.isArray(tbl.rows)) {
+                    const tbody = document.createElement('tbody');
+                    tbody.className = 'divide-y divide-gray-100 bg-white';
+                    tbl.rows.forEach((rowCells, rIdx) => {
+                        if (!Array.isArray(rowCells)) return;
+                        const tr = document.createElement('tr');
+                        tr.className = rIdx % 2 === 0 ? 'hover:bg-blue-50/40 transition' : 'bg-gray-50/40 hover:bg-blue-50/40 transition';
+                        rowCells.forEach((cellVal, cIdx) => {
+                            const td = document.createElement('td');
+                            td.className = cIdx === 0
+                                ? 'px-3.5 py-2.5 font-semibold text-gray-900 whitespace-pre-wrap'
+                                : 'px-3.5 py-2.5 text-gray-700 whitespace-pre-wrap';
+                            td.innerHTML = formatMarkdown(String(cellVal ?? ''));
+                            tr.appendChild(td);
+                        });
+                        tbody.appendChild(tr);
+                    });
+                    tableEl.appendChild(tbody);
+                }
+
+                wrapper.appendChild(tableEl);
+                return wrapper;
+            }
+
             if (compObj.TextField) {
                 const tf = compObj.TextField;
                 const wrapper = document.createElement('div');
@@ -577,11 +925,17 @@
                 const label = document.createElement('label');
                 label.className = 'block text-xs font-semibold text-gray-700';
                 label.textContent = tf.label || 'Input';
+                const rawBindKey = tf.dataBinding ? tf.dataBinding.replace('/intake/', '') : '';
+                const bindKey = isSafeKey(rawBindKey) ? rawBindKey : '';
+                const boundContextVal = (bindKey && typeof formContextStore[bindKey] === 'string' && formContextStore[bindKey])
+                    ? formContextStore[bindKey]
+                    : null;
                 
                 const isBrowseField = tf.allowBrowse || tf.dataBinding?.includes('welcome_packet_url') || tf.dataBinding?.includes('demo_guidelines_url');
 
                 if (isBrowseField && !tf.multiline) {
-                    const bindKey = tf.dataBinding ? tf.dataBinding.replace('/intake/', '') : 'file_url';
+                    const effectiveKey = bindKey || 'file_url';
+                    const initialVal = boundContextVal || tf.value || tf.initialValue || null;
                     const container = document.createElement('div');
                     container.className = 'mt-1.5 space-y-3 bg-gradient-to-b from-gray-50/90 to-blue-50/20 p-4 rounded-3xl border border-gray-200 shadow-md';
 
@@ -613,14 +967,17 @@
                             `;
                         }
                     };
-                    updateDropZoneUI(tf.value || tf.initialValue || null);
+                    updateDropZoneUI(initialVal);
 
                     hiddenFileInput.addEventListener('change', (e) => {
                         if (e.target.files && e.target.files.length > 0) {
                             const file = e.target.files[0];
                             const fileUrl = `file://local-machine-upload/${file.name}`;
                             input.value = fileUrl;
-                            formContextStore[bindKey] = fileUrl;
+                            if (isSafeKey(effectiveKey)) {
+                                formContextStore[effectiveKey] = fileUrl;
+                                persistSessionToLocalStorage();
+                            }
                             updateDropZoneUI(file.name);
                         }
                     });
@@ -645,7 +1002,10 @@
                             const file = e.dataTransfer.files[0];
                             const fileUrl = `file://local-machine-upload/${file.name}`;
                             input.value = fileUrl;
-                            formContextStore[bindKey] = fileUrl;
+                            if (isSafeKey(effectiveKey)) {
+                                formContextStore[effectiveKey] = fileUrl;
+                                persistSessionToLocalStorage();
+                            }
                             updateDropZoneUI(file.name);
                         }
                     });
@@ -662,11 +1022,15 @@
                     
                     const input = document.createElement('input');
                     input.type = 'text';
+                    if (effectiveKey) input.setAttribute('data-bind-key', effectiveKey);
                     input.className = 'flex-1 bg-white border border-gray-300 rounded-xl px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono text-gray-800 transition shadow-inner';
                     input.placeholder = tf.placeholder || 'Paste Drive link (https://docs.google.com/...) or go-link...';
-                    if (tf.value || tf.initialValue) input.value = tf.value || tf.initialValue;
+                    if (initialVal) input.value = initialVal;
                     input.addEventListener('input', (e) => {
-                        formContextStore[bindKey] = e.target.value;
+                        if (isSafeKey(effectiveKey)) {
+                            formContextStore[effectiveKey] = e.target.value;
+                            persistSessionToLocalStorage();
+                        }
                         if (e.target.value.trim()) {
                             updateDropZoneUI(e.target.value.trim().split('/').pop() || 'URL Linked');
                         } else {
@@ -693,18 +1057,21 @@
                     input = document.createElement('input');
                     input.type = 'text';
                 }
+                if (bindKey) input.setAttribute('data-bind-key', bindKey);
                 input.className = 'w-full bg-gray-50 border border-gray-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition';
                 input.placeholder = tf.placeholder || '';
-                if (tf.value || tf.initialValue) {
+                if (boundContextVal) {
+                    input.value = boundContextVal;
+                } else if (tf.value || tf.initialValue) {
                     input.value = tf.value || tf.initialValue;
                 } else if (tf.multiline && tf.placeholder && (tf.placeholder.includes('\n') || tf.placeholder.length > 80)) {
                     input.value = tf.placeholder;
                 }
                 
-                if (tf.dataBinding) {
-                    const bindKey = tf.dataBinding.replace('/intake/', '');
+                if (bindKey) {
                     input.addEventListener('input', (e) => {
                         formContextStore[bindKey] = e.target.value;
+                        persistSessionToLocalStorage();
                     });
                 }
 
@@ -771,7 +1138,7 @@
                 const button = document.createElement('button');
                 button.className = 'w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm py-3 px-6 rounded-xl shadow-md transition transform active:scale-[0.99] flex items-center justify-center space-x-2 mt-3';
                 button.innerHTML = `<span>${escapeHtml(btn.label || 'Submit')}</span> <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7l5 5m0 0l-5 5m5-5H6"></path></svg>`;
-                if (btn.action && btn.action.eventId) {
+                if (btn.action && typeof btn.action === 'object' && btn.action.eventId) {
                     button.addEventListener('click', () => {
                         const isCnap = (document.body.innerText || '').includes('Cloud-Native') || (document.body.innerText || '').includes('CNAP');
                         if (btn.action.eventId === 'download_report') {

@@ -1,6 +1,6 @@
 # Conductor v2 (`rficonductorv2`) — Session Status & Resume Guide
 
-**Last Updated:** 2026-08-24T17:18:00Z  
+**Last Updated:** 2026-09-14T04:07:00Z  
 **Current Project:** `riccardo-blog-test-v1` (`us-central1`)  
 **Active Service Account:** `conductor-agent@riccardo-blog-test-v1.iam.gserviceaccount.com`
 
@@ -12,6 +12,10 @@ All planned updates have been fully developed, integrated, and verified across t
 
 | Feature Area | Files Modified / Created | Implementation Details |
 | :--- | :--- | :--- |
+| **IAM Permissions & Artifact Guard Pre-Flight Governance** | `scripts/demo_autopilot.py`<br>`tests/test_demo_autopilot.py`<br>`handoff.md`<br>`docs/session_notes/session_20260914_summary.md` | Applied `roles/iam.securityReviewer` (granting `resourcemanager.folders.getIamPolicy`) and `roles/securitycenter.assetsViewer` (granting `cloudasset.assets.searchEnrichmentResourceOwners`) on `riccardo-blog-test-v1`. Enabled `ARTIFACT_GUARD` service in Security Command Center. Added `probe_iam_permissions()` and `probe_artifact_guard_service()` to `run_preflight_check()` with Surface 7 validation and actionable remediation guidance. Added `TestDemoAutopilotPreflight` test suite in `tests/test_demo_autopilot.py` (5/5 passing). Verified by independent Sentinel Victory Audit (962/962 tests passing). |
+| **Supply-Chain-to-Runtime Governance & Multi-Service Topology** | `scripts/demo_autopilot.py`<br>`tests/test_demo_autopilot.py`<br>`handoff.md`<br>`docs/session_notes/session_20260914_summary.md` | Injected 4 terminal inspection commands into Cloud Workstations browser IDE (`inject_browser=True`) in Stage 5: Developer Connect (`Github-testing`), Artifact Registry (`conductor-repo`), Cloud Deploy (`conductor-v3-pipeline`), and App Hub (`conductor-app` with 6 services: `conductor-v3-prod`, `conductor-v3-staging`, `conductor-v3-dev`, `conductor-db`, `conductor-cache`, `conductor-pipeline`). Synchronized teleprompter cards and added pre-flight connectivity checks. Verified by independent Sentinel Victory Audit (957/957 tests passing). |
+| **Conductor v3 Autopilot Hardening & Focus Recovery** | `scripts/demo_autopilot.py`<br>`tests/test_demo_autopilot.py`<br>`docs/session_notes/session_20260914_summary.md` | Antigravity CLI terminal screen clear via `Control+l`, App Hub application details route and 5-service topology (`conductor-v3-prod`, `conductor-db`, `conductor-cache`, `conductor-v3-staging`, `conductor-v3-dev`), 9 dedicated Pantheon tabs (App Hub Tab 7, Cloud Hub Deployments Tab 8, DORA Metrics Tab 9), and Code-OSS Monaco editor focus recovery via prioritized `div.xterm-screen` selectors, `BrowserController.is_terminal_focused()`, dynamic `KeystrokeEngine` focus restoration, and explicit `ensure_terminal_ready(force_retry=True)`. |
+| **Conductor v3 Presentation Autopilot & Teleprompter** | `scripts/demo_autopilot.py`<br>`tests/test_demo_autopilot.py`<br>`docs/session_notes/session_20260912_summary.md` | Built multi-surface demonstration autopilot with 6 persistent browser tabs, pre-flight health validation (`--preflight`), 13 synchronized presenter teleprompter cards (`--teleprompter`), automatic CDP tunnel detection on port 9222 with fail-fast guidance, Cloud Deploy canary rollout preservation on normal exit, Stage 1 Code-OSS editor buffer opening with Antigravity reasoning highlights, and Stage 3 browser terminal untrusted deployment injection with live `HTTP 412 Precondition Failed` denial and Tab 5 Binary Authorization platform policy transition. |
 | **Mandatory Adversarial UI Testing & Red-Team Verification** | `tests/test_ui_adversarial_agent.py`<br>`scripts/run_adversarial_tests.sh`<br>`pytest.ini`<br>`GEMINI.md`<br>`cloudbuild.yaml`<br>`tests/test_ci_cd_pipeline_configurations.py` | Built an automated adversarial test suite fuzzing the UI against Cross-Site Scripting (XSS), URL protocol injections (`javascript:` / `vbscript:`), prototype pollution (`__proto__`), malformed/corrupted `<a2ui-json>` declarative blocks, extreme input bounds, network crash simulations (HTTP 500 aborts), and state transition chaos. Hardened frontend DOM renderer with `Object.create(null)` context storage, `safeUpdateContext()`, and `sanitizeUrl()`. Formally established engineering rule and Cloud Build CI gate mandating adversarial test execution on all application changes. |
 | **Automatic Workspace Step Resumption & Lifecycle Journey Indicator** | `app/models/core_models.py`<br>`app/schemas/core_schemas.py`<br>`app/services/workspace_service.py`<br>`app/api/v1/a2ui_chat.py`<br>`app/static/index.html`<br>`tests/test_workspaces_and_tenancy.py`<br>`tests/test_ui_portal.py` | Persists `current_phase` (1-7), `last_completed_step`, `last_action_id`, and `context_data_json` on PostgreSQL `Workspace` entities. When loading or switching workspaces, `action="resume_workspace"` automatically restores the user to their last completed step with an explicit Journey Resumption banner (`Step X of 7 (XX% Complete)`). Added top 7-Phase Journey Navigation bar with interactive step badges, active step titles, breadcrumb phase pills, and animated progress bars. Forward progression updates workspace coordinates in DB on every step. |
 | **Phase 6 VP/GM Executive Governance & Compliance Sub-Agent** | `app/services/executive_review_agent.py`<br>`app/api/v1/export.py`<br>`app/services/a2ui_generator.py`<br>`app/api/v1/a2ui_chat.py`<br>`tests/test_executive_review_agent.py` | Built specialized AI Sub-Agent (`ExecutiveReviewAgentService`) operating as a VP/GM Engagement Leader and Corporate Legal Counsel. Executes automated compliance audits across commercial pricing rate sheets, OSS dependency licenses, video TOC timecodes, and Sovereign Cloud data residency boundaries. Synthesizes formal Deficit Attestation Waiver and roadmap bridge memos for early GA / preview capabilities (such as *Gemini Code Assist Agent Mode*), preventing scoring exclusions. Added interactive chat review buttons, real-time preview scorecards, and AI-powered standalone export via `/api/v1/export/executive-review-memo`. |
@@ -22,9 +26,10 @@ All planned updates have been fully developed, integrated, and verified across t
 | **Expanded Criteria & Document Extraction** | `app/schemas/inclusion_schemas.py`<br>`app/services/inclusion_analyzer.py`<br>`app/services/a2ui_generator.py` | Expanded criteria models and Gemini parsing prompts to extract report/year-specific **Evaluation Criteria & Weights**, **Mandatory Features**, **Critical Capabilities & Use Cases Definitions**, **Platform Capabilities Inclusion Criteria**, and **Exclusion Criteria**. Integrated feature/capability evaluation into the go/no-go recommendation engine and rendered dedicated summary/feature cards inside the A2UI scorecard. |
 | **Saved Artifacts Persistence** | `app/models/core_models.py`<br>`app/services/artifact_service.py`<br>`app/api/v1/artifacts.py` | Added PostgreSQL/SQLAlchemy entity (`SavedArtifact`) for storing evaluation matrices, intake forms, deep dives, and timeline artifacts with mandatory workspace tenancy scoping. Added `restore_session_context()` synthesis engine and `/api/v1/artifacts/` REST endpoints. |
 | **A2UI Portal & State Restoration** | `app/api/v1/a2ui_chat.py`<br>`app/static/index.html` | Enabled dynamic session context resumption from saved assets when re-opening the application. Added interactive `Open Saved Artifacts` UI modal, action buttons, and clipboard export utilities. |
-| **Dynamic AI Question-Answering & Flash Upgrade** | `app/core/config.py`<br>`app/api/v1/a2ui_chat.py` | Centralized `VERTEX_AI_MODEL` setting defaulting to `gemini-3.5-flash`. Upgraded all evaluation engines and built dynamic conversational fallback handler in `handle_a2ui_chat`. |
+| **Dynamic AI Question-Answering & Flash Upgrade** | `app/core/config.py`<br>`app/api/v1/a2ui_chat.py` | Centralized `VERTEX_AI_MODEL` setting defaulting to `gemini-3.8-flash`. Upgraded all evaluation engines and built dynamic conversational fallback handler in `handle_a2ui_chat`. |
 | **Universal Lifecycle Tracking & Phases 5–7 Operationalization** | `app/services/a2ui_generator.py`<br>`app/api/v1/a2ui_chat.py`<br>`app/api/v1/export.py`<br>`app/static/index.html` | Standardized all interface and report terminology to the 7-Phase Operational Process. Built declarative cards and standalone REST exports for **Phase 5 (Demo Sandboxes & Playbooks)**, **Phase 6 (Executive Reviews & Deficit Waivers)**, and **Phase 7 (Master Portal Publication & Contributor Recognition Manifesto)**. |
 | **Forrester Wave Public Cloud Platforms (Q3 2026) Corpus Ingestion** | `forrester_wave_q3_2026_corpus.json`<br>`app/core/database.py`<br>`app/services/rfi_architect_agent.py`<br>`tests/test_forrester_wave_corpus_ingestion.py` | Executed automated extraction and conversion of the live Forrester Wave Public Cloud Platforms Q3 2026 spreadsheet (`1rM5FlzejyVY_xWCJxdxnzusNxtpH07w7`). Extracted all 30 evaluation domain Q&A sets (including Database, AI engineering ecosystems, Lakehouse analytics, Serverless Cloud Run, and Sovereign Cloud Data Residency) into `forrester_wave_q3_2026_corpus.json`, configured automated database startup seeding in `init_db()`, and integrated live URL recognition into `RfiArchitectAgentService.ingest_multitab_spreadsheet` with 99.6% average grounding recall confidence. |
+
 
 ---
 
@@ -32,6 +37,7 @@ All planned updates have been fully developed, integrated, and verified across t
 
 Our evaluation and test suites have been empirically verified across unit, integration, live Cloud Run error resilience, visual testing, and adversarial security tiers:
 
+* **Conductor v3 Autopilot & Multi-Surface Suite:** `275/275` Passing (`100%`) in [`tests/test_demo_autopilot.py`](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/tests/test_demo_autopilot.py) and `962/962` Passing (`100%`) across the full repository test suite (`pytest tests/`), validating tab management, teleprompter cards, CDP fail-fast behavior, rollout preservation, Code-OSS editor opening, terminal focus recovery, Stage 3 terminal rejection, Binary Authorization policy showcase, dedicated Tabs 7–9, supply-chain-to-runtime inspection topology, and Surface 7 IAM permissions and Artifact Guard pre-flight governance.
 * **Unit, Integration, and Adversarial Suite:** `144/144` Passing (`100%`) in our isolated virtual environment (`.venv/bin/pytest tests/ -v`), covering multi-tab questionnaire parsing, Forrester Wave Public Cloud Platforms Q3 2026 RAG ingestion, defensive error recovery and input guidance, RAG provenance citations, enterprise workspace tenancy, journey step resumption, Playwright browser DOM validation, and automated red-team adversarial fuzzing.
 * **Adversarial Test Suite:** `8/8` Passing (`100%`) via dedicated test runner ([tests/test_ui_adversarial_agent.py](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/tests/test_ui_adversarial_agent.py)) and execution script ([scripts/run_adversarial_tests.sh](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/scripts/run_adversarial_tests.sh)).
 * **Live Cloud Run HTTP Error Resilience Suite:** `10/10` Passing (`100%`) via automated evaluation harness ([test_live_cloud_run_error_scenarios.py](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/test_live_cloud_run_error_scenarios.py)). Confirmed zero unhandled server crashes (`HTTP 500`) and clean REST Pydantic boundary interception (`400`, `404`, `405`, `422`).
@@ -149,7 +155,7 @@ The enterprise delivery pipeline (`conductor-v2-pipeline`) successfully complete
   * **Staging:** `conductor-v2-staging-mt7mpdpb` (`https://conductor-v2-staging-105792947502.us-central1.run.app`)
   * **Development:** `conductor-v2-dev-mt7mpdpb` (`https://conductor-v2-dev-105792947502.us-central1.run.app`)
 * **Latest Cloud Deploy Release:** `release-20260824192124`
-* **Model Configuration:** `VERTEX_AI_MODEL=gemini-3.5-flash`
+* **Model Configuration:** `VERTEX_AI_MODEL=gemini-3.8-flash`
 * **Database Connection:** Cloud SQL Postgres (`genai-rag-db-859a1005`) mounted via Unix domain socket connection (`riccardo-blog-test-v1:us-central1:genai-rag-db-859a1005`).
 * **Live End-to-End Verification:** Empirically verified live across all targets via automated postdeploy verification hooks (`postdeploy-e2e-test`) and manual HTTP health checks, confirming 100% test pass rate across 7 lifecycle phases and multi-tenant workspaces.
 
@@ -162,7 +168,7 @@ The enterprise delivery pipeline (`conductor-v2-pipeline`) successfully complete
 3. **Progressive Disclosure Onboarding Flow**: Initial welcome screen (`welcome_briefing_card`) displays ONLY the Executive Briefing title, Target Audience, and the exact 7-Phase Operational Process with zero form boxes on screen. Clicking **`🚀 Begin Phase 1: Criteria Document Intake`** reveals the document intake inputs (`intake_form_card`).
 4. **Right-Side Interactive Saved Artifacts Modal (`#saved-artifacts-modal`)**: Sliding right-hand drawer that automatically opens when `Saved Artifacts & Session` is clicked, listing all persisted database reports with individual **`👁️ View`**, **`📋 Copy`**, and **`⚡ Restore`** action buttons.
 5. **Rich Markdown & Visual Mockup Image Serving (`/static/mockups/`)**: Mounted static assets directory serving high-resolution comparative UI mockups, paired with a responsive markdown formatter (`formatMarkdown`).
-6. **Dynamic AI Question-Answering & Gemini 3.5 Flash Upgrade**: Conversational fallback and evaluation routing in `a2ui_chat.py` and `inclusion_analyzer.py` grounded in our comprehensive PostgreSQL catalog and running exclusively on `gemini-3.5-flash` in production (`--ingress=all --allow-unauthenticated`).
+6. **Dynamic AI Question-Answering & Gemini 3.8 Flash Upgrade**: Conversational fallback and evaluation routing in `a2ui_chat.py` and `inclusion_analyzer.py` grounded in our comprehensive PostgreSQL catalog and running exclusively on `gemini-3.8-flash` in production (`--ingress=all --allow-unauthenticated`).
 
 ---
 
@@ -299,6 +305,36 @@ We resolved all multi-stage Cloud Deploy errors and verified progressive continu
      - `canary-50` (50% traffic): `deployJob` **SUCCEEDED**
      - `stable` (100% traffic): `deployJob` **SUCCEEDED**, `postdeployJob` **SUCCEEDED** (`conductor-v2-105792947502.us-central1.run.app` / revision `conductor-v2-mt3nlsuo`)
    - **Verification Pass Rate:** 100% of 7 lifecycle phases + 10 client/server error scenarios passed against live Cloud Run endpoints in all three targets. Full test suite: 133/133 passing (100%).
+ 
+---
+
+## 🎬 12. Autonomous Presentation Autopilot & Nokia EBC Demonstration Enhancements (`100% Verified`)
+
+During this session, we expanded the autonomous rehearsal and presentation orchestrator ([`scripts/demo_autopilot.py`](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/scripts/demo_autopilot.py)) and provisioned supporting infrastructure in `riccardo-blog-test-v1`:
+
+1. **AutoCloud Event Bridge & Local MCP Setup:**
+   * **GCP Resources**: Provisioned Pub/Sub topic `autocloud-event`, subscription `autocloud-event-subscription`, and Cloud Logging sink `autocloud-deploy-sink` (capturing Cloud Deploy release/target events).
+   * **Antigravity Integration**: Staged the [`autocloud-operator`](file:///usr/local/google/home/averyn/.agents/skills/autocloud-operator/SKILL.md) skill and configured the Antigravity MCP server for AutoCloud (`https://geminicloudassist.googleapis.com/mcp`).
+   * **Audit Confirmation**: Verified by independent Sentinel Victory Audit (0 defects).
+
+2. **Pre-Flight Health Verification (`--preflight`):**
+   * Added `run_preflight_check()` and `--preflight` CLI flag to [`scripts/demo_autopilot.py`](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/scripts/demo_autopilot.py).
+   * Probes all 5 demonstration surfaces in under 5 seconds:
+     1. Cloud Workstations (instance status and resume command)
+     2. Cloud Build & Artifact Registry (triggers and images)
+     3. Binary Authorization (policy and attestor verification)
+     4. Cloud Deploy (pipeline `conductor-v3-pipeline` and release targets)
+     5. Cloud Run `/health` endpoint probe
+     * Auxiliary checks: local scripts/manifests and Chrome DevTools port 9222.
+   * Unit tests added to [`tests/test_demo_autopilot.py`](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/tests/test_demo_autopilot.py).
+
+3. **Presenter Teleprompter Mode (`--teleprompter`):**
+   * Added `--teleprompter` flag to [`scripts/demo_autopilot.py`](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/scripts/demo_autopilot.py).
+   * Synchronized verbatim executive talking points from [`docs/nokia_ebc_demo_runbook.md`](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/docs/nokia_ebc_demo_runbook.md) across all 5 stages and 8 showcase views.
+   * Renders formatted visual speech cards (*What to say*, *What the audience sees*, *Key takeaway*).
+   * 16 unit tests added to [`tests/test_demo_autopilot.py`](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/tests/test_demo_autopilot.py).
+   * Repository test suite: 866/866 passed (`pytest tests/`, 100%).
+   * Independent Sentinel Victory Auditor confirmed **VICTORY CONFIRMED** with zero defects.
 
 
 

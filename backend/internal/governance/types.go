@@ -27,7 +27,7 @@ type GroundingChunk struct {
 type CryptographicProvenance struct {
 	ProvenanceID             string           `json:"provenance_id"`
 	ResponseID               string           `json:"response_id"`
-	ModelVersion             string           `json:"model_version"` // e.g. "gemini-3.5-flash@2026-08"
+	ModelVersion             string           `json:"model_version"` // e.g. "gemini-3.8-flash@2026-10"
 	SystemPromptSHA256       string           `json:"system_prompt_sha256"`
 	SourceChunks             []GroundingChunk `json:"source_chunks"`
 	GroundingConfidenceScore float64          `json:"grounding_confidence_score"`

@@ -185,7 +185,7 @@ func TestCryptographicProvenanceAndHMAC(t *testing.T) {
 
 	prov := engine.StampProvenance(
 		"resp-001",
-		"gemini-3.5-flash@2026-08",
+		"gemini-3.8-flash@2026-10",
 		"System Prompt: Universal Analyst Reasoning",
 		chunks,
 		0.985,

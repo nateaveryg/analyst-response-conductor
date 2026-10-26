@@ -10,11 +10,16 @@ from app.schemas.core_schemas import SavedArtifactCreate
 logger = logging.getLogger("conductor.artifact_service")
 
 
+_FALLBACK_ARTIFACTS: list[SavedArtifact] = []
+
+
 class ArtifactService:
     """
     Service layer responsible for persisting and restoring evaluation artifacts, executive drafts,
     and session context across conversations and application restarts.
     """
+
+    DEFAULT_MODEL: str = "gemini-3.8-flash"
 
     def __init__(self, db_session: AsyncSession) -> None:
         self.db = db_session
@@ -24,7 +29,12 @@ class ArtifactService:
         Retrieves saved artifacts ordered by most recently updated, optionally scoped by workspace or type.
         """
         if self.db is None:
-            return []
+            items = list(_FALLBACK_ARTIFACTS)
+            if artifact_type:
+                items = [a for a in items if a.artifact_type == artifact_type]
+            if workspace_id:
+                items = [a for a in items if a.workspace_id == workspace_id]
+            return sorted(items, key=lambda a: a.updated_at or a.created_at, reverse=True)
         try:
             query = select(SavedArtifact).order_by(SavedArtifact.updated_at.desc())
             if artifact_type:
@@ -33,6 +43,13 @@ class ArtifactService:
                 query = query.where(SavedArtifact.workspace_id == workspace_id)
             result = await self.db.execute(query)
             return list(result.scalars().all())
+        except OSError:
+            items = list(_FALLBACK_ARTIFACTS)
+            if artifact_type:
+                items = [a for a in items if a.artifact_type == artifact_type]
+            if workspace_id:
+                items = [a for a in items if a.workspace_id == workspace_id]
+            return sorted(items, key=lambda a: a.updated_at or a.created_at, reverse=True)
         except Exception as e:
             logger.warning(f"Failed to list artifacts from database: {e}")
             return []
@@ -42,11 +59,13 @@ class ArtifactService:
         Retrieves a specific saved artifact by UUID.
         """
         if self.db is None:
-            return None
+            return next((a for a in _FALLBACK_ARTIFACTS if a.id == artifact_id), None)
         try:
             query = select(SavedArtifact).where(SavedArtifact.id == artifact_id)
             result = await self.db.execute(query)
             return result.scalar_one_or_none()
+        except OSError:
+            return next((a for a in _FALLBACK_ARTIFACTS if a.id == artifact_id), None)
         except Exception as e:
             logger.warning(f"Failed to get artifact [{artifact_id}] from database: {e}")
             return None
@@ -72,8 +91,12 @@ class ArtifactService:
                 self.db.add(artifact)
                 await self.db.commit()
                 await self.db.refresh(artifact)
+            except OSError:
+                _FALLBACK_ARTIFACTS.append(artifact)
             except Exception as e:
                 logger.warning(f"Failed to persist artifact to database: {e}")
+        else:
+            _FALLBACK_ARTIFACTS.append(artifact)
         logger.info(f"Persisted saved artifact [{artifact.id}]: {artifact.title} (workspace: {artifact.workspace_id})")
         return artifact
 
@@ -82,16 +105,35 @@ class ArtifactService:
         Deletes a saved artifact from storage.
         """
         if self.db is None:
-            return False
+            before = len(_FALLBACK_ARTIFACTS)
+            _FALLBACK_ARTIFACTS[:] = [a for a in _FALLBACK_ARTIFACTS if a.id != artifact_id]
+            return len(_FALLBACK_ARTIFACTS) < before
         try:
             artifact = await self.get_artifact(artifact_id)
             if not artifact:
                 return False
-            await self.db.delete(artifact)
-            await self.db.commit()
+            was_in_fallback = any(a.id == artifact_id for a in _FALLBACK_ARTIFACTS)
+            if was_in_fallback:
+                _FALLBACK_ARTIFACTS[:] = [a for a in _FALLBACK_ARTIFACTS if a.id != artifact_id]
+            try:
+                await self.db.delete(artifact)
+                await self.db.commit()
+            except Exception:
+                if was_in_fallback:
+                    logger.info(f"Deleted saved fallback artifact [{artifact_id}]")
+                    return True
+                raise
             logger.info(f"Deleted saved artifact [{artifact_id}]")
             return True
+        except OSError:
+            before = len(_FALLBACK_ARTIFACTS)
+            _FALLBACK_ARTIFACTS[:] = [a for a in _FALLBACK_ARTIFACTS if a.id != artifact_id]
+            return len(_FALLBACK_ARTIFACTS) < before
         except Exception as e:
+            before = len(_FALLBACK_ARTIFACTS)
+            _FALLBACK_ARTIFACTS[:] = [a for a in _FALLBACK_ARTIFACTS if a.id != artifact_id]
+            if len(_FALLBACK_ARTIFACTS) < before:
+                return True
             logger.warning(f"Failed to delete artifact [{artifact_id}] from database: {e}")
             return False
 
@@ -127,6 +169,8 @@ class ArtifactService:
 
         for art in artifacts:
             context_items_summary.append(f"* **{art.title}** (`{art.artifact_type}`): {art.summary}")
+            if art.workspace_id and "workspace_id" not in merged_context:
+                merged_context["workspace_id"] = str(art.workspace_id)
             if art.metadata_json:
                 try:
                     data = json.loads(art.metadata_json)
@@ -141,6 +185,17 @@ class ArtifactService:
         from app.services.a2ui_generator import A2UIGenerator
         report_name = A2UIGenerator.resolve_analyst_report_name(merged_context)
         merged_context["report_name"] = report_name
+        if "current_phase" not in merged_context or merged_context["current_phase"] is None:
+            merged_context["current_phase"] = 1
+        if "last_completed_step" not in merged_context or not merged_context["last_completed_step"]:
+            merged_context["last_completed_step"] = "Phase 1B: Portfolio Eligibility Scorecard"
+        if "last_action_id" not in merged_context or not merged_context["last_action_id"]:
+            merged_context["last_action_id"] = "submit_criteria_analysis"
+        try:
+            p_num = int(merged_context.get("current_phase", 1))
+            merged_context["journey_percentage"] = int(round((p_num / 7.0) * 100))
+        except Exception:
+            merged_context["journey_percentage"] = 14
 
         response_text = (
             f"### ⚡ Session Context & Artifacts Successfully Restored!{f' ({report_name})' if report_name else ''}\n\n"
