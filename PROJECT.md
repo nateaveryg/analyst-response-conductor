@@ -60,9 +60,9 @@ A comprehensive, executive-grade Senior Outbound Product Manager (OPM) strategic
 
 ### Runtime & CI/CD Topology (`riccardo-blog-test-v1`, `us-central1`)
 1. **Track 1A – Cloud Run Frontend (`conductor-v3-frontend-pipeline`)**:
-   - Serves Flutter 3.24 WASM UI on Nginx 1.27 Alpine (`< 20 MB`) and proxies `/api/` traffic to `conductor-v3`.
+   - Serves Flutter `3.50.2` / Dart `3.14.2` WASM UI on Nginx 1.27 Alpine (`18.66 MB` compressed, `< 20 MB` gate) and proxies `/api/` traffic to `conductor-v3`.
 2. **Track 1B – Cloud Run Backend (`conductor-v3-pipeline`)**:
-   - Serves Cloud SQL (`pgvector`) CRUD and RAG routes (`/api/v1/workspaces`, `/api/v1/artifacts`, `/api/v1/export`) directly.
+   - Runs Go `1.27.5` (`Distroless` non-root, `v3.3.2`) serving Cloud SQL (`pgvector`) CRUD, A2UI 1.0, model-router telemetry, and RAG routes (`/api/v1/workspaces`, `/api/v1/artifacts`, `/api/v1/export`, `/api/v1/a2ui/v1/*`, `/api/v1/model-router`) directly.
    - Routes agent reasoning requests (`/query`, `/streamQuery`, `/getAgentCard`, `/api/v1/agent-engine/*`) outbound through the Agent Platform Agent Gateway (`AGENT_ENGINE_ENDPOINT_URL`: `https://conductor-gateway-105792947502.us-central1.rep.cloud.google.com`) with `.cloud.google.com` egress allowlisting, `X-Governed-By` loop prevention, and embedded fallback resilience.
 3. **Track 2 – Vertex AI Agent Engine & Agent Gateway (`conductor-agent-engine-pipeline`)**:
    - Deploys ADK Go (`adkgo v2.3.0`) agents and synchronizes `infra/gateway/route_rules.yaml` via `infra/gateway/deploy_gateway.py --env <tier>` across:
@@ -202,3 +202,67 @@ End-to-end architectural intent remediation, foundation model upgrade to `gemini
 - `backend/internal/` & `infra/`: Go backend config, Agent Engine client, provenance engine (`gemini-3.8-flash` / `gemini-3.8-flash@2026-10`), and Cloud Run / Terraform manifests
 - `scripts/run_three_cycle_browser_evaluation.py` & `docs/THREE_CYCLE_APP_REVIEW_AND_REFINEMENT_REPORT.md`: 3-cycle automated Playwright browser evaluation harness, cycle screenshot artifacts, and engineering report
 - `tests/`: Unit, integration, Playwright UI (`tests/test_ui_portal.py`), and adversarial UI (`tests/test_ui_adversarial_agent.py`) verification suites
+
+
+---
+
+# Project (r8): A2UI 1.0 unification, Gemini 4 model router, toolchain modernization, and live production verification
+
+## Architecture
+Unifies Conductor v2 (Python FastAPI + HTML portal) and Conductor v3 (Go `1.27.5` Cloud Run BFF + Flutter `3.50.2` / Dart `3.14.2` WASM frontend) on official **A2UI 1.0** and **A2A JSON-RPC** contracts, adds a centralized 15-role **Gemini 4 Model Router** (`standard` and `long_ga_only` policies) backed by a unified `google-genai` SDK adapter, hardens authentication and attestation boundaries, modernizes Go, Flutter, and Dart toolchains off EOL base images, deploys to production via Cloud Build and Cloud Deploy, and validates the live application with Playwright.
+
+### Components and data flow
+1. **Centralized Gemini 4 model router and `google-genai` adapter (`app/core/model_router.py`, `app/core/genai_client.py`, `backend/internal/services/a2ui_v1.go`, `backend/internal/rag/embedding.go`)**:
+   - Routes all 15 sub-agent roles across Phases 1 through 7 to tailored Gemini 4 models (`gemini-4-hydrogen`, `gemini-4-neon`, `gemini-4-carbon`, `gemini-3.5-flash-lite`, `gemini-decision-1`, `gemini-embedding-2`, and `deterministic`), with `MODEL_LIFECYCLE_POLICY=long_ga_only` switching frontier roles to `gemini-4-argon` and high-volume roles to `gemini-3.5-flash-lite` (12-month Long-Term GA and 0-day ZDR).
+   - Provides `VertexGenAIProvider` (with live structured `evaluate_decisions()`), `MockGenAIProvider`, and mirrored 768-d semantic unit vectors in Python and Go.
+2. **Unified A2UI 1.0 and A2A protocol layer (`app/services/a2ui_v1.py`, `backend/internal/services/a2ui_v1.go`, `app/main.py`, `backend/internal/api/a2ui_handler.go`, `app/static/index.html`, `frontend/lib/`)**:
+   - Compiles surfaces to A2UI 1.0 envelopes (`createSurface`, `updateComponents`, `updateDataModel`, `userAction`) under catalog `a2ui.org:standard_catalog_1_0_0`, exposing `/api/v1/a2ui/v1/action`, `/api/v1/a2ui/v1/catalog`, `/api/v1/model-router`, and `/api/v1/a2a` (JSON-RPC 2.0).
+   - Hardens security: cryptographic Cloud IAP JWT verification on `/api/v1/workspaces` and `/api/v1/a2a`, fail-closed production guardrails rejecting default `SECURITY_SECRET_KEY` and silent `GENAI_MOCK_MODE`, full-payload HMAC-SHA256 Phase 6 attestations, Go BFF `10 MiB` `io.LimitReader` + `4xx` denial propagation + Model Armor output handling + `safeMapString`, and Web `Row` cycle/depth guards.
+3. **Toolchain modernization, production rollout, and Playwright audit (`Dockerfile.v3`, `Dockerfile.frontend`, `cloudbuild-*.yaml`, `skaffold-v3.yaml`, `infra/cloudrun/service-frontend-*.yaml`, `.gcloudignore`)**:
+   - Upgrades Go to **`1.27.5`** across backend, Agent Engine ADK v2, CI, and workstations, and upgrades Flutter to **`3.50.2`** / Dart **`3.14.2`** via SHA-256-verified official archive on `debian:bookworm-slim` (`18.66 MB` compressed Nginx image `< 20 MB`, `material_ui: ^1.13.0` compatibility bridge, `flutter_markdown_plus: ^1.1.0`, `flutter_riverpod: ^3.5.0`, `pluto_grid: ^8.1.0`, `flutter_lints: ^6.0.0`).
+   - Aligns Cloud Run `agent-identity` annotations on frontend manifests, adds dynamic `python3` lookup in `skaffold-v3.yaml`, anchors `/build/` in `.gcloudignore`, deploys `release-v3-0c2d45a-r2` and `release-fe-0c2d45a` to 100% production, pushes PR branch `feat/a2ui-v1-gemini4-toolchains` via Developer Connect Account Connector `code-assist-github-m9j0w4sc`, and executes a live Playwright and API audit documenting 9 prioritized follow-up improvements.
+
+## Feature inventory (r8)
+| # | Feature | Description | Milestone | Source |
+| :--- | :--- | :--- | :---: | :--- |
+| 1 | Centralized 15-role Gemini 4 `ModelRouter` | Per-subagent routing across `standard` and `long_ga_only` policies, thinking levels, confidence escalations, and `GET /api/v1/model-router` | M1 | `9f27282` |
+| 2 | Unified `google-genai` SDK adapter and 768-d semantic mirror | `VertexGenAIProvider`, live `evaluate_decisions()`, `MockGenAIProvider`, and mirrored Python/Go `compute_semantic_unit_vector` | M1 | `9f27282` |
+| 3 | Official A2UI 1.0 and A2A JSON-RPC unification | Dual-runtime A2UI 1.0 compiler/validator/sanitizer, `/api/v1/a2ui/v1/{action,catalog}`, and `/api/v1/a2a` delegation across Web, Go, and Flutter | M1 | `9f27282` |
+| 4 | Fail-closed security and governance hardening | Cryptographic Cloud IAP JWT checks, production `SECURITY_SECRET_KEY`/`GENAI_MOCK_MODE` guardrails, full-payload HMAC-SHA256 waivers, Go `10 MiB` proxy bounds + `4xx` propagation, Web `Row` cycle guard | M1 | `9f27282` |
+| 5 | Go `1.27.5`, Flutter `3.50.2`, and Dart `3.14.2` upgrades | SHA-256-verified official Flutter `3.50.2` archive on `debian:bookworm-slim` (`18.66 MB` < `20 MB`), `material_ui` bridge, `flutter_markdown_plus`, Go `1.27.5` across all services and CI | M1 | `9f27282`, `3dab887` |
+| 6 | Live production Cloud Build, Cloud Deploy, and Developer Connect PR | `release-v3-0c2d45a-r2` and `release-fe-0c2d45a` promoted to 100% production; Cloud Run `agent-identity` annotations and `skaffold-v3.yaml` `python3` fix; PR pushed via `code-assist-github-m9j0w4sc` | M2 | `46ab4f0`, `0c2d45a` |
+| 7 | Live production Playwright and API audit | Verified `124 ms` TTFB, `2.46 s` WASM boot, `0` page errors, `21/22` API checks, Model Armor DLP/SQLi checks, and logged 9 P0–P2 improvement items | M2 | Live verification |
+| 8 | Canonical documentation and ADR-13 updates | Updated architecture blueprint, Dev2Prod pipeline reference, ADR-20261210-13, ADR index, and `PROJECT.md` with changelog appendices | M3 | Documentation sync |
+
+## Milestones (r8)
+| # | Name | Scope | Dependencies | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| M1 | A2UI 1.0 unification, Gemini 4 model router, security hardening, and Go/Flutter/Dart upgrades | Features 1–5 (`9f27282`, `3dab887`; `603` offline Pytest, `5/5` Go packages, `6/6` Flutter tests) | `r7` (`eb58ee3`) | DONE |
+| M2 | Pre-built Cloud Build and Cloud Deploy rollout, Developer Connect PR, and live Playwright audit | Features 6–7 (`46ab4f0`, `0c2d45a`; builds `42c61505` & `52d6c8e6`; releases `release-v3-0c2d45a-r2` & `release-fe-0c2d45a`) | M1 | DONE |
+| M3 | Architecture, pipeline, ADR-13, and changelog documentation update | Feature 8 (`ANALYST_RESPONSE_AGENT_ARCHITECTURE.md`, `DEV2PROD_PIPELINE_REFERENCE.md`, `docs/adr/ADR-20261210-13-...md`, `docs/adr/README.md`, `PROJECT.md`) | M2 | DONE |
+
+## Interface contracts (r8)
+* **Production Frontend URL:** `https://conductor-v3-frontend-prod-4izasuhqpq-uc.a.run.app` (`conductor-v3-frontend:3dab887`, `18.66 MB` compressed)
+* **Production Backend BFF URL:** `https://conductor-v3-prod-4izasuhqpq-uc.a.run.app` (`conductor-v3:3dab887`, Go `1.27.5`, `v3.3.2`)
+* **New API Endpoints:** `GET /api/v1/model-router`, `GET /api/v1/a2ui/v1/catalog`, `POST /api/v1/a2ui/v1/action`, `POST /api/v1/a2a`
+* **Developer Connect PR Branch:** `feat/a2ui-v1-gemini4-toolchains` via `code-assist-github-m9j0w4sc`
+* **ADR Record:** `docs/adr/ADR-20261210-13-a2ui-v1-gemini4-model-router-and-toolchain-modernization.md`
+
+## Code layout (r8)
+* `app/core/model_router.py`, `app/core/genai_client.py`: Centralized 15-role Gemini 4 router and unified `google-genai` SDK adapter
+* `app/services/a2ui_v1.py`, `backend/internal/services/a2ui_v1.go`: Python and Go A2UI 1.0 compilers, validators, and catalog definitions
+* `backend/internal/api/a2ui_handler.go`, `backend/internal/rag/embedding.go`: Go BFF unified proxy hardening and 768-d semantic vector mirror
+* `frontend/`: Flutter `3.50.2` / Dart `3.14.2` WASM client (`pubspec.yaml`, `analysis_options.yaml`, `lib/`, `test/`)
+* `Dockerfile.v3`, `Dockerfile.frontend`, `cloudbuild-v3.yaml`, `cloudbuild-frontend.yaml`, `cloudbuild-agent-engine.yaml`, `skaffold-v3.yaml`, `.gcloudignore`, `infra/cloudrun/service-frontend-*.yaml`: Modernized build, identity, and deployment manifests
+* `tests/test_model_router_and_a2ui_v1.py`, `tests/test_frontend_governance.py`, `tests/test_ui_adversarial_agent.py`: Regression, governance, and security test suites
+
+---
+
+## Appendix: Change log
+
+| Date | Release / commit | Summary of changes |
+| :--- | :--- | :--- |
+| **2026-12-10** | `r8` (`9f27282`..`0c2d45a` + docs) | Unified v2 and v3 on A2UI 1.0 and A2A JSON-RPC; introduced 15-role Gemini 4 `ModelRouter` and `google-genai` adapter; hardened Cloud IAP JWT, HMAC-SHA256 attestations, and proxy bounds; upgraded Go to `1.27.5`, Flutter to `3.50.2`, and Dart to `3.14.2`; promoted `release-v3-0c2d45a-r2` and `release-fe-0c2d45a` to 100% production; pushed PR branch `feat/a2ui-v1-gemini4-toolchains` via Developer Connect; completed live Playwright audit and updated canonical docs + ADR-13. |
+| **2026-10-26** | `r7` (`eb58ee3`) | Completed 3-cycle intent audit, upgraded runtime models to `gemini-3.8-flash`, wired Phase 1 through 4 sub-agents, added interactive 7-phase journey bar and one-click session resumption, and enforced `READ_ONLY_EXECUTIVE` workspace RBAC. |
+| **2026-10-05** | `r6` | Delivered 64-slide Cloudstyle v5 presentation, 11-slide CAB Opening Keynote, Optimize CUJ 7 diagram, and adversarial slide verification suite. |
+| **2026-09-17 – 2026-10-01** | v3 Option A & ASDLC brief | Documented Option A Backend-to-Agent Gateway runtime wiring (`conductor-v3-frontend-pipeline`, `conductor-v3-pipeline`, `conductor-agent-engine-pipeline`) and published the Senior OPM ASDLC Software Deployment Differentiation brief. |

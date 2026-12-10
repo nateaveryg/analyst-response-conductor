@@ -1,81 +1,89 @@
-# Google Cloud Dev2Prod CI/CD Pipeline: Architecture, Workflow & Complete Manifest Dossier
+# Google Cloud Dev2Prod CI/CD pipeline: Architecture, workflow, and manifest reference
 
-**Target Application:** Analyst Response Agent (`rficonductorv2` / Conductor v2)  
-**Target Platform:** Google Cloud Run (Serverless GPU / AI Container Workload)  
-**Pipeline Components:** Google Cloud Build (CI), Google Artifact Registry, Google Cloud Deploy (CD), Headless Playwright (UI Testing), Pytest (Hermetic Unit Testing), Cloud Secret Manager, Cloud SQL for PostgreSQL.
-
----
-
-## 📋 Executive Summary & Pipeline Intent
-
-The **Google Cloud Dev2Prod (Development-to-Production)** CI/CD pipeline provides a fully automated, declarative, and secure delivery lifecycle for the **Analyst Response Agent (ARA)**. It establishes an enterprise-grade GitOps release cadence that guarantees:
-
-1. **Hermetic Pre-Commit Verification (Zero Flaky Builds):** Every commit automatically executes both backend unit/integration tests and headless browser UI tests inside an isolated Playwright container before container compilation begins.
-2. **Immutable Artifact Registry Management:** All container images are built via Google Cloud Build, tagged with immutable Git commit SHAs (`$COMMIT_SHA`), and pushed to Google Artifact Registry (`pkg.dev`) where automated vulnerability analysis (Container Analysis / SLSA provenance) is performed.
-3. **Multi-Stage Progressive Delivery (`dev` ➔ `staging` ➔ `prod`):** Releases progress through structured delivery stages managed by **Google Cloud Deploy**, supporting environment-specific parameter overrides without modifying base container images.
-4. **Automated Post-Deployment Verification Hooks:** Following every deployment, Cloud Deploy invokes automated synthetic verification runners that test the newly deployed Cloud Run target revision against live end-to-end user journeys and defensive error interception before routing full traffic.
-5. **Canary Rollout Strategy & Protected Production Gates:** Production releases enforce an explicit manual approval gate (`requireApproval: true`) and execute progressive Canary traffic shifting (`25% ➔ 50% ➔ 100%`) with automatic traffic control.
+**Target application:** Analyst Response Agent (`rficonductorv2` / unified Conductor v2 and v3)  
+**Target platform:** Google Cloud Run (Go `1.27.5` BFF + Flutter `3.50.2` WASM Nginx frontend) and Vertex AI Agent Engine (Go `1.27.5` ADK v2)  
+**Last updated:** 2026-12-10  
+**Pipeline components:** Developer Connect Git Proxy, Google Cloud Build (CI), Syft SPDX 2.3 SBOM, Google Artifact Registry, Binary Authorization (SLSA Level 3), Google Cloud Deploy (CD), Headless Playwright, Pytest, Go `1.27.5`, Flutter `3.50.2`, Cloud Secret Manager, and Cloud SQL for PostgreSQL.
 
 ---
 
-## 🏗️ End-to-End Architectural Flow
+## Executive summary and pipeline intent
+
+The **Google Cloud Dev2Prod (Development-to-Production)** CI/CD pipeline delivers declarative, verifiable deployments for the **Analyst Response Agent (ARA)**. It enforces five production guarantees across both the decoupled Conductor v3 tracks and the legacy Python v2 track:
+
+1. **Hermetic pre-release verification:** Cloud Build executes Go `1.27.5` unit tests (`go test -mod=vendor`), Flutter `3.50.2` static analysis and tests (`flutter analyze` and `flutter test`), or Python Pytest and Playwright specs before publishing container images.
+2. **Immutable supply-chain provenance:** Images build on pinned, SHA-256-verified toolchains, receive immutable commit tags in Artifact Registry, produce **SPDX 2.3 SBOMs** via `anchore/syft:v1.18.1`, and register **SLSA Level 3** provenance for Binary Authorization.
+3. **Strict image size and security gates:** The decoupled Flutter `3.50.2` / Dart `3.14.2` Nginx container enforces a hard **`< 20 MB` compressed** ceiling (`18.66 MB` measured in production), while the Go BFF runs on `gcr.io/distroless/static-debian12:nonroot`.
+4. **Multi-stage progressive delivery (`dev` -> `staging` -> `prod`):** Cloud Deploy promotes one immutable artifact per pipeline across three tiers, running health, version-marker, Model Armor DLP/SQLi, and canary agent evaluation hooks at every stage.
+5. **Sovereign GitOps delivery:** Pull requests push through a **Developer Connect Account Connector** (`code-assist-github-m9j0w4sc`) with zero personal access tokens or SSH keys stored on disk.
+
+> **What is new (December 10, 2026):** Upgraded all pipelines to **Go `1.27.5`**, **Flutter `3.50.2`**, and **Dart `3.14.2`**; migrated `Dockerfile.frontend` off EOL `ghcr.io/cirruslabs/flutter` onto SHA-256-verified `debian:bookworm-slim`; aligned Cloud Run `agent-identity` SPIFFE annotations on frontend manifests; fixed `skaffold-v3.yaml` `python3` lookup inside `cloud-sdk:slim`; anchored `.gcloudignore` to retain `frontend/build/web/version.json`; and verified full production canary rollouts (`release-v3-0c2d45a-r2` and `release-fe-0c2d45a`).
+
+---
+
+## End-to-end architectural flow (Conductor v3 decoupled tracks)
 
 ```mermaid
 flowchart TD
-    subgraph SCM["Source Code Management (Git)"]
-        GitCommit["Developer / Agent Git Commit\n(Feature Code + Tests)"]
+    subgraph SCM["Sovereign Git delivery (Developer Connect)"]
+        DevConnect["Developer Connect Git Proxy<br>(Account Connector: code-assist-github-m9j0w4sc)<br>PR branch: feat/a2ui-v1-gemini4-toolchains"]
     end
 
-    subgraph CI["Continuous Integration — Google Cloud Build (cloudbuild.yaml)"]
-        Step1["Step 1: Hermetic Testing\n(mcr.microsoft.com/playwright/python)\n• 111 Pytest Backend Tests\n• 5 Headless Playwright UI Tests"]
-        Step2["Step 2: Multi-Stage Container Build\n(Dockerfile -> python:3.11-slim)"]
-        Step3["Step 3: Push to Artifact Registry\n(${REGION}-docker.pkg.dev/...:${COMMIT_SHA})"]
-        Step4["Step 4: Create Cloud Deploy Release\n(gcloud deploy releases create)"]
-        
-        Step1 -->|Pass (100%)| Step2
-        Step2 --> Step3
-        Step3 --> Step4
+    subgraph CI["Continuous integration – Google Cloud Build"]
+        Track1B["Track 1B Backend (cloudbuild-v3.yaml)<br>• Go 1.27.5 tests (go test -mod=vendor)<br>• Dockerfile.v3 -> Distroless nonroot<br>• Syft v1.18.1 SPDX 2.3 SBOM"]
+        Track1A["Track 1A Frontend (cloudbuild-frontend.yaml)<br>• SHA-256 Flutter 3.50.2 / Dart 3.14.2<br>• flutter analyze + flutter test + WASM build<br>• Nginx 1.27 Alpine (< 20 MB gate: 18.66 MB)<br>• Syft v1.18.1 SPDX 2.3 SBOM"]
+        Track2["Track 2 Agent Engine (cloudbuild-agent-engine.yaml)<br>• Go 1.27.5 ADK v2 tests<br>• ADK deployer + Agent Gateway validation"]
     end
 
-    subgraph CD["Continuous Delivery — Google Cloud Deploy (clouddeploy.yaml + skaffold.yaml)"]
-        TargetDev["Target 1: Dev (Cloud Run)\n• Environment: development\n• Hook: Live E2E Verification"]
-        TargetStaging["Target 2: Staging (Cloud Run)\n• Environment: staging\n• Hook: Live E2E Verification"]
-        ApprovalGate{"Manual Approval Gate\n(roles/clouddeploy.approver)"}
-        TargetProd["Target 3: Production (Cloud Run)\n• Environment: production\n• Canary: 25% ➔ 50% ➔ 100%\n• Hook: Live E2E Verification"]
+    subgraph CD["Continuous delivery – Google Cloud Deploy"]
+        TargetDev["Stage 1: dev<br>• Auto rollout + verification probers"]
+        TargetStaging["Stage 2: staging<br>• Auto promote + DLP / SQLi probers"]
+        ApprovalGate{"Manual approval gate<br>(roles/clouddeploy.approver)"}
+        TargetProd["Stage 3: prod<br>• Canary: 25% -> 50% -> 100%<br>• Canary agent evaluation + Model Armor probers"]
 
-        Step4 --> TargetDev
-        TargetDev -->|Auto / CLI Promotion| TargetStaging
+        Track1B --> TargetDev
+        Track1A --> TargetDev
+        Track2 --> TargetDev
+        TargetDev --> TargetStaging
         TargetStaging --> ApprovalGate
         ApprovalGate -->|Approved| TargetProd
     end
 
-    GitCommit --> CI
+    DevConnect --> Track1B
+    DevConnect --> Track1A
+    DevConnect --> Track2
 ```
 
 ---
 
-## 📁 Pipeline File & Directory Inventory
+## Pipeline file and directory inventory
 
-The following files and directories define the complete CI/CD, testing, infrastructure, and deployment framework:
+The following files define the active Conductor v3 pipelines alongside the legacy Python v2 reference pipeline:
 
-| File Path | Component Area | Responsibility |
+| File path | Component area | Responsibility |
 | :--- | :--- | :--- |
-| [`cloudbuild.yaml`](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/cloudbuild.yaml) | **CI Pipeline** | Cloud Build configuration defining the 5-step CI process (Playwright/Pytest test execution, Docker build, Artifact Registry push, and Cloud Deploy release creation). |
-| [`clouddeploy.yaml`](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/clouddeploy.yaml) | **CD Pipeline** | Cloud Deploy specification defining the `conductor-v2-pipeline` delivery pipeline, targets (`dev`, `staging`, `prod`), canary deployment rules, and post-deploy hooks. |
-| [`skaffold.yaml`](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/skaffold.yaml) | **Deployment Config** | Skaffold manifest used by Cloud Deploy for Cloud Run rendering, stage patching profiles (`dev`, `staging`, `prod`), and custom verification actions (`postdeploy-e2e-test`). |
-| [`infra/cloudrun/service.yaml`](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/infra/cloudrun/service.yaml) | **Cloud Run Service** | Declarative Knative/Cloud Run manifest declaring CPU boost, non-throttled instances, Cloud SQL Unix domain socket mounting, Secret Manager bindings, and health probes. |
-| [`infra/ci_cd/run_post_deploy_verification.py`](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/infra/ci_cd/run_post_deploy_verification.py) | **Verification Hook** | Unified Python runner executed by Cloud Deploy post-deploy hooks to execute live E2E and error-handling test suites against dynamic target URLs. |
-| [`infra/deploy_cloud_run.sh`](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/infra/deploy_cloud_run.sh) | **Automation CLI** | Shell automation script supporting both direct deployment and Cloud Deploy release creation via Artifact Registry. |
-| [`infra/DEV2PROD_SETUP.md`](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/infra/DEV2PROD_SETUP.md) | **Setup Guide** | Step-by-step setup documentation covering GCP API activation, Artifact Registry provisioning, and Cloud Build/Deploy IAM roles. |
-| [`infra/iam_permissions.md`](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/infra/iam_permissions.md) | **IAM Posture** | Least-privilege IAM runtime specification for `conductor-agent` Workload Identity on Cloud Run. |
-| [`tests/test_ci_cd_pipeline_configurations.py`](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/tests/test_ci_cd_pipeline_configurations.py) | **Pipeline Tests** | Automated Pytest suite validating YAML schemas, step order, substitutions, and Knative service annotations. |
-| [`tests/test_ui_portal.py`](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/tests/test_ui_portal.py) | **UI Testing** | Headless Playwright test suite validating header rendering, workspace selector, chat interactions, modals, and responsive layouts. |
-| [`requirements.txt`](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/requirements.txt) | **Dependencies** | Python package dependencies, including `playwright`, `pytest`, `fastapi`, `sqlalchemy`, and `opentelemetry`. |
-| [`Dockerfile`](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/Dockerfile) | **Container Build** | Multi-stage Dockerfile compiling C extensions in builder stage and running Uvicorn as non-root user `conductor-runtime`. |
+| [`cloudbuild-v3.yaml`](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/cloudbuild-v3.yaml) | **v3 Backend CI** | Runs Go `1.27.5` tests, builds Distroless `Dockerfile.v3`, generates and loads an SPDX 2.3 SBOM via Syft `v1.18.1`, and creates a `conductor-v3-pipeline` release. |
+| [`Dockerfile.v3`](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/Dockerfile.v3) | **v3 Backend image** | Multi-stage `golang:1.27.5-bookworm` static build copied onto `gcr.io/distroless/static-debian12:nonroot` (`SERVICE_VERSION=3.3.2`). |
+| [`clouddeploy-v3.yaml`](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/clouddeploy-v3.yaml) | **v3 Backend CD** | Defines `conductor-v3-pipeline`, `dev`/`staging`/`prod` Cloud Run targets, and `25% -> 50% -> 100%` production canary stages. |
+| [`skaffold-v3.yaml`](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/skaffold-v3.yaml) | **v3 Backend deploy** | Renders `infra/cloudrun/service-v3.yaml.template` and runs `verify-conductor-v3` plus `verify-agent-evaluation` (with dynamic bundled `python3` resolution). |
+| [`cloudbuild-frontend.yaml`](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/cloudbuild-frontend.yaml) | **v3 Frontend CI** | Builds `Dockerfile.frontend`, enforces the `< 20 MB` compressed ceiling, uploads SPDX 2.3 SBOM, and creates a `conductor-v3-frontend-pipeline` release. |
+| [`Dockerfile.frontend`](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/Dockerfile.frontend) | **v3 Frontend image** | Downloads SHA-256-verified official Flutter `3.50.2` / Dart `3.14.2` on `debian:bookworm-slim`, runs `flutter analyze` + `flutter test` + `--wasm`, strips `.map`/`.symbols`, and serves on `nginx:1.27-alpine-slim`. |
+| [`clouddeploy-frontend.yaml`](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/clouddeploy-frontend.yaml) | **v3 Frontend CD** | Defines `conductor-v3-frontend-pipeline` and progressive `dev` -> `staging` -> `prod` canary delivery for `conductor-v3-frontend`. |
+| [`infra/cloudrun/service-frontend-prod.yaml`](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/infra/cloudrun/service-frontend-prod.yaml) | **Frontend Cloud Run** | Declares `apphub.cloud.google.com/functional-type: agent`, `run.googleapis.com/functional-type: agent`, `identity-type: agent-identity`, and `identity-certificate-enabled: "true"` (mirrored in `dev` and `staging`). |
+| [`cloudbuild-agent-engine.yaml`](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/cloudbuild-agent-engine.yaml) | **Agent Engine CI** | Runs Go `1.27.5` ADK v2 tests, builds `adk-deployer`, validates Agent Gateway route rules, and triggers `conductor-agent-engine-pipeline`. |
+| [`.gcloudignore`](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/.gcloudignore) | **Upload filter** | Anchors `/build/` so Cloud Build uploads retain `frontend/build/web/version.json` for release marker verification. |
+| [`cloudbuild.yaml`](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/cloudbuild.yaml) | **v2 Python CI** | Legacy Python FastAPI pipeline running Pytest and Playwright before building `Dockerfile`. |
+| [`clouddeploy.yaml`](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/clouddeploy.yaml) | **v2 Python CD** | Legacy `conductor-v2-pipeline` delivery definition (`dev`, `staging`, `prod`). |
+| [`skaffold.yaml`](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/skaffold.yaml) | **v2 Deploy config** | Legacy Skaffold manifest for `infra/cloudrun/service.yaml` and `postdeploy-e2e-test`. |
+| [`infra/cloudrun/service.yaml`](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/infra/cloudrun/service.yaml) | **v2 Cloud Run service** | Declarative Knative manifest for the Python FastAPI service with Cloud SQL socket and Secret Manager bindings. |
+| [`tests/test_ci_cd_pipeline_configurations.py`](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/tests/test_ci_cd_pipeline_configurations.py) | **Pipeline tests** | Pytest suite validating YAML schemas, step ordering, substitutions, and service annotations across v2 and v3 pipelines. |
+| [`tests/test_frontend_governance.py`](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/tests/test_frontend_governance.py) | **Frontend governance** | Verifies frontend Cloud Run `agent-identity` annotations and `< 20 MB` build compliance. |
 
 ---
 
-## 📜 Full Text of Pipeline Manifests & Source Files
+## Historical v2 pipeline manifests and source files
+
+> **Note:** Sections 1 through 12 below preserve the original Conductor v2 Python reference manifests for audit traceability. See [Conductor v3 decoupled Dev2Prod pipelines (December 2026)](#conductor-v3-decoupled-dev2prod-pipelines-december-2026) and the [Appendix: Pipeline change log](#appendix-pipeline-change-log) for the active production pipelines.
 
 ---
 
@@ -1175,3 +1183,54 @@ EXPOSE 8080
 # Execute FastAPI via Uvicorn with 2 workers tailored for Cloud Run concurrency
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080", "--workers", "2"]
 ```
+
+---
+
+## Conductor v3 decoupled Dev2Prod pipelines (December 2026)
+
+Conductor v3 separates backend API delivery, Flutter WebAssembly frontend delivery, and Vertex AI Agent Engine delivery into three independent pipelines inside project `riccardo-blog-test-v1` (`us-central1`).
+
+### Track 1A: Flutter `3.50.2` / Dart `3.14.2` frontend (`cloudbuild-frontend.yaml` and `Dockerfile.frontend`)
+* **EOL builder replacement:** `Dockerfile.frontend` replaces the end-of-life Cirrus Labs Flutter container (retired May 1, 2026) with `debian:bookworm-slim` downloading the official `flutter_linux_3.50.2-stable.tar.xz` archive verified against SHA-256 `7a625ddf6a3370342e36e9a8b81092150f02455457ba81a17286e1ad0fd71462`.
+* **In-build quality gates:** Stage 1 runs `flutter pub get`, `flutter analyze` (`0` issues), `flutter test` (`6/6` passing), and `flutter build web --wasm --release`, then deletes `*.map` and `*.symbols` files before copying assets to `nginx:1.27-alpine-slim`.
+* **Size ceiling and version contract:** `verify-image-size` enforces a strict `< 20 MB` compressed ceiling (`18.66 MB` measured in production). `.gcloudignore` anchors `/build/` so `frontend/build/web/version.json` always enters the Cloud Build upload context.
+* **Cloud Run agent identity annotations:** All three manifests (`infra/cloudrun/service-frontend-{dev,staging,prod}.yaml`) declare `apphub.cloud.google.com/functional-type: agent`, `run.googleapis.com/functional-type: agent`, `run.googleapis.com/identity-type: agent-identity`, and `run.googleapis.com/identity-certificate-enabled: "true"`.
+
+### Track 1B: Go `1.27.5` Cloud Run BFF (`cloudbuild-v3.yaml`, `Dockerfile.v3`, and `skaffold-v3.yaml`)
+* **Hermetic Go tests and minimal runtime:** Step 1 executes `go test -mod=vendor -v ./...` on `golang:1.27.5-bookworm`. `Dockerfile.v3` compiles a static binary (`CGO_ENABLED=0`) into `gcr.io/distroless/static-debian12:nonroot` (`SERVICE_VERSION=3.3.2`, `VERIFICATION_MARKER=v3.3.2-verified`).
+* **SBOM and Artifact Analysis:** `anchore/syft:v1.18.1` generates `sbom.spdx.json` (SPDX 2.3), loads it via `gcloud artifacts sbom load`, and archives it to `gs://riccardo-blog-test-v1_cloudbuild/sboms/${BUILD_ID}`.
+* **Canary verification hooks:** `skaffold-v3.yaml` executes `verify-conductor-v3` (health, version marker, Model Armor DLP/SQLi checks) and `verify-agent-evaluation` on production canaries, dynamically locating bundled `python3` inside `gcr.io/google.com/cloudsdktool/cloud-sdk:slim`.
+
+### Track 2: Vertex AI Agent Engine (`cloudbuild-agent-engine.yaml`)
+* Runs Go `1.27.5` ADK v2 tests in `app/agent_engine_go`, builds `infra/agent_engine/Dockerfile.adk-deployer`, validates Agent Platform Gateway routes (`infra/gateway/deploy_gateway.py --validate-only`), and advances `conductor-agent-engine-pipeline` across `dev`, `staging`, and `prod`.
+
+### Sovereign Git pull requests via Developer Connect
+* The repository pushes pull request branches through **Developer Connect Account Connector** `code-assist-github-m9j0w4sc` (`us-central1`, `proxyConfig.enabled: true`, `repo` scope):
+  `https://us-central1-git.developerconnect.dev/a/105792947502/code-assist-github-m9j0w4sc/nateaveryg/analyst-response-conductor.git`
+* Short-lived OAuth bearer tokens authenticate directly via `gcloud auth print-access-token` with zero PATs or SSH keys stored on disk. System connection `github-testing-02` remains read-only for CI ingestion.
+
+### Verified December 10, 2026 production release ledger (`riccardo-blog-test-v1`, `us-central1`)
+
+| Track | Cloud Build ID | Image tag and key metric | Cloud Deploy release | Production URL and status |
+| :--- | :--- | :--- | :--- | :--- |
+| **Track 1B (Go `1.27.5` BFF)** | `42c61505-c5ce-4715-a14e-e87133f47451` (`2m 56s`) | `conductor-v3:3dab887` (SPDX 2.3 SBOM + 5/5 Go tests) | `release-v3-0c2d45a-r2` (`dev`, `staging`, `prod` 25/50/100) | `https://conductor-v3-prod-4izasuhqpq-uc.a.run.app` (`100% SUCCEEDED`) |
+| **Track 1A (Flutter `3.50.2` UI)** | `52d6c8e6-34d0-419b-af2c-087f21a03516` (`5m 19s`) | `conductor-v3-frontend:3dab887` (**`18.66 MB`** < `20 MB`, 6/6 tests) | `release-fe-0c2d45a` (`dev`, `staging`, `prod` 25/50/100) | `https://conductor-v3-frontend-prod-4izasuhqpq-uc.a.run.app` (`100% SUCCEEDED`) |
+
+### Operational watch item: Shared Cloud Deploy target names (P1)
+* Both `clouddeploy-v3.yaml` and `clouddeploy-frontend.yaml` currently define regional targets named `dev`, `staging`, and `prod`.
+* Applying `clouddeploy-frontend.yaml` overwrites target-level `deployParameters` expected by `conductor-v3-pipeline` until `clouddeploy-v3.yaml` is re-applied.
+* **Planned fix:** Rename targets uniquely per pipeline (for example, `backend-dev`/`backend-staging`/`backend-prod` and `frontend-dev`/`frontend-staging`/`frontend-prod`) so parallel releases remain isolated.
+
+---
+
+## Appendix: Pipeline change log
+
+| Date | Commit / release | Pipeline component | Summary of changes |
+| :--- | :--- | :--- | :--- |
+| **2026-12-10** | `0c2d45a` | `infra/cloudrun/service-frontend-*.yaml`, `skaffold-v3.yaml`, `tests/test_frontend_governance.py` | Added Cloud Run `run.googleapis.com/{functional-type,identity-type,identity-certificate-enabled}` annotations to frontend manifests; added dynamic bundled `python3` discovery in `skaffold-v3.yaml` `verify-agent-evaluation`; promoted `release-v3-0c2d45a-r2` and `release-fe-0c2d45a` to 100% production; pushed PR branch `feat/a2ui-v1-gemini4-toolchains` via Developer Connect Account Connector `code-assist-github-m9j0w4sc`. |
+| **2026-12-10** | `46ab4f0` | `infra/cloudrun/service-frontend-*.yaml` | Updated `apphub.cloud.google.com/functional-type` from legacy `web-frontend` to `agent` to satisfy Cloud Run admission validation (`HTTP 400` fix). |
+| **2026-12-10** | `3dab887` | `.gcloudignore` | Anchored `/build/` so Cloud Build uploads retain `frontend/build/web/version.json` alongside `frontend/build/*` exclusions. |
+| **2026-12-10** | `9f27282` | `Dockerfile.v3`, `Dockerfile.frontend`, `cloudbuild-v3.yaml`, `cloudbuild-agent-engine.yaml`, `backend/Dockerfile`, `infra/agent_engine/Dockerfile.adk-deployer`, `infra/workstations/*` | Upgraded Go to **`1.27.5`** across all container builds, CI configs, and workstation images; upgraded Flutter to **`3.50.2`** and Dart to **`3.14.2`** using SHA-256-verified official archives on `debian:bookworm-slim` (replacing EOL Cirrus Labs image) with `.map`/`.symbols` stripping to stay below `20 MB`. |
+| **2026-10-26** | `eb58ee3` | `cloudbuild.yaml`, `tests/` | Synchronized `gemini-3.8-flash` defaults and expanded Playwright and adversarial UI verification coverage (`r7`). |
+| **2026-09-09** | `c7337b3`..`c8ba342` | `cloudbuild-v3.yaml`, `cloudbuild-frontend.yaml`, `cloudbuild-agent-engine.yaml`, `skaffold-v3.yaml` | Added Syft `v1.18.1` SPDX 2.3 SBOM upload, Binary Authorization SLSA Level 3 attestation, production canary agent evaluation, Cloud Run SPIFFE agent identity, and Developer Connect workstation Git workflows (`ADR-01` through `ADR-12`). |
+| **2026-08-24** | Initial baseline | `cloudbuild.yaml`, `clouddeploy.yaml`, `skaffold.yaml`, `Dockerfile` | Created initial Python FastAPI Cloud Build and Cloud Deploy pipeline with Pytest, Playwright, and post-deploy verification hooks. |
