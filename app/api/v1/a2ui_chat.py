@@ -6,9 +6,16 @@ from typing import Any
 from fastapi import APIRouter, Depends, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
-from vertexai.generative_models import GenerativeModel, GenerationConfig
 from app.core.database import get_db
 from app.core.config import settings
+from app.core.genai_client import get_genai_provider, should_use_mock_provider
+from app.core.model_router import AgentRole, ModelRouter
+from app.services.a2ui_v1 import (
+    A2UI_V1_VERSION,
+    compile_surface_to_v1_messages,
+    get_standard_catalog_definition,
+    parse_user_action,
+)
 
 logger = logging.getLogger("conductor.api.a2ui")
 from app.schemas.inclusion_schemas import (
@@ -37,22 +44,53 @@ router = APIRouter(prefix="/a2ui", tags=["A2UI Agent-to-User Interface"])
 
 class A2UIChatRequest(BaseModel):
     """
-    Incoming chat prompt or action event from the client A2UI host container.
+    Incoming chat prompt, legacy button action, or canonical A2UI 1.0 `userAction`
+    envelope from Web or Flutter client hosts.
     """
-    message: str = Field(..., description="User prompt text or action command")
+    message: str = Field(default="", description="User prompt text or action command")
     action_id: str | None = Field(default=None, description="Optional action identifier if triggered by an A2UI button")
     workspace_id: uuid.UUID | None = Field(default=None, description="Optional active enterprise workspace UUID")
     context_data: dict[str, Any] = Field(default_factory=dict, description="Contextual form data or bound input variables")
+    version: str | None = Field(default=A2UI_V1_VERSION, description="A2UI wire protocol version (1.0)")
+    userAction: dict[str, Any] | None = Field(default=None, description="Optional A2UI 1.0 userAction payload")
 
 
 class A2UIChatResponse(BaseModel):
     """
-    Agent response containing conversational reasoning text and optional embedded `<a2ui-json>` protocol payloads.
+    Unified Agent response returning natural language guidance, official A2UI 1.0
+    wire messages (`a2ui_v1_messages`), backward-compatible `<a2ui-json>` blocks,
+    and active Gemini 4 model routing metadata.
     """
     agent_name: str = Field(default="Analyst Response Agent (ARA)", description="Name of the agent responding")
+    protocol_version: str = Field(default=A2UI_V1_VERSION, description="Active A2UI protocol version")
     response_text: str = Field(..., description="Natural language response or reasoning")
-    a2ui_payloads: list[str] = Field(default_factory=list, description="List of formatted `<a2ui-json>` protocol blocks to render")
-    restored_context: dict[str, Any] | None = Field(default=None, description="Optional dictionary of restored form fields and session variables when loading saved artifacts")
+    a2ui_v1_messages: list[dict[str, Any]] = Field(default_factory=list, description="Official A2UI 1.0 wire messages (createSurface, updateComponents, updateDataModel)")
+    a2ui_payloads: list[str] = Field(default_factory=list, description="Backward-compatible `<a2ui-json>` protocol blocks")
+    model_routing: dict[str, Any] = Field(default_factory=dict, description="Active phase Gemini 4 model router telemetry")
+    restored_context: dict[str, Any] | None = Field(default=None, description="Restored form fields and session variables")
+
+
+@router.get(
+    "/v1/catalog",
+    status_code=status.HTTP_200_OK,
+    summary="Returns the supported A2UI 1.0 standard component catalog for Web and Flutter renderers",
+)
+async def get_a2ui_v1_catalog() -> dict[str, Any]:
+    return get_standard_catalog_definition()
+
+
+@router.post(
+    "/v1/action",
+    response_model=A2UIChatResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Built-in A2UI 1.0 userAction handler shared by Web and Flutter clients",
+)
+async def handle_a2ui_v1_action(
+    payload: A2UIChatRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: str = Depends(get_current_user_email),
+) -> A2UIChatResponse:
+    return await handle_a2ui_chat(payload=payload, db=db, current_user=current_user)
 
 
 @router.post(
@@ -71,9 +109,15 @@ async def handle_a2ui_chat(
     and returns conversational responses alongside declarative `<a2ui-json>` surfaces.
     Tracks and updates the last completed step per enterprise workspace to allow seamless resumption.
     """
-    msg_lower = payload.message.lower()
-    action = payload.action_id
-    context_data = payload.context_data or {}
+    # Parse canonical A2UI 1.0 userAction envelope if supplied by Web or Flutter clients
+    parsed_v1_action = parse_user_action(payload.userAction) if payload.userAction else {}
+    action = payload.action_id or parsed_v1_action.get("action_id")
+    context_data = dict(payload.context_data or {})
+    if parsed_v1_action.get("context"):
+        for k, v in parsed_v1_action["context"].items():
+            context_data.setdefault(k, v)
+    effective_message = payload.message or (f"A2UI 1.0 action: {action}" if action else "")
+    msg_lower = effective_message.lower()
     effective_user = current_user or settings.DEFAULT_ENTERPRISE_USER_EMAIL
     
     # 1. Resolve active Workspace and its journey state if provided
@@ -168,21 +212,40 @@ async def handle_a2ui_chat(
                     f"Enterprise Read-Only Policy: Preserving persisted step on read-only workspace [{ws_obj.id}] for user [{effective_user}]"
                 )
 
+        active_phase = phase_num if phase_num is not None else int(context_data.get("current_phase") or 1)
+        phase_routing = ModelRouter.get_phase_summary(active_phase)
+        v1_messages: list[dict[str, Any]] = []
+        for raw_payload in payloads:
+            v1_messages.extend(
+                compile_surface_to_v1_messages(
+                    raw_payload,
+                    context_data=context_data,
+                    phase=active_phase,
+                    model_routing=phase_routing,
+                )
+            )
+
         return A2UIChatResponse(
+            protocol_version=A2UI_V1_VERSION,
             response_text=final_text,
+            a2ui_v1_messages=v1_messages,
             a2ui_payloads=payloads,
+            model_routing=phase_routing,
             restored_context=context_data,
         )
 
     # Phase 2B: AR Lead Narrative Strategy & Competitor Mitigation Sub-Agent (Mukul Saha)
     if action in ["invoke_narrative_strategy", "generate_narrative_strategy_agent"] or any(k in msg_lower for k in ["narrative strategy", "mukul saha", "rebuttal strategy", "prior-year caution", "competitor playbook"]):
         from app.services.subagents.narrative_strategy_agent import NarrativeStrategySubAgent
-        strategy_data = NarrativeStrategySubAgent.generate_narrative_strategy(report_name=report_name, context_data=context_data)
+        strategy_data = await NarrativeStrategySubAgent.generate_narrative_strategy_async(
+            report_name=report_name, context_data=context_data
+        )
         strategy_surface = A2UIGenerator.generate_narrative_strategy_surface(strategy_data, context_data=context_data)
+        active_model = strategy_data.get("model_routing", {}).get("model_id", NarrativeStrategySubAgent.DEFAULT_MODEL)
         return await finish_response(
             resp_text=(
                 f"### 🧭 AR Lead Strategic Narrative & Competitor Mitigation Sub-Agent (`{NarrativeStrategySubAgent.AGENT_ID}`)\n\n"
-                f"Our **AR Lead Strategy Sub-Agent** (**{NarrativeStrategySubAgent.PERSONA_NAME}**, running on `{NarrativeStrategySubAgent.DEFAULT_MODEL}`) has synthesized the core positioning narrative, prior-year caution mitigations, and competitor differentiation playbook for **{report_name or 'Universal Analyst Evaluation'}**."
+                f"Our **AR Lead Strategy Sub-Agent** (**{NarrativeStrategySubAgent.PERSONA_NAME}**, running on `{active_model}`) has synthesized the core positioning narrative, prior-year caution mitigations, and competitor differentiation playbook for **{report_name or 'Universal Analyst Evaluation'}**."
             ),
             payloads=[strategy_surface],
             phase_num=2,
@@ -327,7 +390,9 @@ async def handle_a2ui_chat(
     # Phase 5 AI Demo Architect: Synthesize Scripted Narrative & Dialogue
     if action in ["generate_demo_script_agent", "invoke_demo_architect"] or any(k in msg_lower for k in ["demo architect", "scripted dialogue", "sr opm", "sr. opm", "analyst psychology", "not on the page"]):
         from app.services.demo_script_agent import DemoScriptAgentService
-        script_data = DemoScriptAgentService.generate_demo_playbook(report_name=report_name, context_data=context_data)
+        script_data = await DemoScriptAgentService.generate_demo_playbook_async(
+            report_name=report_name, context_data=context_data
+        )
         architect_surface = A2UIGenerator.generate_demo_architect_preview_surface(script_data)
         return await finish_response(
             resp_text=f"### 🎭 Sr. OPM / PM Demo Script Architect Sub-Agent\n\nOur specialized AI Sub-Agent has analyzed both published RFI questionnaires and implicit analyst evaluation psychology ('not on the page') for **{report_name or 'Universal Analyst Evaluation'}**. Below is your synthesized two-stage executive strategy (balancing Current GA Compliance against Future Roadmap Vision) along with step-by-step UI actions and word-for-word voiceover scripts.",
@@ -351,7 +416,9 @@ async def handle_a2ui_chat(
     # Phase 6 VP/GM Executive Governance Sub-Agent: Run Compliance Audit & Deficit Analysis
     if action in ["generate_executive_review_agent", "invoke_executive_agent"] or any(k in msg_lower for k in ["governance agent", "compliance audit", "vp/gm governance", "deficit analysis", "executive review agent"]):
         from app.services.executive_review_agent import ExecutiveReviewAgentService
-        review_data = ExecutiveReviewAgentService.generate_governance_dossier(report_name=report_name, context_data=context_data)
+        review_data = await ExecutiveReviewAgentService.generate_governance_dossier_async(
+            report_name=report_name, context_data=context_data
+        )
         review_surface = A2UIGenerator.generate_executive_review_preview_surface(review_data)
         return await finish_response(
             resp_text=f"### 🛡️ VP/GM Executive Governance & Compliance Sub-Agent\n\nOur AI Governance Sub-Agent has completed a full commercial, legal, and architectural compliance audit for **{report_name or 'Universal Analyst Evaluation'}**. Below is your synthesized Risk Assessment Matrix and formal Deficit Attestation Waiver Dossier.",
@@ -651,7 +718,7 @@ async def handle_a2ui_chat(
         )
 
     # 11. Handle General Conversational AI Reasoning & Question Answering
-    if settings.AGENT_RUNTIME == "agent_engine":
+    if settings.AGENT_RUNTIME == "agent_engine" and not should_use_mock_provider():
         from app.services.agent_engine_client import AgentEngineClientService
         try:
             engine_res = await AgentEngineClientService.async_query(
@@ -699,21 +766,23 @@ User Prompt / Question:
 Provide a helpful, professional, clear, and data-grounded response answering the user's prompt using our active product corpus for [{report_name}]. Use clean GitHub-style markdown formatting.
 """
     try:
-        analyzer._init_vertex()
-        model = GenerativeModel(settings.VERTEX_AI_MODEL)
-        config = GenerationConfig(temperature=0.4)
-        response = await asyncio.to_thread(
-            model.generate_content,
+        provider = get_genai_provider()
+        gen_res = await provider.generate_text(
+            AgentRole.ORCHESTRATOR_CHAT,
             prompt,
-            generation_config=config
+            temperature=0.4,
+            metadata={
+                "report_name": report_name or "Universal Analyst Evaluation 2026",
+                "user_message": effective_message,
+            },
         )
-        ai_reply = response.text.strip()
+        ai_reply = gen_res.text.strip()
     except Exception as e:
         ai_reply = (
-            f"### 🤖 Analyst Response Agent Guidance — {report_name}\n\n"
-            f"Regarding your inquiry about: *\"{payload.message}\"*\n\n"
+            f"### 🤖 Analyst Response Agent Guidance – {report_name}\n\n"
+            f"Regarding your inquiry about: *\"{effective_message}\"*\n\n"
             f"**Core Analyst Evaluation Principles for [{report_name}]:**\n"
-            f"* **General Availability (GA) Rule:** Analyst criteria strictly require all evaluated capabilities to be Generally Available by their official cutoff date (`March 2, 2026`).\n"
+            f"* **General Availability (GA) Rule:** Analyst criteria strictly require all evaluated capabilities to be Generally Available by their official cutoff date.\n"
             f"* **Active Database Offerings:** We match capabilities across our catalog including **Gemini Code Assist Enterprise**, **Antigravity 2.0**, **Antigravity IDE**, **Artifact Registry**, **Cloud Build**, and **Security Command Center (SCC)**.\n"
             f"* **Portfolio Optimization:** Custom mixes can be scored on-demand to verify threshold compliance for **{report_name}** (`$25M / 40% CAGR / 500 logos`).\n\n"
             f"If you'd like to perform an action on the current **{report_name}** evaluation, you can ask me to **Run the Scorecard**, **Draft the Leadership Email**, **Generate the Workback Timeline**, or **View Saved Artifacts** at any time!"

@@ -12,6 +12,8 @@ type Config struct {
 	VertexAIProject        string
 	VertexAILocation       string
 	VertexAIModel          string
+	ModelLifecyclePolicy   string
+	UnifiedBackendURL      string
 	AgentEngineEndpointURL string
 	SecuritySecretKey      string
 	DefaultEnterpriseEmail string
@@ -40,8 +42,13 @@ func LoadConfig() *Config {
 	}
 	model := os.Getenv("VERTEX_AI_MODEL")
 	if model == "" {
-		model = "gemini-3.8-flash"
+		model = "gemini-4-hydrogen"
 	}
+	lifecyclePolicy := strings.TrimSpace(os.Getenv("MODEL_LIFECYCLE_POLICY"))
+	if lifecyclePolicy == "" {
+		lifecyclePolicy = "standard"
+	}
+	unifiedBackendURL := strings.TrimSpace(os.Getenv("UNIFIED_BACKEND_URL"))
 	agentEngineEndpointURL := strings.TrimSpace(os.Getenv("AGENT_ENGINE_ENDPOINT_URL"))
 	secKey := os.Getenv("SECURITY_SECRET_KEY")
 	if secKey == "" {
@@ -79,6 +86,8 @@ func LoadConfig() *Config {
 		VertexAIProject:        proj,
 		VertexAILocation:       loc,
 		VertexAIModel:          model,
+		ModelLifecyclePolicy:   lifecyclePolicy,
+		UnifiedBackendURL:      unifiedBackendURL,
 		AgentEngineEndpointURL: agentEngineEndpointURL,
 		SecuritySecretKey:      secKey,
 		DefaultEnterpriseEmail: defaultEmail,

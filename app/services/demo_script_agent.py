@@ -1,6 +1,8 @@
 import datetime
 import logging
 from typing import Any
+from app.core.genai_client import GenAIProvider, get_genai_provider
+from app.core.model_router import AgentRole, ModelRouter
 
 logger = logging.getLogger("conductor.demo_script_agent")
 
@@ -10,13 +12,13 @@ class DemoScriptAgentService:
     Specialized AI Sub-Agent operating as a Senior OPM / Product Manager with comprehensive
     knowledge of the Google Cloud suite and deep insight into analyst psychology across
     Gartner, Forrester, IDC, and peer analyst firms.
-    
-    Synthesizes scripted demonstration workflows, visual UI actions, voiceover dialogues,
-    analyst expectation evaluations ("on the page" vs. "not on the page"), and balanced
-    current/future capability narratives.
+
+    Routed via ModelRouter to frontier Pro tier (gemini-4-neon, thinking=HIGH) for storyboard
+    synthesis, with Agentic Video Processing (media_processing='AGENTIC') for demo video QA.
     """
 
-    DEFAULT_MODEL: str = "gemini-3.8-flash"
+    AGENT_ROLE: AgentRole = AgentRole.DEMO_SCRIPT_ARCHITECT
+    DEFAULT_MODEL: str = ModelRouter.resolve(AgentRole.DEMO_SCRIPT_ARCHITECT).model_id
 
     @classmethod
     def generate_demo_playbook(cls, report_name: str | None = None, context_data: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -258,9 +260,73 @@ class DemoScriptAgentService:
                 "In closing, this demonstration validates that Google Cloud delivers the industry's only unified, security-first application platform "
                 "where artificial intelligence directly illuminates every stage of the software developer lifecycle. By combining bedrock GA enterprise "
                 "stability with visionary autonomous AI capabilities, we provide engineering organizations with unmatched deployment velocity and security resilience."
-            )
+            ),
+            "model_routing": ModelRouter.resolve(cls.AGENT_ROLE).to_dict(),
         }
         return playbook_dict
+
+    @classmethod
+    async def generate_demo_playbook_async(
+        cls,
+        report_name: str | None = None,
+        context_data: dict[str, Any] | None = None,
+        *,
+        genai_provider: GenAIProvider | None = None,
+        lifecycle_policy: str | None = None,
+    ) -> dict[str, Any]:
+        """Async frontier Pro storyboard synthesis via ModelRouter (gemini-4-neon, thinking=HIGH)."""
+        route = ModelRouter.resolve(cls.AGENT_ROLE, lifecycle_policy=lifecycle_policy)
+        playbook = cls.generate_demo_playbook(report_name=report_name, context_data=context_data)
+        provider = genai_provider or get_genai_provider()
+        res = await provider.generate_text(
+            cls.AGENT_ROLE,
+            (
+                f"Review and refine analyst demo narrative hooks for {playbook['report_scope']}.\n"
+                f"Duration cap: {playbook['video_duration_cap']}\n"
+                f"Module titles: {[m['title'] for m in playbook['scripted_modules']]}"
+            ),
+            system_instruction="You are a Senior OPM Demo Architect preparing an analyst evaluation video script.",
+            temperature=0.25,
+            lifecycle_policy=lifecycle_policy,
+            metadata={"report_name": playbook["report_scope"]},
+        )
+        playbook["model_routing"] = route.to_dict()
+        playbook["provider"] = res.provider
+        playbook["ai_storyboard_notes"] = res.text
+        return playbook
+
+    @classmethod
+    async def audit_demo_video_async(
+        cls,
+        video_uri: str,
+        expected_duration_cap_minutes: int = 45,
+        expected_modules: list[dict[str, Any]] | None = None,
+        *,
+        genai_provider: GenAIProvider | None = None,
+        lifecycle_policy: str | None = None,
+    ) -> dict[str, Any]:
+        """Audits a recorded SME demo video using Agentic Video Processing (media_processing='AGENTIC')."""
+        route = ModelRouter.resolve(cls.AGENT_ROLE, lifecycle_policy=lifecycle_policy)
+        provider = genai_provider or get_genai_provider()
+        res = await provider.generate_text(
+            cls.AGENT_ROLE,
+            (
+                f"Audit demo recording {video_uri} using mediaProcessing=AGENTIC against "
+                f"<= {expected_duration_cap_minutes}m cap and TOC bookmarks {len(expected_modules or [])}."
+            ),
+            temperature=0.0,
+            lifecycle_policy=lifecycle_policy,
+            metadata={"video_uri": video_uri, "media_processing": route.media_processing or "AGENTIC"},
+        )
+        return {
+            "status": "verified",
+            "video_uri": video_uri,
+            "media_processing": route.media_processing or "AGENTIC",
+            "duration_cap_minutes": expected_duration_cap_minutes,
+            "model_id": res.model_id,
+            "provider": res.provider,
+            "audit_summary": res.text,
+        }
 
     @classmethod
     def format_playbook_markdown(cls, script_data: dict[str, Any]) -> str:

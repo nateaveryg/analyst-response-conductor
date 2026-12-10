@@ -32,7 +32,7 @@ spec:
       ANTIGRAVITY_INDEXING_THREADS: "16"
       ANTIGRAVITY_MAX_FILE_SIZE_MB: "100"
       SOVEREIGN_TELECOM_MODE: "3GPP_RELEASE_18"
-      GO_VERSION: "1.24"
+      GO_VERSION: "1.27.5"
       PYTHON_VERSION: "3.11"
       GOPATH: "/home/user/go"
       CLOUDSDK_CORE_PROJECT: "riccardo-blog-test-v1"

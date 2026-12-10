@@ -292,6 +292,7 @@ func SetupRouter(deps *RouterDependencies) *gin.Engine {
 		rfiArchitect, demoAgent, execAgent, workspaceSvc,
 		modelArmor, provenanceEng, waiverSvc,
 	)
+	a2uiHandler.ConfigureUnification(deps.Config.UnifiedBackendURL, deps.Config.ModelLifecyclePolicy)
 	workspacesHandler := NewWorkspacesHandler(workspaceSvc)
 	artifactsHandler := NewArtifactsHandler(artifactSvc, workspaceSvc)
 	exportHandler := NewExportHandler(rfiArchitect, demoAgent, execAgent, timelineSvc)
@@ -378,8 +379,15 @@ func SetupRouter(deps *RouterDependencies) *gin.Engine {
 			"version":             deps.Config.Version,
 			"verification_marker": deps.Config.VerificationMarker,
 			"runtime":             deps.Config.AgentRuntime,
+			"a2uiVersion":         services.A2UIV1Version,
+			"a2uiCatalogId":       services.A2UIV1StandardCatalogID,
 			"supportedProtocols": []string{
-				"A2A", "REST", "A2UI", "VERTEX_REASONING_ENGINE",
+				"A2A", "REST", "A2UI", "A2UI/1.0", "MCP", "VERTEX_REASONING_ENGINE",
+			},
+			"modelRouter": gin.H{
+				"lifecyclePolicy":  deps.Config.ModelLifecyclePolicy,
+				"defaultWorkhorse": deps.Config.VertexAIModel,
+				"endpoint":         "/api/v1/model-router",
 			},
 			"capabilities": []string{
 				"criteria_parsing_and_intake",
@@ -413,8 +421,19 @@ func SetupRouter(deps *RouterDependencies) *gin.Engine {
 	// API v1 Routes
 	v1 := r.Group("/api/v1")
 	{
-		// A2UI Chat
+		// A2UI Chat & A2UI 1.0 Standard Endpoints
 		v1.POST("/a2ui/chat", a2uiHandler.HandleChat)
+		v1.POST("/a2ui/v1/action", a2uiHandler.HandleChat)
+		v1.GET("/a2ui/v1/catalog", func(c *gin.Context) {
+			c.JSON(http.StatusOK, services.GetA2UIV1Catalog())
+		})
+		v1.GET("/model-router", func(c *gin.Context) {
+			policy := c.Query("policy")
+			if policy == "" {
+				policy = deps.Config.ModelLifecyclePolicy
+			}
+			c.JSON(http.StatusOK, services.GetModelRoutingMatrix(policy))
+		})
 
 		// Workspaces
 		v1.GET("/workspaces", workspacesHandler.ListWorkspaces)

@@ -23,7 +23,7 @@ class ConductorAgentEngine:
     """
 
     VERSION: str = "2.2.0"
-    DEFAULT_MODEL: str = "gemini-3.8-flash"
+    DEFAULT_MODEL: str = "gemini-4-hydrogen"
 
     # Evaluation Taxonomy for Analyst Questionnaires
     EVALUATION_TAXONOMIES: dict[str, dict[str, Any]] = {
@@ -91,14 +91,15 @@ class ConductorAgentEngine:
 
     def __init__(
         self,
-        model_name: str = "gemini-3.8-flash",
+        model_name: str | None = None,
         project: Optional[str] = None,
-        location: Optional[str] = "us-central1",
+        location: Optional[str] = "global",
         system_instruction: Optional[str] = None,
     ) -> None:
-        self.model_name = model_name or self.DEFAULT_MODEL
+        from app.core.model_router import AgentRole, ModelRouter
+        self.model_name = model_name or ModelRouter.resolve(AgentRole.ORCHESTRATOR_CHAT).model_id
         self.project = project or os.environ.get("PROJECT_ID", os.environ.get("GOOGLE_CLOUD_PROJECT", "riccardo-blog-test-v1"))
-        self.location = location or os.environ.get("LOCATION", os.environ.get("GOOGLE_CLOUD_LOCATION", os.environ.get("GOOGLE_CLOUD_REGION", "us-central1")))
+        self.location = location or os.environ.get("LOCATION", os.environ.get("GOOGLE_CLOUD_LOCATION", os.environ.get("GOOGLE_CLOUD_REGION", "global")))
         self.system_instruction = system_instruction or (
             "You are the Principal Technical Solutions Architect (TSA) Agent for enterprise analyst "
             "evaluations (Gartner Magic Quadrant, Forrester Wave, IDC MarketScape). Provide technically "
@@ -260,18 +261,20 @@ class ConductorAgentEngine:
             "name": "Analyst Response Agent (Agent Engine)",
             "description": "Autonomous multi-agent enterprise response platform for Gartner, Forrester, and IDC analyst evaluations.",
             "version": self.VERSION,
-            "runtime": "Vertex AI Agent Engine (Reasoning Engine)",
-            "framework": "google-vertexai-agent-engine",
+            "runtime": "Vertex AI Agent Engine (ADK + Model Router)",
+            "framework": "google-adk-agent-runtime",
             "capabilities": [
                 "RFI Multi-Tab Spreadsheet Ingestion",
                 "Grounded Architectural Synthesis",
                 "Domain SME Dynamic Routing",
                 "Compliance & Assurance Audit",
                 "Automated Questionnaire Evaluation",
+                "A2UI 1.0 Declarative Surfaces",
             ],
             "taxonomies": list(self.EVALUATION_TAXONOMIES.keys()),
             "protocols": [
                 {"type": "A2A_AGENT", "version": "0.3.0"},
+                {"type": "A2UI", "version": "1.0"},
                 {"type": "VERTEX_REASONING_ENGINE", "version": "1.0.0"},
             ],
         }
@@ -283,23 +286,53 @@ class ConductorAgentEngine:
         ground_truth: Optional[str] = None,
     ) -> dict[str, Any]:
         """
-        Evaluates response groundedness, accuracy, and adherence to enterprise compliance standards.
+        Evaluates response groundedness, semantic alignment, and compliance adherence
+        using semantic unit-vector similarity and policy rubric checks (replacing
+        legacy character-length heuristics).
         """
-        answer_len = len(generated_answer.strip())
-        if answer_len < 30:
-            groundedness_score = 0.50
-        elif answer_len < 75:
-            groundedness_score = 0.75
-        else:
-            groundedness_score = 0.95
+        from app.core.genai_client import compute_semantic_unit_vector, cosine_similarity
 
-        compliance_adherence = 0.98
-        has_compliance_citation = any(
-            std.lower() in generated_answer.lower()
-            for std in ["soc2", "fedramp", "iso 27001", "nist", "slsa", "compliance"]
+        answer_text = (generated_answer or "").strip()
+        answer_lower = answer_text.lower()
+
+        # 1. Semantic alignment between question (or ground_truth) and generated answer
+        ref_text = ground_truth if ground_truth else question
+        sem_sim = max(
+            0.0,
+            cosine_similarity(
+                compute_semantic_unit_vector(ref_text),
+                compute_semantic_unit_vector(answer_text),
+            ),
         )
-        if not has_compliance_citation:
-            compliance_adherence = 0.80
+        evidence_hits = sum(
+            1
+            for kw in [
+                "google cloud", "cloud run", "gke", "cloud build", "cloud deploy",
+                "artifact registry", "security command center", "oidc", "workload identity",
+                "slsa", "pgvector", "gemini", "vertex ai", "assured workloads", "cmek",
+                "soc2", "iso 27001", "fedramp", "container",
+            ]
+            if kw in answer_lower
+        )
+        if len(answer_text) < 30:
+            groundedness_score = 0.45
+        else:
+            evidence_bonus = min(0.22, evidence_hits * 0.06)
+            base = 0.68 + (0.20 * min(1.0, sem_sim * 1.6)) + evidence_bonus
+            groundedness_score = round(min(0.98, max(0.55, base)), 3)
+
+        # 2. Compliance adherence (penalize unwaived non-GA claims & reward explicit frameworks)
+        non_ga_hits = [t for t in ["pre-ga", "alpha", "experimental", "deprecated"] if t in answer_lower]
+        has_compliance_citation = any(
+            std in answer_lower
+            for std in ["soc2", "fedramp", "iso 27001", "nist", "slsa", "compliance", "zero-trust", "standard ga"]
+        )
+        if non_ga_hits:
+            compliance_adherence = 0.60
+        elif has_compliance_citation:
+            compliance_adherence = 0.98
+        else:
+            compliance_adherence = 0.82
 
         overall_quality = round((groundedness_score * 0.6) + (compliance_adherence * 0.4), 3)
 
@@ -308,6 +341,7 @@ class ConductorAgentEngine:
             "overall_quality_score": overall_quality,
             "groundedness_score": groundedness_score,
             "compliance_adherence_score": compliance_adherence,
+            "semantic_similarity": round(sem_sim, 3),
             "passed_evaluation": overall_quality >= 0.80,
-            "evaluation_engine": f"Vertex AI Agent Evaluator ({self.model_name})",
+            "evaluation_engine": f"Vertex AI GenAI Evaluator ({self.model_name})",
         }

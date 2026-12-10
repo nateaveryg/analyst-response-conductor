@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../models/workspace.dart';
 
 class WorkspaceHeader extends StatelessWidget {
@@ -10,14 +10,14 @@ class WorkspaceHeader extends StatelessWidget {
   final VoidCallback onOpenArtifacts;
 
   const WorkspaceHeader({
-    Key? key,
+    super.key,
     required this.workspaces,
     required this.selectedWorkspace,
     required this.onWorkspaceSelected,
     required this.onNewWorkspace,
     required this.onOpenRadar,
     required this.onOpenArtifacts,
-  }) : super(key: key);
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -40,7 +40,7 @@ class WorkspaceHeader extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(6),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF1A73E8).withOpacity(0.2),
+                  color: const Color(0xFF1A73E8).withValues(alpha: 0.2),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: const Icon(Icons.hub_outlined, color: Color(0xFF8AB4F8), size: 20),
@@ -105,7 +105,7 @@ class WorkspaceHeader extends StatelessWidget {
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                             decoration: BoxDecoration(
-                              color: const Color(0xFFF2994A).withOpacity(0.2),
+                              color: const Color(0xFFF2994A).withValues(alpha: 0.2),
                               borderRadius: BorderRadius.circular(4),
                             ),
                             child: const Text('Read-Only', style: TextStyle(color: Color(0xFFF2994A), fontSize: 9)),
@@ -138,7 +138,7 @@ class WorkspaceHeader extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(
-                color: const Color(0xFF7C2D12).withOpacity(0.6),
+                color: const Color(0xFF7C2D12).withValues(alpha: 0.6),
                 borderRadius: BorderRadius.circular(6),
                 border: Border.all(color: const Color(0xFFF97316)),
               ),

@@ -19,7 +19,7 @@ class ArtifactService:
     and session context across conversations and application restarts.
     """
 
-    DEFAULT_MODEL: str = "gemini-3.8-flash"
+    DEFAULT_MODEL: str = "gemini-4-hydrogen"
 
     def __init__(self, db_session: AsyncSession) -> None:
         self.db = db_session

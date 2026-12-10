@@ -180,14 +180,17 @@ def test_ui_interactive_phase_pills_and_guidance_banner(browser_context):
     page = browser_context.new_page()
     page.goto(f"file://{STATIC_HTML_PATH.resolve()}")
 
-    # Verify guidance banner and gemini-3.8-flash badge
+    # Verify guidance banner, Gemini 4 model router badge, and A2UI 1.0 protocol badge
     assert page.locator("#phase-guidance-banner").is_visible()
     model_badge = page.locator("#subagent-model-badge").inner_text()
-    assert "gemini-3.8-flash" in model_badge
+    assert "gemini-4-neon" in model_badge
+    assert "A2UI 1.0" in page.locator("#a2ui-protocol-badge").inner_text()
 
-    # Verify pill attributes and transition to Phase 5
+    # Verify pill attributes and transition to Phase 5 (gemini-4-neon)
     page.evaluate("updateJourneyUI(5, 'Phase 5A: On-Demand Demo Environments & Sandboxes', 75)")
     page.wait_for_timeout(100)
+
+    assert "gemini-4-neon" in page.locator("#subagent-model-badge").inner_text()
 
     for i in range(1, 5):
         pill = page.locator(f"#pill-p{i}")
@@ -206,6 +209,67 @@ def test_ui_interactive_phase_pills_and_guidance_banner(browser_context):
     assert "demo-script-architect-subagent" in active_subagents
     next_step_btn = page.locator("#recommended-next-step-btn").inner_text()
     assert "Invoke AI Demo Script Architect" in next_step_btn
+
+    # Verify Phase 6 routes to gemini-4-carbon
+    page.evaluate("updateJourneyUI(6, 'Phase 6A: Executive Review Panel & Deficit Waivers', 90)")
+    page.wait_for_timeout(50)
+    assert "gemini-4-carbon" in page.locator("#subagent-model-badge").inner_text()
+    page.close()
+
+
+def test_ui_a2ui_v1_native_message_stream_rendering(browser_context):
+    """Verifies native A2UI 1.0 createSurface, updateDataModel, updateComponents, and deleteSurface rendering."""
+    page = browser_context.new_page()
+    page.goto(f"file://{STATIC_HTML_PATH.resolve()}")
+
+    page.evaluate(
+        """
+        renderA2UIV1Messages([
+            {
+                version: '1.0',
+                createSurface: {
+                    surfaceId: 'v1_phase2_strategy',
+                    catalogId: 'https://a2ui.org/specification/v1_0/standard_catalog.json',
+                    theme: { primaryColor: '#1A73E8' }
+                }
+            },
+            {
+                version: '1.0',
+                updateDataModel: {
+                    surfaceId: 'v1_phase2_strategy',
+                    path: '/intake',
+                    value: { welcome_packet_url: 'https://docs.google.com/document/d/v1_hydrated' }
+                }
+            },
+            {
+                version: '1.0',
+                updateComponents: {
+                    surfaceId: 'v1_phase2_strategy',
+                    components: [
+                        { id: 'root', component: 'Column', children: ['n_title', 'n_tbl', 'n_field'] },
+                        { id: 'n_title', component: 'Text', text: 'A2UI 1.0 Narrative Matrix', usageHint: 'h2' },
+                        { id: 'n_tbl', component: 'Table', headers: ['Pillar', 'Model'], rows: [['Strategy', 'gemini-4-neon']] },
+                        { id: 'n_field', component: 'TextField', label: 'Packet Link', dataBinding: '/intake/welcome_packet_url' }
+                    ]
+                }
+            }
+        ]);
+        """
+    )
+    page.wait_for_timeout(120)
+
+    surface = page.locator("[data-a2ui-version='1.0'][data-surface-id='v1_phase2_strategy']")
+    assert surface.count() == 1
+    surface_text = surface.inner_text()
+    assert "a2ui 1.0 surface (v1_phase2_strategy)" in surface_text.lower()
+    assert "A2UI 1.0 Narrative Matrix" in surface_text
+    assert "gemini-4-neon" in surface_text
+    assert page.locator("[data-bind-key='welcome_packet_url']").last.input_value() == "https://docs.google.com/document/d/v1_hydrated"
+
+    # Verify deleteSurface cleanly unmounts surface
+    page.evaluate("renderA2UIV1Messages([{ version: '1.0', deleteSurface: { surfaceId: 'v1_phase2_strategy' } }]);")
+    page.wait_for_timeout(50)
+    assert page.locator("[data-surface-id='v1_phase2_strategy']").count() == 0
     page.close()
 
 

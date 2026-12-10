@@ -22,8 +22,11 @@ backend/conductor-server*
 *.o
 *.a
 
-# Build and test artifacts
-frontend/build/
+# Build and test artifacts (keep canonical version.json for Dockerfile.frontend)
+frontend/build/*
+!frontend/build/web/
+frontend/build/web/*
+!frontend/build/web/version.json
 build/
 test_artifacts/
 *.png

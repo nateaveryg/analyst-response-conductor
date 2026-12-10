@@ -1,5 +1,6 @@
 import json
 from typing import Any
+from app.core.model_router import AgentRole, ModelRouter
 from app.schemas.inclusion_schemas import InclusionEvaluationMatrix, ParsedRfiCriteria
 from app.schemas.orchestration_schemas import WorkbackTimeline
 
@@ -8,10 +9,10 @@ class A2UIGenerator:
     """
     Generator service that converts internal domain models (criteria evaluations, workback timelines,
     and intake forms) into standard A2UI (Agent-to-User Interface) declarative JSON payloads
-    enclosed within `<a2ui-json> ... </a2ui-json>` protocol tags.
+    compiled into A2UI 1.0 wire streams and backward-compatible `<a2ui-json>` blocks.
     """
 
-    DEFAULT_MODEL: str = "gemini-3.8-flash"
+    DEFAULT_MODEL: str = ModelRouter.resolve(AgentRole.ORCHESTRATOR_CHAT).model_id
 
     @staticmethod
     def wrap_in_a2ui_tags(payload: dict[str, Any] | list[dict[str, Any]]) -> str:
@@ -1296,7 +1297,7 @@ class A2UIGenerator:
                 "id": f"{surface_id}_analyst_card",
                 "component": {
                     "Card": {
-                        "title": f"🧠 Lead Analyst Intelligence: {lead_author} ({firm}) — Model: gemini-3.8-flash",
+                        "title": f"🧠 Lead Analyst Intelligence: {lead_author} ({firm}) – Model: {ModelRouter.resolve(AgentRole.NARRATIVE_STRATEGY).model_id}",
                         "subtitle": f"Headline Placement Goal: {headline_goal}"
                     }
                 }
@@ -1917,7 +1918,7 @@ class A2UIGenerator:
                 phase_num=5,
                 sub_processes=[
                     "✅ 5A: Target Platform Sandbox Provisioning & Verification (Complete)",
-                    "🟢 5B: Sr. OPM Demo Script Architect & Dialogue Synthesis (Active - gemini-3.8-flash)"
+                    f"🟢 5B: Sr. OPM Demo Script Architect & Dialogue Synthesis (Active – {ModelRouter.resolve(AgentRole.DEMO_SCRIPT_ARCHITECT).model_id})"
                 ]
             ),
             {
@@ -2106,7 +2107,7 @@ class A2UIGenerator:
                 phase_num=6,
                 sub_processes=[
                     "✅ 6A: Commercial Pricing Sheets & Legal Licensing Validation (Complete)",
-                    "🟢 6B: VP/GM Governance Sub-Agent Compliance Audit & Waivers (Active - gemini-3.8-flash)"
+                    f"🟢 6B: VP/GM Governance Sub-Agent Compliance Audit & Waivers (Active – {ModelRouter.resolve(AgentRole.EXECUTIVE_REVIEW).model_id})"
                 ]
             ),
             {

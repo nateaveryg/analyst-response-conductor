@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../models/workspace.dart';
 import '../models/governance.dart';
-import '../models/a2ui_surface.dart';
 
 class ApiService {
   final String baseUrl;
@@ -16,7 +15,7 @@ class ApiService {
   Map<String, String> _headers([String? userEmail]) => {
     'Content-Type': 'application/json',
     'Accept': 'application/json',
-    if (userEmail != null) 'X-Goog-Authenticated-User-Email': userEmail,
+    'X-Goog-Authenticated-User-Email': ?userEmail,
   };
 
   Future<Map<String, dynamic>> sendChatMessage({
@@ -25,13 +24,23 @@ class ApiService {
     Map<String, dynamic>? contextData,
     String? workspaceId,
     String? userEmail,
+    String surfaceId = 'flutter_surface',
   }) async {
     final uri = Uri.parse('$baseUrl/api/v1/a2ui/chat');
     final body = jsonEncode({
+      'version': '1.0',
       'message': message,
-      if (actionId != null) 'action_id': actionId,
-      if (contextData != null) 'context_data': contextData,
-      if (workspaceId != null) 'workspace_id': workspaceId,
+      'action_id': ?actionId,
+      if (actionId != null)
+        'userAction': {
+          'name': actionId,
+          'surfaceId': surfaceId,
+          'sourceComponentId': 'flutter_action_btn',
+          'timestamp': DateTime.now().toUtc().toIso8601String(),
+          'context': contextData ?? {},
+        },
+      'context_data': ?contextData,
+      'workspace_id': ?workspaceId,
     });
 
     final res = await _client.post(uri, headers: _headers(userEmail), body: body);
@@ -39,6 +48,25 @@ class ApiService {
       return jsonDecode(res.body) as Map<String, dynamic>;
     }
     throw Exception('Chat API request failed with status: ${res.statusCode} (${res.body})');
+  }
+
+  Future<Map<String, dynamic>> getModelRouting([String? policy, String? userEmail]) async {
+    final suffix = (policy != null && policy.isNotEmpty) ? '?policy=$policy' : '';
+    final uri = Uri.parse('$baseUrl/api/v1/model-router$suffix');
+    final res = await _client.get(uri, headers: _headers(userEmail));
+    if (res.statusCode == 200) {
+      return jsonDecode(res.body) as Map<String, dynamic>;
+    }
+    throw Exception('Failed to fetch model router matrix: ${res.statusCode}');
+  }
+
+  Future<Map<String, dynamic>> getA2UIV1Catalog([String? userEmail]) async {
+    final uri = Uri.parse('$baseUrl/api/v1/a2ui/v1/catalog');
+    final res = await _client.get(uri, headers: _headers(userEmail));
+    if (res.statusCode == 200) {
+      return jsonDecode(res.body) as Map<String, dynamic>;
+    }
+    throw Exception('Failed to fetch A2UI 1.0 catalog: ${res.statusCode}');
   }
 
   Future<List<Workspace>> listWorkspaces([String? userEmail]) async {
@@ -108,8 +136,8 @@ class ApiService {
     final uri = Uri.parse('$baseUrl/api/v1/agent-engine/query');
     final body = jsonEncode({
       'prompt': prompt,
-      if (workspaceId != null) 'workspace_id': workspaceId,
-      if (evaluationType != null) 'evaluation_type': evaluationType,
+      'workspace_id': ?workspaceId,
+      'evaluation_type': ?evaluationType,
     });
 
     final res = await _client.post(uri, headers: _headers(userEmail), body: body);

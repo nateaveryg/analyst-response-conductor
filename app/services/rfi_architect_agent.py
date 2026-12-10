@@ -5,6 +5,8 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
+from app.core.genai_client import compute_semantic_unit_vector, get_genai_provider
+from app.core.model_router import AgentRole, ModelRouter
 from app.core.observability import tracer, log_structured_event
 from app.models.core_models import RfiQuestion, RagDocumentChunk, ReportEvaluation
 from app.services.routing_engine import RoutingEngine
@@ -30,7 +32,7 @@ class RfiArchitectAgentService:
     multi-turn conversational draft refinement, and continuous corpus learning.
     """
 
-    DEFAULT_MODEL: str = "gemini-3.8-flash"
+    DEFAULT_MODEL: str = ModelRouter.resolve(AgentRole.GROUNDED_SYNTHESIS).model_id
     INSTRUCTION_KEYWORDS = ["instruction", "legend", "nda", "overview", "guideline", "notice", "confidentiality", "exec review", "assigning smes", "data"]
 
     @classmethod
@@ -318,7 +320,10 @@ class RfiArchitectAgentService:
                                 original_question_text=item["question_text"],
                                 original_answer_text=item["submitted_response"],
                                 chunk_text=f"Question: {item['question_text']}\nAnswer: {item['submitted_response']}",
-                                embedding=None
+                                embedding=compute_semantic_unit_vector(
+                                    f"Question: {item['question_text']}\nAnswer: {item['submitted_response']}",
+                                    dimensions=768,
+                                ),
                             ))
                 except Exception as err:
                     logger.debug(f"Fallback memory loading of Forrester corpus: {err}")
@@ -366,8 +371,9 @@ class RfiArchitectAgentService:
             compliance_scores: list[float] = []
             question_audit_map: dict[str, dict[str, Any]] = {}
 
+            escalated_synthesis_count = 0
             for q in questions:
-                vec_res = await vec_agent.execute_retrieval(q.question_text)
+                vec_res = await vec_agent.execute_retrieval(q.question_text, db_session=db_session)
                 total_vec_ms += vec_res.execution_duration_ms
 
                 best_chunk: RagDocumentChunk | None = None
@@ -458,12 +464,14 @@ class RfiArchitectAgentService:
                         q.source_answer_text = "Integrates advanced Gemini Code Assist agentic AI directly into inner/outer developer loops for autonomous multi-turn task resolution and local RAG code indexing."
                         q.draft_response = q.source_answer_text
 
-                synth_chunks = [{"source_rfi_title": q.source_rfi_title, "original_answer_text": q.draft_response}] if q.draft_response else vec_res.matched_chunks
+                synth_chunks = [{"source_rfi_title": q.source_rfi_title, "original_answer_text": q.draft_response, "similarity_score": q.grounding_confidence_score or 0.98}] if q.draft_response else vec_res.matched_chunks
                 synth_res = await synth_agent.execute_synthesis(
                     section_identifier=q.section_identifier or "Q1",
                     question_text=q.question_text,
                     retrieved_chunks=synth_chunks
                 )
+                if synth_agent.last_escalated:
+                    escalated_synthesis_count += 1
                 total_synth_ms += synth_res.execution_duration_ms
 
                 audit_res = await audit_agent.execute_audit(q.draft_response or synth_res.draft_response)
@@ -502,7 +510,13 @@ class RfiArchitectAgentService:
             telemetry_dict["compliance_audit_ms"] = telemetry_obj.compliance_duration_ms
             telemetry_dict["total_subagent_duration_ms"] = telemetry_obj.total_duration_ms
             telemetry_dict["subagents_dispatched"] = ["VectorRetrievalSubAgent", "GroundedSynthesisSubAgent", "ComplianceAuditSubAgent"]
-            telemetry_dict["model"] = cls.DEFAULT_MODEL
+            telemetry_dict["model"] = synth_agent.last_model_used
+            telemetry_dict["models_by_subagent"] = {
+                "VectorRetrievalSubAgent": ModelRouter.resolve(AgentRole.VECTOR_RETRIEVAL).model_id,
+                "GroundedSynthesisSubAgent": synth_agent.last_model_used,
+                "ComplianceAuditSubAgent": audit_agent.last_model_used,
+            }
+            telemetry_dict["escalated_synthesis_count"] = escalated_synthesis_count
             telemetry_dict["compliance_audit_status"] = "100% GA Compliant" if all_compliant else "Waiver Review Required"
             telemetry_dict["average_compliance_score"] = round((sum(compliance_scores) / max(1, len(compliance_scores))) * 100, 1)
             telemetry_dict["flagged_terms"] = sorted(list(flagged_terms_set))
@@ -579,7 +593,27 @@ class RfiArchitectAgentService:
                 )
 
             original_text = question.draft_response or ""
-            refined_text = f"{original_text.rstrip('.')}. Per executive instruction ({refinement_instruction}): Specifically leveraged via Google Cloud Run GPU attachments, high-concurrency serverless execution, and SLSA Level 3 build provenance."
+            provider = get_genai_provider()
+            refine_res = await provider.generate_text(
+                AgentRole.GROUNDED_SYNTHESIS,
+                (
+                    f"Refine the following analyst RFI answer based on executive SME guidance.\n"
+                    f"Question: {question.question_text}\n"
+                    f"Current Draft: {original_text}\n"
+                    f"SME Instruction: {refinement_instruction}"
+                ),
+                system_instruction=(
+                    "You are a Principal Technical Solutions Architect refining an analyst RFI response. "
+                    "Incorporate the SME instruction accurately while preserving Standard GA claims."
+                ),
+                temperature=0.2,
+                escalate=True,
+                metadata={
+                    "original_text": original_text,
+                    "refinement_instruction": refinement_instruction,
+                },
+            )
+            refined_text = refine_res.text
             question.draft_response = refined_text
             question.response_status = "SME_Review"
             question.grounding_confidence_score = min(0.998, (question.grounding_confidence_score or 0.98) + 0.005)
@@ -596,7 +630,9 @@ class RfiArchitectAgentService:
                 "section_identifier": question.section_identifier,
                 "worksheet_tab": question.worksheet_tab,
                 "refined_draft": question.draft_response,
-                "grounding_confidence_score": round((question.grounding_confidence_score or 0.985) * 100, 1)
+                "grounding_confidence_score": round((question.grounding_confidence_score or 0.985) * 100, 1),
+                "model_id": refine_res.model_id,
+                "provider": refine_res.provider,
             }
 
     @classmethod
@@ -631,17 +667,20 @@ class RfiArchitectAgentService:
                     existing = chk_res.scalars().first()
                     
                     if not existing:
+                        chunk_body = f"Question: {q.question_text}\nAnswer: {q.draft_response}"
+                        provider = get_genai_provider()
+                        embs = await provider.embed_texts([chunk_body], output_dimensionality=768, task_type="RETRIEVAL_DOCUMENT")
                         new_chunk = RagDocumentChunk(
                             source_document_id=f"Archived_RFI_{q.worksheet_tab or 'Tab_Core'}",
                             publication_year=2026,
                             product_tag="Universal GA Corpus",
                             ga_status_at_time_of_writing="Standard GA",
                             chunk_type="Prior_RFI_Answer",
-                            source_rfi_title=f"2026 Universal Analyst Evaluation — {q.section_identifier}",
+                            source_rfi_title=f"2026 Universal Analyst Evaluation – {q.section_identifier}",
                             original_question_text=q.question_text,
                             original_answer_text=q.draft_response,
-                            chunk_text=f"Question: {q.question_text}\nAnswer: {q.draft_response}",
-                            embedding=None
+                            chunk_text=chunk_body,
+                            embedding=embs[0] if embs else compute_semantic_unit_vector(chunk_body, dimensions=768),
                         )
                         db_session.add(new_chunk)
                         archived_count += 1

@@ -136,14 +136,14 @@ async def test_inclusion_analyzer_revenue_deficit(mock_db_session: AsyncMock) ->
 
 
 @pytest.mark.asyncio
-@patch("app.services.subagents.criteria_extraction_agent.GenerativeModel")
-async def test_parse_rfi_criteria_success(mock_generative_model_cls: MagicMock, mock_db_session: AsyncMock) -> None:
+async def test_parse_rfi_criteria_success(mock_db_session: AsyncMock) -> None:
     """
-    Test the Vertex AI Gemini parsing logic via CriteriaExtractionSubAgent.
+    Test the unified google-genai structured parsing logic via CriteriaExtractionSubAgent.
     """
-    mock_model_inst = MagicMock()
-    mock_response = MagicMock()
-    mock_response.text = """
+    import json
+    from app.core.genai_client import GenAIResponse, MockGenAIProvider, reset_genai_provider, set_genai_provider
+
+    raw_json = """
     {
         "target_ga_cutoff_date": "2026-03-01",
         "min_revenue_usd": 5000000.0,
@@ -159,29 +159,36 @@ async def test_parse_rfi_criteria_success(mock_generative_model_cls: MagicMock, 
         "exclusion_criteria": []
     }
     """
-    mock_model_inst.generate_content_async = AsyncMock(return_value=mock_response)
-    mock_generative_model_cls.return_value = mock_model_inst
 
-    analyzer = InclusionAnalyzer(db_session=mock_db_session)
-    criteria: ParsedRfiCriteria = await analyzer.parse_rfi_criteria("Sample Gartner RFI Criteria text")
+    class FixedCriteriaProvider(MockGenAIProvider):
+        async def generate_structured(self, role, prompt, response_schema, **kwargs):
+            parsed = response_schema.model_validate(json.loads(raw_json))
+            return GenAIResponse(text=raw_json, parsed=parsed, model_id="gemini-4-neon", role="criteria_extraction", provider="mock_genai")
 
-    assert criteria.target_ga_cutoff_date == datetime.date(2026, 3, 1)
-    assert criteria.min_revenue_usd == Decimal("5000000.0")
-    assert criteria.min_cagr_percentage == Decimal("50.0")
-    assert criteria.min_enterprise_customer_count == 25
-    assert criteria.confidence_score == 0.95
+    set_genai_provider(FixedCriteriaProvider())
+    try:
+        analyzer = InclusionAnalyzer(db_session=mock_db_session)
+        criteria: ParsedRfiCriteria = await analyzer.parse_rfi_criteria("Sample Gartner RFI Criteria text")
+
+        assert criteria.target_ga_cutoff_date == datetime.date(2026, 3, 1)
+        assert criteria.min_revenue_usd == Decimal("5000000.0")
+        assert criteria.min_cagr_percentage == Decimal("50.0")
+        assert criteria.min_enterprise_customer_count == 25
+        assert criteria.confidence_score == 0.95
+    finally:
+        reset_genai_provider()
 
 
 @pytest.mark.asyncio
-@patch("app.services.subagents.criteria_extraction_agent.GenerativeModel")
-async def test_parse_rfi_criteria_expanded_fields(mock_generative_model_cls: MagicMock, mock_db_session: AsyncMock) -> None:
+async def test_parse_rfi_criteria_expanded_fields(mock_db_session: AsyncMock) -> None:
     """
     Test that CriteriaExtractionSubAgent properly extracts and structures Evaluation Criteria and Weights,
     Mandatory Features, Critical Capabilities and Use Cases Definitions, and Exclusion Criteria.
     """
-    mock_model_inst = MagicMock()
-    mock_response = MagicMock()
-    mock_response.text = """
+    import json
+    from app.core.genai_client import GenAIResponse, MockGenAIProvider, reset_genai_provider, set_genai_provider
+
+    raw_json = """
     {
         "target_ga_cutoff_date": "2026-03-01",
         "min_revenue_usd": 10000000.0,
@@ -204,7 +211,7 @@ async def test_parse_rfi_criteria_expanded_fields(mock_generative_model_cls: Mag
         "critical_capabilities_and_use_cases": [
             {
                 "capability_name": "Critical Capabilities and Use Cases Definitions: IDE Integration",
-                "definition": "Deep native IDE extension for refactoring and test generation",
+                "definition": "Deep built-in IDE extension for refactoring and test generation",
                 "is_mandatory": true,
                 "required_level": "Standard GA"
             }
@@ -217,19 +224,26 @@ async def test_parse_rfi_criteria_expanded_fields(mock_generative_model_cls: Mag
         ]
     }
     """
-    mock_model_inst.generate_content_async = AsyncMock(return_value=mock_response)
-    mock_generative_model_cls.return_value = mock_model_inst
 
-    analyzer = InclusionAnalyzer(db_session=mock_db_session)
-    criteria: ParsedRfiCriteria = await analyzer.parse_rfi_criteria("Full Gartner 2026 welcome packet with weights and definitions")
+    class ExpandedCriteriaProvider(MockGenAIProvider):
+        async def generate_structured(self, role, prompt, response_schema, **kwargs):
+            parsed = response_schema.model_validate(json.loads(raw_json))
+            return GenAIResponse(text=raw_json, parsed=parsed, model_id="gemini-4-neon", role="criteria_extraction", provider="mock_genai")
 
-    assert len(criteria.evaluation_criteria_and_weights) == 1
-    assert criteria.evaluation_criteria_and_weights[0].weight_percentage == 30.0
-    assert "Multi-file AI code generation" in criteria.mandatory_features
-    assert len(criteria.critical_capabilities_and_use_cases) == 1
-    assert criteria.critical_capabilities_and_use_cases[0].is_mandatory is True
-    assert len(criteria.platform_capabilities_inclusion_criteria) == 1
-    assert "No deprecated or sunset lifecycle services permitted" in criteria.exclusion_criteria
+    set_genai_provider(ExpandedCriteriaProvider())
+    try:
+        analyzer = InclusionAnalyzer(db_session=mock_db_session)
+        criteria: ParsedRfiCriteria = await analyzer.parse_rfi_criteria("Full Gartner 2026 welcome packet with weights and definitions")
+
+        assert len(criteria.evaluation_criteria_and_weights) == 1
+        assert criteria.evaluation_criteria_and_weights[0].weight_percentage == 30.0
+        assert "Multi-file AI code generation" in criteria.mandatory_features
+        assert len(criteria.critical_capabilities_and_use_cases) == 1
+        assert criteria.critical_capabilities_and_use_cases[0].is_mandatory is True
+        assert len(criteria.platform_capabilities_inclusion_criteria) == 1
+        assert "No deprecated or sunset lifecycle services permitted" in criteria.exclusion_criteria
+    finally:
+        reset_genai_provider()
 
 
 @pytest.mark.asyncio

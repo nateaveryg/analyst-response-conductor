@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'models/workspace.dart';
 import 'models/a2ui_surface.dart';
@@ -16,7 +16,7 @@ void main() {
 }
 
 class ConductorApp extends StatelessWidget {
-  const ConductorApp({Key? key}) : super(key: key);
+  const ConductorApp({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -28,17 +28,25 @@ class ConductorApp extends StatelessWidget {
         colorScheme: ColorScheme.fromSeed(
           seedColor: const Color(0xFF1A73E8),
           primary: const Color(0xFF1A73E8),
-          background: const Color(0xFFF8FAFC),
+          surface: const Color(0xFFF8FAFC),
         ),
         textTheme: GoogleFonts.interTextTheme(Theme.of(context).textTheme),
       ),
+      builder: (BuildContext context, Widget? child) {
+        // Bridge Material theme & localizations for third-party widgets
+        // (PlutoGrid, flutter_markdown_plus) during Flutter 3.50 material_ui migration.
+        // ignore: deprecated_member_use
+        return MaterialUiCompatibilityBridge(
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
       home: const ConductorMainScreen(),
     );
   }
 }
 
 class ConductorMainScreen extends StatefulWidget {
-  const ConductorMainScreen({Key? key}) : super(key: key);
+  const ConductorMainScreen({super.key});
 
   @override
   State<ConductorMainScreen> createState() => _ConductorMainScreenState();
@@ -62,6 +70,13 @@ class _ConductorMainScreenState extends State<ConductorMainScreen> {
     super.initState();
     _initSampleRfiQuestions();
     _loadInitialData();
+  }
+
+  @override
+  void dispose() {
+    _chatController.dispose();
+    _scrollController.dispose();
+    super.dispose();
   }
 
   void _initSampleRfiQuestions() {
@@ -178,7 +193,11 @@ class _ConductorMainScreenState extends State<ConductorMainScreen> {
       );
 
       final responseText = res['response'] ?? res['response_text'] ?? '';
-      final surface = A2UISurfaceCard.tryParseA2UIBlock(responseText);
+      final modelRouting = res['model_routing'] is Map ? Map<String, dynamic>.from(res['model_routing']) : null;
+      final v1Msgs = res['a2ui_v1_messages'] is List ? res['a2ui_v1_messages'] as List : null;
+      final surface = (v1Msgs != null && v1Msgs.isNotEmpty)
+          ? A2UISurfaceCard.fromA2UIV1Messages(v1Msgs, modelRouting: modelRouting)
+          : A2UISurfaceCard.tryParseA2UIBlock(responseText);
 
       setState(() {
         _chatHistory.add({
@@ -211,7 +230,11 @@ class _ConductorMainScreenState extends State<ConductorMainScreen> {
       );
 
       final responseText = res['response'] ?? res['response_text'] ?? '';
-      final surface = A2UISurfaceCard.tryParseA2UIBlock(responseText);
+      final modelRouting = res['model_routing'] is Map ? Map<String, dynamic>.from(res['model_routing']) : null;
+      final v1Msgs = res['a2ui_v1_messages'] is List ? res['a2ui_v1_messages'] as List : null;
+      final surface = (v1Msgs != null && v1Msgs.isNotEmpty)
+          ? A2UISurfaceCard.fromA2UIV1Messages(v1Msgs, modelRouting: modelRouting)
+          : A2UISurfaceCard.tryParseA2UIBlock(responseText);
 
       if (surface != null) {
         setState(() => _currentPhase = surface.phase);
@@ -271,6 +294,7 @@ class _ConductorMainScreenState extends State<ConductorMainScreen> {
           isReadOnly: !(_currentWorkspace?.canEdit ?? true),
           onSignWaiver: (wId, role) async {
             await _api.signWaiver(waiverId: wId, approverEmail: 'averyn@google.com', role: role);
+            if (!ctx.mounted) return;
             Navigator.of(ctx).pop();
             _openRadarModal();
           },
@@ -304,12 +328,13 @@ class _ConductorMainScreenState extends State<ConductorMainScreen> {
           ),
         ],
       );
+      if (!mounted) return;
       showDialog(
         context: context,
         builder: (ctx) => GovernanceRadarModal(
           report: mockReport,
           isReadOnly: false,
-          onSignWaiver: (_, __) {},
+          onSignWaiver: (_, _) {},
           onExportAuditBundle: () {},
         ),
       );
@@ -387,7 +412,7 @@ class _ConductorMainScreenState extends State<ConductorMainScreen> {
                                 decoration: BoxDecoration(
                                   color: isUser ? const Color(0xFF1A73E8) : Colors.white,
                                   borderRadius: BorderRadius.circular(10),
-                                  border: isUser ? null : Border.all(color: Colors.grey.withOpacity(0.2)),
+                                  border: isUser ? null : Border.all(color: Colors.grey.withValues(alpha: 0.2)),
                                 ),
                                 child: Text(
                                   item['content'] ?? '',
@@ -404,7 +429,7 @@ class _ConductorMainScreenState extends State<ConductorMainScreen> {
                         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                         decoration: BoxDecoration(
                           color: Colors.white,
-                          border: Border(top: BorderSide(color: Colors.grey.withOpacity(0.2))),
+                          border: Border(top: BorderSide(color: Colors.grey.withValues(alpha: 0.2))),
                         ),
                         child: Row(
                           children: [

@@ -12,7 +12,7 @@ class TimelineEngine:
     backwards from the external analyst submission target date, adjusting for corporate exclusion windows.
     """
 
-    DEFAULT_MODEL: str = "gemini-3.8-flash"
+    DEFAULT_MODEL: str = "deterministic"
 
     # Standard milestone definitions with offset T in days and assigned operational phase
     MILESTONE_DEFINITIONS = [

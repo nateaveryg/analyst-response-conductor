@@ -106,7 +106,7 @@ if ! gcloud workstations configs describe "${CONFIG_NAME}" --cluster="${CLUSTER_
     --service-account="105792947502-compute@developer.gserviceaccount.com" \
     --kms-key="projects/${PROJECT_ID}/locations/${REGION}/keyRings/binauthz/cryptoKeys/workstation-cmek" \
     --container-custom-image="us-central1-docker.pkg.dev/${PROJECT_ID}/conductor-repo/dev-workstation:latest" \
-    --container-env="ANTIGRAVITY_ENABLED=true,ANTIGRAVITY_INDEXING_THREADS=16,ANTIGRAVITY_MAX_FILE_SIZE_MB=100,SOVEREIGN_TELECOM_MODE=3GPP_RELEASE_18,GO_VERSION=1.24,PYTHON_VERSION=3.11,GOPATH=/home/user/go,CLOUDSDK_CORE_PROJECT=${PROJECT_ID}" \
+    --container-env="ANTIGRAVITY_ENABLED=true,ANTIGRAVITY_INDEXING_THREADS=16,ANTIGRAVITY_MAX_FILE_SIZE_MB=100,SOVEREIGN_TELECOM_MODE=3GPP_RELEASE_18,GO_VERSION=1.27.5,PYTHON_VERSION=3.11,GOPATH=/home/user/go,CLOUDSDK_CORE_PROJECT=${PROJECT_ID}" \
     --pd-disk-size=250 \
     --pd-disk-type="pd-ssd" \
     --pd-reclaim-policy="RETAIN" \

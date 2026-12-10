@@ -43,7 +43,7 @@ class TestWorkstationInception:
         env = container.get("env", {})
         assert env.get("ANTIGRAVITY_ENABLED") == "true"
         assert env.get("SOVEREIGN_TELECOM_MODE") == "3GPP_RELEASE_18"
-        assert env.get("GO_VERSION") == "1.24"
+        assert env.get("GO_VERSION") == "1.27.5"
 
         encryption = spec.get("encryptionKey", {})
         assert "workstation-cmek" in encryption.get("kmsKey", "")

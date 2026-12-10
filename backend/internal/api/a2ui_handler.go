@@ -1,10 +1,13 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -17,28 +20,46 @@ type A2UIChatRequest struct {
 	ActionID    *string                `json:"action_id"`
 	WorkspaceID *string                `json:"workspace_id"`
 	ContextData map[string]interface{} `json:"context_data"`
+	Version     string                 `json:"version,omitempty"`
+	UserAction  map[string]interface{} `json:"userAction,omitempty"`
 }
 
 type A2UIChatResponse struct {
-	AgentName       string                 `json:"agent_name"`
-	ResponseText    string                 `json:"response_text"`
-	Response        string                 `json:"response"`
-	A2UIPayloads    []string               `json:"a2ui_payloads"`
-	RestoredContext map[string]interface{} `json:"restored_context,omitempty"`
+	AgentName       string                   `json:"agent_name"`
+	ProtocolVersion string                   `json:"protocol_version"`
+	ResponseText    string                   `json:"response_text"`
+	Response        string                   `json:"response"`
+	A2UIV1Messages  []map[string]interface{} `json:"a2ui_v1_messages"`
+	A2UIPayloads    []string                 `json:"a2ui_payloads"`
+	ModelRouting    map[string]interface{}   `json:"model_routing,omitempty"`
+	RestoredContext map[string]interface{}   `json:"restored_context,omitempty"`
 }
 
 type A2UIHandler struct {
-	a2uiGen       *services.A2UIGenerator
-	inclusion     *services.InclusionAnalyzer
-	timeline      *services.TimelineEngine
-	routing       *services.RoutingEngine
-	rfiArchitect  *services.RfiArchitectAgent
-	demoAgent     *services.DemoScriptAgent
-	execAgent     *services.ExecutiveReviewAgent
-	workspaceSvc  *services.WorkspaceService
-	modelArmor    *governance.ModelArmorFilter
-	provenanceEng *governance.ProvenanceEngine
-	waiverSvc     *governance.WaiverService
+	a2uiGen           *services.A2UIGenerator
+	inclusion         *services.InclusionAnalyzer
+	timeline          *services.TimelineEngine
+	routing           *services.RoutingEngine
+	rfiArchitect      *services.RfiArchitectAgent
+	demoAgent         *services.DemoScriptAgent
+	execAgent         *services.ExecutiveReviewAgent
+	workspaceSvc      *services.WorkspaceService
+	modelArmor        *governance.ModelArmorFilter
+	provenanceEng     *governance.ProvenanceEngine
+	waiverSvc         *governance.WaiverService
+	unifiedBackendURL string
+	lifecyclePolicy   string
+	httpClient        *http.Client
+}
+
+func (h *A2UIHandler) ConfigureUnification(unifiedBackendURL, lifecyclePolicy string) {
+	h.unifiedBackendURL = strings.TrimRight(strings.TrimSpace(unifiedBackendURL), "/")
+	if strings.TrimSpace(lifecyclePolicy) != "" {
+		h.lifecyclePolicy = strings.TrimSpace(lifecyclePolicy)
+	}
+	if h.httpClient == nil {
+		h.httpClient = &http.Client{Timeout: 15 * time.Second}
+	}
 }
 
 func NewA2UIHandler(
@@ -80,40 +101,61 @@ func (h *A2UIHandler) HandleChat(c *gin.Context) {
 		return
 	}
 
-	// Validate required 'message' field
-	msgVal, ok := rawBody["message"]
-	if !ok || msgVal == nil {
-		c.JSON(http.StatusUnprocessableEntity, gin.H{
-			"detail": []gin.H{
-				{"loc": []string{"body", "message"}, "msg": "Field required", "type": "missing"},
-			},
-		})
-		return
-	}
-
-	message, ok := msgVal.(string)
-	if !ok {
-		c.JSON(http.StatusUnprocessableEntity, gin.H{
-			"detail": []gin.H{
-				{"loc": []string{"body", "message"}, "msg": "Field must be a string", "type": "type_error.str"},
-			},
-		})
-		return
-	}
-
+	// Extract canonical A2UI 1.0 userAction if present
 	var actionID string
 	if act, exists := rawBody["action_id"].(string); exists {
 		actionID = act
+	}
+	contextData := make(map[string]interface{})
+	if ctxMap, exists := rawBody["context_data"].(map[string]interface{}); exists && ctxMap != nil {
+		contextData = ctxMap
+	}
+	hasUserAction := false
+	if ua, exists := rawBody["userAction"].(map[string]interface{}); exists && ua != nil {
+		hasUserAction = true
+		if actionID == "" {
+			if name, ok := ua["name"].(string); ok {
+				actionID = name
+			}
+		}
+		if uaCtx, ok := ua["context"].(map[string]interface{}); ok {
+			for k, v := range uaCtx {
+				if _, already := contextData[k]; !already {
+					contextData[k] = v
+				}
+			}
+		}
+	}
+
+	// Validate required 'message' field (optional only when A2UI 1.0 userAction is provided)
+	var message string
+	msgVal, ok := rawBody["message"]
+	if !ok || msgVal == nil {
+		if !hasUserAction {
+			c.JSON(http.StatusUnprocessableEntity, gin.H{
+				"detail": []gin.H{
+					{"loc": []string{"body", "message"}, "msg": "Field required", "type": "missing"},
+				},
+			})
+			return
+		}
+		message = fmt.Sprintf("A2UI 1.0 action: %s", actionID)
+	} else {
+		mStr, isStr := msgVal.(string)
+		if !isStr {
+			c.JSON(http.StatusUnprocessableEntity, gin.H{
+				"detail": []gin.H{
+					{"loc": []string{"body", "message"}, "msg": "Field must be a string", "type": "type_error.str"},
+				},
+			})
+			return
+		}
+		message = mStr
 	}
 
 	var wsIDStr string
 	if ws, exists := rawBody["workspace_id"].(string); exists {
 		wsIDStr = ws
-	}
-
-	contextData := make(map[string]interface{})
-	if ctxMap, exists := rawBody["context_data"].(map[string]interface{}); exists && ctxMap != nil {
-		contextData = ctxMap
 	}
 
 	// Model Armor Prompt Inspection
@@ -122,6 +164,54 @@ func (h *A2UIHandler) HandleChat(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"detail": err.Error()})
 		return
 	}
+
+	// Unified Backend Delegation: if UNIFIED_BACKEND_URL is configured, act as a governed A2UI 1.0 BFF
+	if h.unifiedBackendURL != "" {
+		rawBody["message"] = sanitizedPrompt
+		fwdBytes, _ := json.Marshal(rawBody)
+		req, reqErr := http.NewRequestWithContext(c.Request.Context(), http.MethodPost, h.unifiedBackendURL+"/api/v1/a2ui/chat", bytes.NewReader(fwdBytes))
+		if reqErr == nil {
+			req.Header.Set("Content-Type", "application/json")
+			if emailHdr := c.GetHeader("X-Goog-Authenticated-User-Email"); emailHdr != "" {
+				req.Header.Set("X-Goog-Authenticated-User-Email", emailHdr)
+			}
+			if iapHdr := c.GetHeader("x-goog-iap-jwt-assertion"); iapHdr != "" {
+				req.Header.Set("x-goog-iap-jwt-assertion", iapHdr)
+			}
+			client := h.httpClient
+			if client == nil {
+				client = &http.Client{Timeout: 15 * time.Second}
+			}
+			if upResp, upErr := client.Do(req); upErr == nil {
+				defer upResp.Body.Close()
+				// Bound upstream payload read to 10 MiB to guard memory usage
+				upBody, readErr := io.ReadAll(io.LimitReader(upResp.Body, 10<<20))
+				if readErr == nil {
+					// Never fall back to local handlers on upstream 4xx auth/validation denials
+					if upResp.StatusCode >= 400 && upResp.StatusCode < 500 {
+						contentType := upResp.Header.Get("Content-Type")
+						if contentType == "" {
+							contentType = "application/json"
+						}
+						c.Data(upResp.StatusCode, contentType, upBody)
+						return
+					}
+					if upResp.StatusCode >= 200 && upResp.StatusCode < 300 {
+						sanitizedJSON, armorErr := h.modelArmor.InspectOutput(c.Request.Context(), string(upBody))
+						if armorErr != nil {
+							c.JSON(http.StatusBadGateway, gin.H{
+								"detail": "Upstream response blocked by Model Armor output policy.",
+							})
+							return
+						}
+						c.Data(upResp.StatusCode, "application/json", []byte(sanitizedJSON))
+						return
+					}
+				}
+			}
+		}
+	}
+
 	msgLower := strings.ToLower(sanitizedPrompt)
 
 	reportName := "DevSecOps Platforms, 2026"
@@ -130,8 +220,10 @@ func (h *A2UIHandler) HandleChat(c *gin.Context) {
 	}
 
 	resp := A2UIChatResponse{
-		AgentName:    "Analyst Response Agent (ARA)",
-		A2UIPayloads: []string{},
+		AgentName:       "Analyst Response Agent (ARA)",
+		ProtocolVersion: services.A2UIV1Version,
+		A2UIV1Messages:  []map[string]interface{}{},
+		A2UIPayloads:    []string{},
 	}
 
 	var currentPhase int = 1
@@ -235,9 +327,15 @@ func (h *A2UIHandler) HandleChat(c *gin.Context) {
 			lastStep = "Phase 4B: Grounded Drafts Generated"
 		} else {
 			// 3. Ad-hoc conversational AI query
+			policy := h.lifecyclePolicy
+			if policy == "" {
+				policy = "standard"
+			}
+			routedSummary := services.GetPhaseModelSummary(currentPhase, policy)
+			provModel := fmt.Sprintf("%v", routedSummary["primary_model"])
 			prov := h.provenanceEng.StampProvenance(
 				"adhoc-"+uuid.New().String(),
-				"gemini-3.8-flash@2026-10",
+				provModel,
 				"Universal Analyst Relations Evaluation Guidelines",
 				[]governance.GroundingChunk{
 					{
@@ -262,9 +360,18 @@ func (h *A2UIHandler) HandleChat(c *gin.Context) {
 		}
 	}
 
-	// Append A2UI payload directly to response text for unified parsing
+	// Populate unified Model Router telemetry and canonical A2UI 1.0 wire messages
+	policy := h.lifecyclePolicy
+	if policy == "" {
+		policy = "standard"
+	}
+	resp.ModelRouting = services.GetPhaseModelSummary(currentPhase, policy)
 	if len(resp.A2UIPayloads) > 0 {
 		for _, payload := range resp.A2UIPayloads {
+			v1Msgs := services.CompileLegacyPayloadToA2UIV1(payload, currentPhase, contextData, resp.ModelRouting)
+			if len(v1Msgs) > 0 {
+				resp.A2UIV1Messages = append(resp.A2UIV1Messages, v1Msgs...)
+			}
 			if !strings.Contains(resp.ResponseText, "<a2ui-json>") {
 				resp.ResponseText += "\n\n" + payload
 			}

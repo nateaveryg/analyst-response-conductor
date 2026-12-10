@@ -4,6 +4,7 @@ import time
 from typing import Any, List, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
+from app.core.model_router import AgentRole, ModelRouter
 from app.core.observability import tracer, log_structured_event
 from app.schemas.inclusion_schemas import (
     ParsedRfiCriteria,
@@ -33,12 +34,12 @@ class Phase1IntakeAgentService:
     multi-SKU capability aggregation, boundary auditing, and Go/No-Go decision synthesis.
     """
 
-    DEFAULT_MODEL: str = "gemini-3.8-flash"
+    DEFAULT_MODEL: str = ModelRouter.resolve(AgentRole.CRITERIA_EXTRACTION).model_id
 
-    def __init__(self, db_session: AsyncSession, model_name: str = settings.VERTEX_AI_MODEL) -> None:
+    def __init__(self, db_session: AsyncSession, model_name: str | None = None) -> None:
         self.db = db_session
         self.model_name = model_name or self.DEFAULT_MODEL
-        self.criteria_extractor = CriteriaExtractionSubAgent(model_name=self.model_name)
+        self.criteria_extractor = CriteriaExtractionSubAgent(model_name=model_name)
 
     async def run_phase1_agentic_intake(
         self,
@@ -122,14 +123,22 @@ class Phase1IntakeAgentService:
             # ------------------------------------------------------------------
             feature_evals = []
             mandatory_met = []
+            mandatory_unmet = []
             for attr in mapping_result.capability_attributions:
+                is_met = attr["status"] == "Met"
                 feature_evals.append(FeatureEvaluationResult(
                     feature_or_capability_name=attr["feature_description"],
-                    status="Met" if attr["status"] == "Met" else "Unmet",
+                    status="Met" if is_met else "Unmet",
                     matching_products=attr["attributed_skus"],
-                    evaluation_notes="Dynamic capability aggregation across universal GA corpus."
+                    evaluation_notes=(
+                        f"Semantic multi-SKU attribution via {attr.get('model_id', self.model_name)} "
+                        f"(similarity={attr.get('semantic_similarity', 'n/a')})."
+                    ),
                 ))
-                mandatory_met.append(attr["feature_description"])
+                if is_met:
+                    mandatory_met.append(attr["feature_description"])
+                else:
+                    mandatory_unmet.append(attr["feature_description"])
 
             rec_val = "Proceed_With_Participation" if decision_result.recommendation == "Proceed_With_Participation" else "Decline_Due_To_Score_Risk"
 
@@ -141,7 +150,7 @@ class Phase1IntakeAgentService:
                 evaluation_criteria_summary=crit_result.parsed_criteria.evaluation_criteria_and_weights,
                 feature_and_capability_evaluations=feature_evals,
                 mandatory_features_met=mandatory_met,
-                mandatory_features_unmet=[]
+                mandatory_features_unmet=mandatory_unmet,
             )
 
             log_structured_event(

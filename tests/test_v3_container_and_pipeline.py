@@ -32,7 +32,7 @@ class TestConductorV3ContainerAndPipeline(unittest.TestCase):
             content = f.read()
 
         # Stage 2: Go Builder
-        self.assertIn("FROM golang:", content)
+        self.assertIn("FROM golang:1.27.5-bookworm", content)
         self.assertTrue(
             "AS go-builder" in content or "AS builder" in content,
             "Dockerfile.v3 must define a Go builder stage",
@@ -71,6 +71,7 @@ class TestConductorV3ContainerAndPipeline(unittest.TestCase):
         self.assertTrue(os.path.exists(be_dockerfile), "backend/Dockerfile must exist")
         with open(be_dockerfile, "r", encoding="utf-8") as f:
             be_content = f.read()
+        self.assertIn("FROM golang:1.27.5-bookworm", be_content)
         self.assertIn("ENV SERVICE_VERSION=3.3.2", be_content)
         self.assertIn("ENV VERIFICATION_MARKER=v3.3.2-verified", be_content)
 

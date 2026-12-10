@@ -7,10 +7,8 @@ from decimal import Decimal
 from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from google.api_core import exceptions as gcp_exceptions
-import vertexai
-from vertexai.generative_models import GenerativeModel, GenerationConfig
 from app.core.config import settings
+from app.core.model_router import AgentRole, ModelRouter
 from app.core.observability import tracer, log_structured_event
 from app.models.core_models import Product
 from app.schemas.inclusion_schemas import ParsedRfiCriteria, InclusionEvaluationMatrix
@@ -44,22 +42,16 @@ class InclusionAnalyzer:
     Now refactored to delegate sub-tasks to specialized Phase 1 Sub-Agents.
     """
 
-    DEFAULT_MODEL: str = "gemini-3.8-flash"
+    DEFAULT_MODEL: str = ModelRouter.resolve(AgentRole.CRITERIA_EXTRACTION).model_id
 
-    def __init__(self, db_session: AsyncSession, model_name: str = settings.VERTEX_AI_MODEL) -> None:
+    def __init__(self, db_session: AsyncSession, model_name: str | None = None) -> None:
         self.db = db_session
-        self.model_name = model_name or self.DEFAULT_MODEL
-        self._vertex_initialized = False
-        self.criteria_subagent = CriteriaExtractionSubAgent(model_name=self.model_name)
+        self.model_name = model_name or ModelRouter.resolve(AgentRole.CRITERIA_EXTRACTION).model_id
+        self.criteria_subagent = CriteriaExtractionSubAgent(model_name=model_name)
 
     def _init_vertex(self) -> None:
-        """Lazily initialize Vertex AI SDK."""
-        if not self._vertex_initialized:
-            try:
-                vertexai.init(project=settings.VERTEX_AI_PROJECT)
-                self._vertex_initialized = True
-            except Exception as e:
-                logger.warning(f"Could not initialize Vertex AI SDK (likely local mock environment): {e}")
+        """Retained as a no-op hook for backward compatibility with legacy callers."""
+        return None
 
     async def parse_rfi_criteria(self, raw_rfi_text: str, max_retries: int = 3) -> ParsedRfiCriteria:
         """

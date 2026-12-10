@@ -206,8 +206,12 @@ class TestFrontendPipelineAndAutomations(unittest.TestCase):
         self.assertNotIn("flutter build web", dockerfile_v3)
         self.assertNotIn("/app/web", dockerfile_v3)
 
-        # Frontend Dockerfile.frontend must compile Flutter web assets and serve via Nginx Alpine
-        self.assertIn("FROM ghcr.io/cirruslabs/flutter:3.24.5 AS flutter-builder", dockerfile_fe)
+        # Frontend Dockerfile.frontend must compile Flutter 3.50.2 / Dart 3.14.2 web assets and serve via Nginx Alpine
+        self.assertIn("FROM debian:bookworm-slim AS flutter-builder", dockerfile_fe)
+        self.assertIn("ARG FLUTTER_VERSION=3.50.2", dockerfile_fe)
+        self.assertIn("DART_VERSION=3.14.2", dockerfile_fe)
+        self.assertIn("sha256sum -c -", dockerfile_fe)
+        self.assertNotIn("ghcr.io/cirruslabs/flutter", dockerfile_fe)
         self.assertIn("flutter build web --wasm --release", dockerfile_fe)
         self.assertIn("COPY --from=flutter-builder /app/build/web/ /usr/share/nginx/html/", dockerfile_fe)
         self.assertIn("FROM nginx:1.27-alpine-slim", dockerfile_fe)

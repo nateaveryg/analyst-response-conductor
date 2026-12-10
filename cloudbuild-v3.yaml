@@ -1,6 +1,6 @@
 steps:
   # Step 1: Run Go Backend Tests & Python E2E Integration Suite
-  - name: 'golang:1.24-bookworm'
+  - name: 'golang:1.27.5-bookworm'
     id: 'go-backend-tests'
     entrypoint: 'bash'
     args:
@@ -19,7 +19,7 @@ steps:
       - |
         set -euo pipefail
         for i in 1 2 3; do
-          docker pull golang:1.24-bookworm && break || sleep 5
+          docker pull golang:1.27.5-bookworm && break || sleep 5
         done
         for i in 1 2 3; do
           docker pull gcr.io/distroless/static-debian12:nonroot && break || sleep 5

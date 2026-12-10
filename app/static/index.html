@@ -104,8 +104,9 @@
         <div class="flex flex-wrap items-center gap-2">
             <span id="subagent-model-badge" class="inline-flex items-center space-x-1 bg-indigo-100 text-indigo-800 font-mono font-bold px-2 py-0.5 rounded-md border border-indigo-200 text-[11px]">
                 <span>⚡</span>
-                <span>gemini-3.8-flash</span>
+                <span id="subagent-model-label">gemini-4-neon (HIGH)</span>
             </span>
+            <span id="a2ui-protocol-badge" class="inline-flex items-center bg-emerald-50 text-emerald-700 font-mono font-semibold px-2 py-0.5 rounded-md border border-emerald-200 text-[10px]">A2UI 1.0</span>
             <span class="text-gray-500 font-semibold text-[11px]">Active Sub-Agents:</span>
             <div id="subagent-active-pills" class="flex flex-wrap items-center gap-1">
                 <span class="bg-white text-slate-700 border border-slate-200 px-2 py-0.5 rounded text-[10px] font-mono">rfi-parser-subagent</span>
@@ -318,63 +319,70 @@
                 displayText: 'Navigate to Phase 1: Criteria Document Intake',
                 stepName: 'Phase 1A: Criteria Document Intake',
                 pct: 15,
+                modelBadge: 'gemini-4-neon (HIGH)',
                 nextStepLabel: '📊 Run Portfolio Eligibility Scorecard',
                 nextActionId: 'submit_criteria_analysis',
-                subagents: ['rfi-parser-subagent', 'criteria-extraction-subagent', 'portfolio-mapping-subagent', 'governance-go-no-go-subagent']
+                subagents: ['rfi-parser-subagent (hydrogen)', 'criteria-extraction-subagent (neon)', 'portfolio-mapping-subagent (neon)', 'governance-go-no-go-subagent (neon)']
             },
             2: {
                 actionId: 'assign_tasks',
                 displayText: 'Navigate to Phase 2: SME Task Routing & Workstream Assignment',
                 stepName: 'Phase 2: SME Task Routing & Workstream Assignment',
                 pct: 30,
+                modelBadge: 'gemini-4-neon (HIGH)',
                 nextStepLabel: '🧭 Synthesize AR Narrative Strategy (Mukul Saha)',
                 nextActionId: 'invoke_narrative_strategy',
-                subagents: ['sme-routing-engine', 'narrative-strategy-subagent (Mukul Saha)']
+                subagents: ['sme-routing-engine (3.5-flash-lite)', 'narrative-strategy-subagent (neon)']
             },
             3: {
                 actionId: 'kickoff_project',
                 displayText: 'Navigate to Phase 3: Stakeholder Kickoff & OPM Alignment Charter',
                 stepName: 'Phase 3: Stakeholder Kickoff & OPM Alignment Charter',
                 pct: 45,
+                modelBadge: 'gemini-4-hydrogen (MEDIUM)',
                 nextStepLabel: '📅 Generate Workback Schedule & Milestones',
                 nextActionId: 'generate_timeline',
-                subagents: ['workback-timeline-engine', 'opm-charter-coordinator']
+                subagents: ['workback-timeline-engine (deterministic)', 'opm-charter-coordinator (hydrogen)']
             },
             4: {
                 actionId: 'upload_rfi',
                 displayText: 'Navigate to Phase 4: RFI Questionnaire Spreadsheet Intake & RAG Grounding',
                 stepName: 'Phase 4A: RFI Questionnaire Spreadsheet Intake',
                 pct: 60,
+                modelBadge: 'gemini-4-hydrogen → neon',
                 nextStepLabel: '🤖 Auto-Populate Grounded RFI Drafts (Phase 4B)',
                 nextActionId: 'generate_rfi_responses',
-                subagents: ['vector-retrieval-subagent', 'grounded-synthesis-subagent', 'compliance-audit-subagent']
+                subagents: ['vector-retrieval-subagent (embedding-2)', 'grounded-synthesis-subagent (hydrogen→neon)', 'compliance-audit-subagent (decision-1→neon)']
             },
             5: {
                 actionId: 'open_demo_sandboxes',
                 displayText: 'Navigate to Phase 5: On-Demand Demo Environments & Storyboard Playbook',
                 stepName: 'Phase 5A: On-Demand Demo Environments & Sandboxes',
                 pct: 75,
+                modelBadge: 'gemini-4-neon (HIGH + AGENTIC Video)',
                 nextStepLabel: '🎭 Invoke AI Demo Script Architect (Phase 5B)',
                 nextActionId: 'generate_demo_script_agent',
-                subagents: ['demo-script-architect-subagent', 'sandbox-provisioning-engine']
+                subagents: ['demo-script-architect-subagent (neon)', 'sandbox-provisioning-engine']
             },
             6: {
                 actionId: 'open_executive_review',
                 displayText: 'Navigate to Phase 6: Executive Review Panel & GA Deficit Waivers',
                 stepName: 'Phase 6A: Executive Review Panel & Deficit Waivers',
                 pct: 90,
+                modelBadge: 'gemini-4-carbon (HIGH)',
                 nextStepLabel: '🛡️ Run VP/GM Governance & Compliance Audit (Phase 6B)',
                 nextActionId: 'generate_executive_review_agent',
-                subagents: ['executive-governance-subagent', 'ga-cutoff-waiver-auditor']
+                subagents: ['executive-governance-subagent (carbon)', 'ga-cutoff-waiver-auditor']
             },
             7: {
                 actionId: 'open_publication_recognition',
-                displayText: 'Navigate to Phase 7: Master Portal Publication & Recognition Manifesto',
-                stepName: 'Phase 7: Master Portal Publication & Recognition Manifesto',
+                displayText: 'Navigate to Phase 7: Primary Portal Publication & Recognition Manifesto',
+                stepName: 'Phase 7: Primary Portal Publication & Recognition Manifesto',
                 pct: 100,
-                nextStepLabel: '📦 Download Final Master Publication Bundle (.md)',
+                modelBadge: 'gemini-4-hydrogen (LOW)',
+                nextStepLabel: '📦 Download Final Publication Bundle (.md)',
                 nextActionId: 'download_publication_bundle',
-                subagents: ['continuous-rag-archiver', 'contributor-recognition-publisher']
+                subagents: ['continuous-rag-archiver (embedding-2)', 'contributor-recognition-publisher (hydrogen)']
             }
         };
 
@@ -482,7 +490,11 @@
                 }
             }
 
-            // Update #phase-guidance-banner sub-agents and next-step CTA
+            // Update #phase-guidance-banner model router badge, sub-agents, and next-step CTA
+            const modelLabelEl = document.getElementById('subagent-model-label');
+            if (modelLabelEl && meta.modelBadge) {
+                modelLabelEl.textContent = meta.modelBadge;
+            }
             const subagentContainer = document.getElementById('subagent-active-pills');
             if (subagentContainer && Array.isArray(meta.subagents)) {
                 subagentContainer.innerHTML = meta.subagents.map(sa =>
@@ -695,7 +707,7 @@
             await fetchAgentResponse({ message: text, context_data: formContextStore });
         }
 
-        async function sendAction(actionId, displayText) {
+        async function sendAction(actionId, displayText, surfaceId = 'active_surface', sourceComponentId = 'action_btn') {
             if (actionId === 'open_saved_artifacts') {
                 openSavedArtifactsModal();
                 return;
@@ -703,7 +715,19 @@
             if (actionId !== 'welcome' && actionId !== 'resume_workspace') {
                 appendMessage('user', displayText);
             }
-            await fetchAgentResponse({ message: displayText, action_id: actionId, context_data: formContextStore });
+            await fetchAgentResponse({
+                version: '1.0',
+                message: displayText,
+                action_id: actionId,
+                context_data: formContextStore,
+                userAction: {
+                    name: actionId,
+                    surfaceId: surfaceId,
+                    sourceComponentId: sourceComponentId,
+                    timestamp: new Date().toISOString(),
+                    context: Object.assign({}, formContextStore)
+                }
+            });
         }
 
         async function fetchAgentResponse(payload) {
@@ -743,12 +767,23 @@
                     }
                 }
 
+                // Sync live Model Router metadata from backend
+                if (data.model_routing && typeof data.model_routing === 'object' && data.model_routing.primary_model) {
+                    const modelLabelEl = document.getElementById('subagent-model-label');
+                    if (modelLabelEl) {
+                        const thinkSuffix = data.model_routing.primary_thinking_level ? ` (${data.model_routing.primary_thinking_level})` : '';
+                        modelLabelEl.textContent = `${data.model_routing.primary_model}${thinkSuffix}`;
+                    }
+                }
+
                 // Render conversational text
                 const agentMsgDiv = appendMessage('agent', data.response_text, data.agent_name);
 
-                // Render A2UI surface blocks
+                // Prefer official A2UI 1.0 wire messages when provided; fallback to legacy <a2ui-json>
                 let firstSurfaceWrapper = null;
-                if (data.a2ui_payloads && data.a2ui_payloads.length > 0) {
+                if (Array.isArray(data.a2ui_v1_messages) && data.a2ui_v1_messages.length > 0) {
+                    firstSurfaceWrapper = renderA2UIV1Messages(data.a2ui_v1_messages, false);
+                } else if (data.a2ui_payloads && data.a2ui_payloads.length > 0) {
                     data.a2ui_payloads.forEach((rawPayload, idx) => {
                         const wrapper = renderA2UISurface(rawPayload, false);
                         if (idx === 0) firstSurfaceWrapper = wrapper;
@@ -806,7 +841,202 @@
             return msgDiv;
         }
 
-        // A2UI Client Built-In DOM Renderer (v0.9 protocol)
+        // Official A2UI 1.0 Built-In Client Processor & Surface Registry
+        const A2UI_V1_ALLOWED_COMPONENTS = new Set([
+            'Column', 'Row', 'Card', 'Text', 'Table', 'TextField', 'Button', 'SectionBox', 'Badge', 'Divider'
+        ]);
+        const a2uiV1SurfaceRegistry = Object.create(null);
+
+        function sanitizeA2UIV1Url(rawUrl) {
+            if (typeof rawUrl !== 'string') return null;
+            const trimmed = rawUrl.trim();
+            if (!trimmed || /[\x00-\x1f\x7f]/.test(trimmed)) return null;
+            if (trimmed.startsWith('/api/')) return trimmed;
+            try {
+                const parsed = new URL(trimmed);
+                if (['http:', 'https:', 'mailto:', 'tel:'].includes(parsed.protocol.toLowerCase())) {
+                    return trimmed;
+                }
+            } catch (_) {}
+            return null;
+        }
+
+        function convertV1FlatNodeToCompObj(node, byIdMap, visited = new Set(), depth = 0) {
+            if (!node || typeof node !== 'object' || depth > 8) return null;
+            const ctype = node.component;
+            if (typeof ctype !== 'string' || ctype === 'Surface' || !A2UI_V1_ALLOWED_COMPONENTS.has(ctype)) {
+                return null;
+            }
+            if (ctype === 'Text') {
+                return { Text: { text: { literalString: String(node.text ?? '') }, usageHint: node.usageHint || 'body' } };
+            }
+            if (ctype === 'Table') {
+                return { Table: { headers: node.headers || [], rows: node.rows || [] } };
+            }
+            if (ctype === 'TextField') {
+                return {
+                    TextField: {
+                        label: node.label || 'Input',
+                        placeholder: node.placeholder || '',
+                        dataBinding: node.dataBinding || '',
+                        multiline: Boolean(node.multiline),
+                        allowBrowse: Boolean(node.allowBrowse),
+                        value: node.value
+                    }
+                };
+            }
+            if (ctype === 'Button') {
+                const act = (node.action && typeof node.action === 'object') ? Object.assign({}, node.action) : {};
+                if (act.name && !act.eventId) act.eventId = act.name;
+                if (act.exportUrl) {
+                    const safeUrl = sanitizeA2UIV1Url(act.exportUrl);
+                    if (safeUrl) act.exportUrl = safeUrl; else delete act.exportUrl;
+                }
+                return { Button: { label: node.label || 'Action', primary: node.primary !== false, action: act } };
+            }
+            if (ctype === 'SectionBox') {
+                return { SectionBox: { header: node.header || 'Section', items: Array.isArray(node.items) ? node.items : [] } };
+            }
+            if (ctype === 'Card') {
+                return { Card: { title: node.title || '', subtitle: node.subtitle || '' } };
+            }
+            if (ctype === 'Row') {
+                const rowEl = document.createElement('div');
+                rowEl.className = 'flex flex-wrap items-center justify-end gap-3 pt-2';
+                const childIds = Array.isArray(node.children) ? node.children : [];
+                childIds.forEach(cid => {
+                    if (typeof cid !== 'string' || visited.has(cid)) return;
+                    const childNode = byIdMap[cid];
+                    if (childNode) {
+                        const childDom = renderV1ComponentNode(childNode, byIdMap, visited, depth + 1);
+                        if (childDom) rowEl.appendChild(childDom);
+                    }
+                });
+                return { __directDom: rowEl };
+            }
+            return null;
+        }
+
+        function renderV1ComponentNode(node, byIdMap, visited = new Set(), depth = 0) {
+            if (!node || typeof node !== 'object' || depth > 8) return null;
+            if (typeof node.id === 'string') {
+                if (visited.has(node.id)) return null;
+                visited.add(node.id);
+            }
+            try {
+                const converted = convertV1FlatNodeToCompObj(node, byIdMap, visited, depth);
+                if (!converted) return null;
+                if (converted.__directDom) return converted.__directDom;
+                return buildComponentDom(converted, node.id);
+            } finally {
+                if (typeof node.id === 'string') visited.delete(node.id);
+            }
+        }
+
+        function renderA2UIV1Messages(messages, autoScroll = true) {
+            const container = document.getElementById('chat-messages');
+            if (!Array.isArray(messages) || messages.length === 0) return null;
+
+            let firstWrapper = null;
+            messages.forEach(msg => {
+                if (!msg || typeof msg !== 'object') return;
+                try {
+                    if (msg.version !== '1.0') {
+                        throw new Error('Unsupported A2UI wire version: ' + String(msg.version));
+                    }
+
+                    if (msg.createSurface && typeof msg.createSurface === 'object') {
+                        const sid = String(msg.createSurface.surfaceId || 'surface_card');
+                        if (!isSafeKey(sid)) throw new Error('Unsafe surfaceId rejected');
+                        if (sid === 'saved_artifacts_card') {
+                            openSavedArtifactsModal();
+                        }
+                        if (a2uiV1SurfaceRegistry[sid]?.wrapper) {
+                            a2uiV1SurfaceRegistry[sid].wrapper.remove();
+                        }
+                        const wrapper = document.createElement('div');
+                        wrapper.className = 'ml-11 max-w-3xl my-4';
+                        wrapper.setAttribute('data-a2ui-version', '1.0');
+                        wrapper.setAttribute('data-surface-id', sid);
+
+                        const cardContainer = document.createElement('div');
+                        cardContainer.className = 'bg-white border-2 border-blue-500/20 rounded-2xl shadow-md p-6 space-y-4';
+
+                        const badge = document.createElement('div');
+                        badge.className = 'inline-flex items-center space-x-1.5 bg-blue-50 text-blue-700 px-2.5 py-1 rounded-md text-xs font-semibold tracking-wide uppercase border border-blue-200/60';
+                        badge.textContent = '⚡ A2UI 1.0 Surface (' + sid + ')';
+                        cardContainer.appendChild(badge);
+
+                        const bodySlot = document.createElement('div');
+                        bodySlot.className = 'space-y-4';
+                        cardContainer.appendChild(bodySlot);
+                        wrapper.appendChild(cardContainer);
+                        container.appendChild(wrapper);
+
+                        a2uiV1SurfaceRegistry[sid] = { wrapper, bodySlot, catalogId: msg.createSurface.catalogId || '' };
+                        if (!firstWrapper) firstWrapper = wrapper;
+                    } else if (msg.updateDataModel && typeof msg.updateDataModel === 'object') {
+                        const pathStr = String(msg.updateDataModel.path || '');
+                        if (pathStr.includes('__proto__') || pathStr.includes('constructor') || pathStr.includes('prototype') || pathStr.includes('..')) {
+                            throw new Error('Unsafe data model path blocked');
+                        }
+                        if (msg.updateDataModel.value && typeof msg.updateDataModel.value === 'object') {
+                            safeUpdateContext(msg.updateDataModel.value);
+                        }
+                    } else if (msg.updateComponents && typeof msg.updateComponents === 'object') {
+                        const sid = String(msg.updateComponents.surfaceId || 'surface_card');
+                        if (!isSafeKey(sid)) throw new Error('Unsafe surfaceId rejected');
+                        if (!a2uiV1SurfaceRegistry[sid]) {
+                            renderA2UIV1Messages([{ version: '1.0', createSurface: { surfaceId: sid, catalogId: 'https://a2ui.org/specification/v1_0/standard_catalog.json' } }], false);
+                        }
+                        const entry = a2uiV1SurfaceRegistry[sid];
+                        if (!entry) return;
+                        entry.bodySlot.innerHTML = '';
+
+                        const comps = Array.isArray(msg.updateComponents.components) ? msg.updateComponents.components : [];
+                        const byId = Object.create(null);
+                        comps.forEach(c => {
+                            if (c && typeof c === 'object' && isSafeKey(c.id)) {
+                                byId[c.id] = c;
+                            }
+                        });
+
+                        const rootNode = byId['root'];
+                        if (rootNode && rootNode.component === 'Surface') {
+                            throw new Error('Root component must not be named Surface in A2UI 1.0');
+                        }
+                        const orderedNodes = (rootNode && Array.isArray(rootNode.children))
+                            ? rootNode.children.map(cid => byId[cid]).filter(Boolean)
+                            : comps.filter(c => c && c.id !== 'root');
+
+                        orderedNodes.forEach(node => {
+                            const domEl = renderV1ComponentNode(node, byId);
+                            if (domEl) entry.bodySlot.appendChild(domEl);
+                        });
+                        if (!firstWrapper) firstWrapper = entry.wrapper;
+                    } else if (msg.deleteSurface && typeof msg.deleteSurface === 'object') {
+                        const sid = String(msg.deleteSurface.surfaceId || '');
+                        if (isSafeKey(sid) && a2uiV1SurfaceRegistry[sid]) {
+                            a2uiV1SurfaceRegistry[sid].wrapper.remove();
+                            delete a2uiV1SurfaceRegistry[sid];
+                        }
+                    }
+                } catch (err) {
+                    const errWrapper = document.createElement('div');
+                    errWrapper.className = 'ml-11 max-w-3xl my-4';
+                    errWrapper.innerHTML = `<div class="bg-red-50 text-red-700 p-3 rounded-xl text-xs border border-red-200">Failed to render A2UI surface: ${escapeHtml(err.message)}</div>`;
+                    container.appendChild(errWrapper);
+                    if (!firstWrapper) firstWrapper = errWrapper;
+                }
+            });
+
+            if (autoScroll) {
+                container.scrollTop = container.scrollHeight;
+            }
+            return firstWrapper;
+        }
+
+        // A2UI Client Built-In DOM Renderer (supports A2UI 1.0 envelopes + v0.9 fallback)
         function renderA2UISurface(rawA2uiTag, autoScroll = true) {
             const container = document.getElementById('chat-messages');
             const surfaceWrapper = document.createElement('div');
@@ -820,6 +1050,14 @@
                     jsonStr = match[1];
                 }
                 const surfaceData = JSON.parse(jsonStr);
+
+                // Route A2UI 1.0 messages directly to the built-in v1.0 processor
+                if (Array.isArray(surfaceData) && surfaceData.length > 0 && surfaceData[0]?.version === '1.0') {
+                    return renderA2UIV1Messages(surfaceData, autoScroll);
+                }
+                if (surfaceData && surfaceData.version === '1.0' && (surfaceData.createSurface || surfaceData.updateComponents || surfaceData.updateDataModel || surfaceData.deleteSurface)) {
+                    return renderA2UIV1Messages([surfaceData], autoScroll);
+                }
                 
                 if (surfaceData.surfaceId === 'saved_artifacts_card') {
                     openSavedArtifactsModal();
