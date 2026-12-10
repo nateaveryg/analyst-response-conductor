@@ -43,8 +43,9 @@ class TestFrontendBinaryAuthorizationAndAppHub:
         assert annotations.get('run.googleapis.com/binary-authorization') == 'default', (
             f'{rel_path} missing run.googleapis.com/binary-authorization: default'
         )
-        assert annotations.get('apphub.cloud.google.com/functional-type') == 'web-frontend', (
-            f'{rel_path} missing apphub.cloud.google.com/functional-type: web-frontend'
+        assert annotations.get('apphub.cloud.google.com/functional-type') in {'agent', 'mcp-server'}, (
+            f"{rel_path} invalid apphub.cloud.google.com/functional-type: "
+            f"{annotations.get('apphub.cloud.google.com/functional-type')!r} (Cloud Run requires 'agent' or 'mcp-server')"
         )
         display_name = str(annotations.get('apphub.cloud.google.com/display-name', ''))
         assert 'Frontend' in display_name, (
