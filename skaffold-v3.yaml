@@ -86,7 +86,11 @@ customActions:
             else
               EXTRA_ARGS="--mock"
             fi
-            python3 scripts/evaluate_production_agent.py \
+            PYTHON_BIN="$(command -v python3 || true)"
+            if [ -z "${PYTHON_BIN}" ]; then
+              PYTHON_BIN="$(find /usr/lib/google-cloud-sdk /google-cloud-sdk /opt /usr -maxdepth 6 -name 'python3*' -type f -executable 2>/dev/null | head -n 1 || true)"
+            fi
+            "${PYTHON_BIN:-python3}" scripts/evaluate_production_agent.py \
               --dataset="${EVAL_DATASET_PATH:-data/golden_eval_dataset.json}" \
               --output="${EVAL_SCORECARD_PATH:-scorecard.json}" \
               --agent-engine-id="${AGENT_ENGINE_ID}" \
@@ -768,7 +772,11 @@ verify:
           else
             EXTRA_ARGS="--mock"
           fi
-          python3 scripts/evaluate_production_agent.py \
+          PYTHON_BIN="$(command -v python3 || true)"
+          if [ -z "${PYTHON_BIN}" ]; then
+            PYTHON_BIN="$(find /usr/lib/google-cloud-sdk /google-cloud-sdk /opt /usr -maxdepth 6 -name 'python3*' -type f -executable 2>/dev/null | head -n 1 || true)"
+          fi
+          "${PYTHON_BIN:-python3}" scripts/evaluate_production_agent.py \
             --dataset="${EVAL_DATASET_PATH:-data/golden_eval_dataset.json}" \
             --output="${EVAL_SCORECARD_PATH:-scorecard.json}" \
             --agent-engine-id="${AGENT_ENGINE_ID}" \
