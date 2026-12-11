@@ -15,9 +15,37 @@ class Settings(BaseSettings):
         default="local-dev-project",
         description="Google Cloud Project ID where Vertex AI resources are provisioned"
     )
+    VERTEX_AI_LOCATION: str = Field(
+        default="global",
+        description="Vertex AI / Gemini Enterprise Agent Platform endpoint location (global, us, eu, or regional)"
+    )
     VERTEX_AI_MODEL: str = Field(
-        default="gemini-3.5-flash",
-        description="Vertex AI / Google GenAI model endpoint (e.g., gemini-3.5-flash)"
+        default="gemini-4-hydrogen",
+        description="Default workhorse Vertex AI / Google GenAI model (per-agent routing managed by app.core.model_router)"
+    )
+    MODEL_LIFECYCLE_POLICY: str = Field(
+        default="standard",
+        description="Model lifecycle policy: 'standard' (Gemini 4 Hydrogen/Neon/Carbon) or 'long_ga_only' (Gemini 4 Argon + 3.5 Flash-Lite)"
+    )
+    GENAI_MOCK_MODE: bool | None = Field(
+        default=None,
+        description="Explicitly enable/disable local mock GenAI provider (defaults to True in non-production, False in production)"
+    )
+    A2UI_PROTOCOL_VERSION: str = Field(
+        default="1.0",
+        description="Canonical A2UI wire protocol version emitted across Web and Flutter clients"
+    )
+    UNIFIED_AGENT_BACKEND_URL: str | None = Field(
+        default=None,
+        description="Optional upstream URL when running as a thin A2UI/A2A gateway"
+    )
+    IAP_AUDIENCE: str | None = Field(
+        default=None,
+        description="Expected Google Cloud IAP JWT audience (/projects/<num>/global/backendServices/<id>)"
+    )
+    IAP_ENFORCE_VERIFICATION: bool = Field(
+        default=False,
+        description="Enforce strict cryptographic IAP JWT signature verification and disallow unverified local headers"
     )
     SECURITY_SECRET_KEY: str = Field(
         default="super-secret-local-key-change-in-prod",

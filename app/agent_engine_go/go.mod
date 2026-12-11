@@ -1,6 +1,6 @@
 module conductor/agent_engine_go
 
-go 1.26.6
+go 1.27.5
 
 require google.golang.org/adk/v2 v2.3.0
 

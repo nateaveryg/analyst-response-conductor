@@ -196,6 +196,36 @@ class TestFrontendPipelineAndAutomations(unittest.TestCase):
             self.assertEqual(phase, "canary-50")
             self.assertIn("prod", url)
 
+    def test_05_fe_be_dockerfile_and_trigger_decoupling(self):
+        """Validates that Frontend and Backend Dockerfiles and CI triggers are independently decoupled."""
+        dockerfile_v3 = (REPO_ROOT / "Dockerfile.v3").read_text(encoding="utf-8")
+        dockerfile_fe = (REPO_ROOT / "Dockerfile.frontend").read_text(encoding="utf-8")
+
+        # Backend Dockerfile.v3 must not compile or bundle Flutter web assets
+        self.assertNotIn("flutter-builder", dockerfile_v3)
+        self.assertNotIn("flutter build web", dockerfile_v3)
+        self.assertNotIn("/app/web", dockerfile_v3)
+
+        # Frontend Dockerfile.frontend must compile Flutter 3.50.2 / Dart 3.14.2 web assets and serve via Nginx Alpine
+        self.assertIn("FROM debian:bookworm-slim AS flutter-builder", dockerfile_fe)
+        self.assertIn("ARG FLUTTER_VERSION=3.50.2", dockerfile_fe)
+        self.assertIn("DART_VERSION=3.14.2", dockerfile_fe)
+        self.assertIn("sha256sum -c -", dockerfile_fe)
+        self.assertNotIn("ghcr.io/cirruslabs/flutter", dockerfile_fe)
+        self.assertIn("flutter build web --wasm --release", dockerfile_fe)
+        self.assertIn("COPY --from=flutter-builder /app/build/web/ /usr/share/nginx/html/", dockerfile_fe)
+        self.assertIn("FROM nginx:1.27-alpine-slim", dockerfile_fe)
+
+        # Frontend CI Trigger must exist and isolate frontend changes
+        fe_trigger_path = REPO_ROOT / "infra" / "triggers" / "conductor-v3-frontend-ci-trigger.yaml"
+        self.assertTrue(fe_trigger_path.exists(), "Missing conductor-v3-frontend-ci-trigger.yaml")
+        fe_trigger = load_yaml_documents(fe_trigger_path)[0]
+        self.assertEqual(fe_trigger.get("name"), "conductor-v3-frontend-ci-trigger")
+        self.assertEqual(fe_trigger.get("filename"), "cloudbuild-frontend.yaml")
+        self.assertIn("frontend/**", fe_trigger.get("includedFiles", []))
+        self.assertNotIn("backend/**", fe_trigger.get("includedFiles", []))
+
 
 if __name__ == "__main__":
     unittest.main()
+

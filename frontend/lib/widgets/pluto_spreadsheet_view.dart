@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:pluto_grid/pluto_grid.dart';
 import '../models/rfi_questionnaire.dart';
 
@@ -8,11 +8,11 @@ class PlutoSpreadsheetView extends StatefulWidget {
   final bool isReadOnly;
 
   const PlutoSpreadsheetView({
-    Key? key,
+    super.key,
     required this.questions,
     this.onRowUpdated,
     this.isReadOnly = false,
-  }) : super(key: key);
+  });
 
   @override
   State<PlutoSpreadsheetView> createState() => _PlutoSpreadsheetViewState();
@@ -122,13 +122,13 @@ class _PlutoSpreadsheetViewState extends State<PlutoSpreadsheetView> {
 
   @override
   Widget build(BuildContext context) {
-    final tabs = ['All Tabs', ...widget.questions.map((q) => q.worksheetTab).toSet().toList()];
+    final tabs = ['All Tabs', ...widget.questions.map((q) => q.worksheetTab).toSet()];
 
     return Container(
       decoration: BoxDecoration(
         color: Theme.of(context).cardColor,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.grey.withOpacity(0.2)),
+        border: Border.all(color: Colors.grey.withValues(alpha: 0.2)),
       ),
       padding: const EdgeInsets.all(16.0),
       child: Column(

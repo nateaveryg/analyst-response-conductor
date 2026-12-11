@@ -9,7 +9,7 @@ output "gke_cluster_endpoint" {
 }
 
 output "artifact_registry_repository_uri" {
-  description = "Docker repository URI for verifying immutable SLSA Level 3 provenence tags."
+  description = "Docker repository URI for verifying immutable SLSA Level 3 provenance tags."
   value       = "${var.region}-docker.pkg.dev/${var.project_id}/${google_artifact_registry_repository.slsa_repo.repository_id}"
 }
 

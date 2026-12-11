@@ -1,0 +1,20 @@
+name: conductor-v3-frontend-ci-trigger
+description: Automated Cloud Build 2nd-generation CI trigger for Conductor v3 Frontend (Flutter Web / Nginx Alpine) via Developer Connect
+filename: cloudbuild-frontend.yaml
+developerConnectEventConfig:
+  gitRepositoryLink: projects/riccardo-blog-test-v1/locations/us-east4/connections/github-testing-02/gitRepositoryLinks/nateaveryg-analyst-response-conductor
+  push:
+    branch: ^main$
+includedFiles:
+  - frontend/**
+  - infra/frontend/**
+  - infra/cloudrun/service-frontend-*.yaml
+  - Dockerfile.frontend
+  - cloudbuild-frontend.yaml
+  - clouddeploy-frontend.yaml
+  - skaffold-frontend.yaml
+substitutions:
+  _DELIVERY_PIPELINE_NAME: conductor-v3-frontend-pipeline
+  _REGION: us-central1
+  _REPO_NAME: conductor-repo
+  _SERVICE_NAME: conductor-v3-frontend

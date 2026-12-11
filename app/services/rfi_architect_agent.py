@@ -5,6 +5,8 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
+from app.core.genai_client import compute_semantic_unit_vector, get_genai_provider
+from app.core.model_router import AgentRole, ModelRouter
 from app.core.observability import tracer, log_structured_event
 from app.models.core_models import RfiQuestion, RagDocumentChunk, ReportEvaluation
 from app.services.routing_engine import RoutingEngine
@@ -30,6 +32,7 @@ class RfiArchitectAgentService:
     multi-turn conversational draft refinement, and continuous corpus learning.
     """
 
+    DEFAULT_MODEL: str = ModelRouter.resolve(AgentRole.GROUNDED_SYNTHESIS).model_id
     INSTRUCTION_KEYWORDS = ["instruction", "legend", "nda", "overview", "guideline", "notice", "confidentiality", "exec review", "assigning smes", "data"]
 
     @classmethod
@@ -128,7 +131,7 @@ class RfiArchitectAgentService:
                         ],
                         "Tab 3: CI/CD Pipeline Orchestration": [
                             "What major open-source packages does your platform rely upon?",
-                            "Continuous integration capabilities natively offered (Linux, Windows, Pipelines)."
+                            "Continuous integration capabilities directly offered (Linux, Windows, Pipelines)."
                         ],
                         "Tab 4: AI SDLC & Autonomous Debugging": [
                             "Top key differentiating characteristics of continuous integration & AI SDLC."
@@ -317,7 +320,10 @@ class RfiArchitectAgentService:
                                 original_question_text=item["question_text"],
                                 original_answer_text=item["submitted_response"],
                                 chunk_text=f"Question: {item['question_text']}\nAnswer: {item['submitted_response']}",
-                                embedding=None
+                                embedding=compute_semantic_unit_vector(
+                                    f"Question: {item['question_text']}\nAnswer: {item['submitted_response']}",
+                                    dimensions=768,
+                                ),
                             ))
                 except Exception as err:
                     logger.debug(f"Fallback memory loading of Forrester corpus: {err}")
@@ -329,7 +335,7 @@ class RfiArchitectAgentService:
                     ("Tab 2: Security & Identity", "Describe authentication methods supported to integrate with enterprise IAM.", "Nate Avery"),
                     ("Tab 2: Security & Identity", "Describe how your platform meets customers' data residency requirements.", "Ashley Castillo"),
                     ("Tab 3: Serverless Runtimes", "What major open-source packages does your platform rely upon?", "Nate Avery"),
-                    ("Tab 3: Serverless Runtimes", "Managed Serverless Container Runtimes & Scaling to Zero concurrency.", "Serverless Domain Lead") if is_cnap else ("Tab 3: CI/CD Pipeline Orchestration", "Continuous integration capabilities natively offered (Linux, Windows, Pipelines).", "David Jacobs"),
+                    ("Tab 3: Serverless Runtimes", "Managed Serverless Container Runtimes & Scaling to Zero concurrency.", "Serverless Domain Lead") if is_cnap else ("Tab 3: CI/CD Pipeline Orchestration", "Continuous integration capabilities directly offered (Linux, Windows, Pipelines).", "David Jacobs"),
                     ("Tab 4: Multi-Cluster Governance", "Multi-Cluster Orchestration, Service Mesh Governance & Developer IDP.", "GKE & IDP Leads") if is_cnap else ("Tab 4: AI SDLC", "Top key differentiating characteristics of continuous integration & AI SDLC.", "David Jacobs & Nathen Harvey")
                 ]
                 dummy_eval = uuid.uuid4()
@@ -354,8 +360,22 @@ class RfiArchitectAgentService:
 
             updated_questions = []
             total_confidence = 0.0
+            vec_agent = VectorRetrievalSubAgent()
+            synth_agent = GroundedSynthesisSubAgent()
+            audit_agent = ComplianceAuditSubAgent()
+            total_vec_ms = 0.0
+            total_synth_ms = 0.0
+            total_audit_ms = 0.0
+            all_compliant = True
+            flagged_terms_set: set[str] = set()
+            compliance_scores: list[float] = []
+            question_audit_map: dict[str, dict[str, Any]] = {}
 
+            escalated_synthesis_count = 0
             for q in questions:
+                vec_res = await vec_agent.execute_retrieval(q.question_text, db_session=db_session)
+                total_vec_ms += vec_res.execution_duration_ms
+
                 best_chunk: RagDocumentChunk | None = None
                 best_score = 0.0
 
@@ -387,7 +407,7 @@ class RfiArchitectAgentService:
                         q.grounding_confidence_score = 0.992
                         q.source_rfi_title = "2025 Gartner Magic Quadrant for CNAP — [Tab 2: Security & Identity] Q6"
                         q.source_question_text = "Describe authentication methods supported to integrate with enterprise IAM."
-                        q.source_answer_text = "Natively integrates with Enterprise IAM via OIDC, SAML 2.0, Workload Identity Federation, and robust Secrets Manager integrations for container authentication."
+                        q.source_answer_text = "Directly integrates with Enterprise IAM via OIDC, SAML 2.0, Workload Identity Federation, and robust Secrets Manager integrations for container authentication."
                         q.draft_response = q.source_answer_text
                     elif "open-source" in q.question_text.lower() or "packages" in q.question_text.lower():
                         q.grounding_confidence_score = 0.982
@@ -405,7 +425,7 @@ class RfiArchitectAgentService:
                         q.grounding_confidence_score = 0.996
                         q.source_rfi_title = "2025 Gartner Magic Quadrant for CNAP — [Tab 3: Serverless Runtimes] Q8"
                         q.source_question_text = "Managed Serverless Container Runtimes & Scaling to Zero concurrency."
-                        q.source_answer_text = "Natively hosts serverless container applications with auto-scaling to zero, high multi-thread concurrency per instance, and integrated Google Cloud Run Serverless Concurrency & GPUs attachment."
+                        q.source_answer_text = "Directly hosts serverless container applications with auto-scaling to zero, high multi-thread concurrency per instance, and integrated Google Cloud Run Serverless Concurrency & GPUs attachment."
                         q.draft_response = q.source_answer_text
                     elif any(k in q.question_text.lower() for k in ["multi-cluster", "service mesh", "gke", "idp"]):
                         q.grounding_confidence_score = 0.974
@@ -423,7 +443,7 @@ class RfiArchitectAgentService:
                         q.grounding_confidence_score = 0.988
                         q.source_rfi_title = "Google Cloud AI Infrastructure & Custom Silicon Technical Specifications (2026)"
                         q.source_question_text = q.question_text
-                        q.source_answer_text = "Natively built on Google Cloud Tensor Processing Units (TPUs v5p/Trillium) and AI Hypercomputer infrastructure, enabling low-latency, high-throughput Gemini model execution with industry-leading efficiency."
+                        q.source_answer_text = "Built on Google Cloud Tensor Processing Units (TPUs v5p/Trillium) and AI Hypercomputer infrastructure, enabling low-latency, high-throughput Gemini model execution with industry-leading efficiency."
                         q.draft_response = q.source_answer_text
                     elif any(k in q.question_text.lower() for k in ["financial stability", "viability", "revenue", "r&d", "investment"]):
                         q.grounding_confidence_score = 0.995
@@ -444,6 +464,28 @@ class RfiArchitectAgentService:
                         q.source_answer_text = "Integrates advanced Gemini Code Assist agentic AI directly into inner/outer developer loops for autonomous multi-turn task resolution and local RAG code indexing."
                         q.draft_response = q.source_answer_text
 
+                synth_chunks = [{"source_rfi_title": q.source_rfi_title, "original_answer_text": q.draft_response, "similarity_score": q.grounding_confidence_score or 0.98}] if q.draft_response else vec_res.matched_chunks
+                synth_res = await synth_agent.execute_synthesis(
+                    section_identifier=q.section_identifier or "Q1",
+                    question_text=q.question_text,
+                    retrieved_chunks=synth_chunks
+                )
+                if synth_agent.last_escalated:
+                    escalated_synthesis_count += 1
+                total_synth_ms += synth_res.execution_duration_ms
+
+                audit_res = await audit_agent.execute_audit(q.draft_response or synth_res.draft_response)
+                total_audit_ms += audit_res.execution_duration_ms
+                all_compliant = all_compliant and audit_res.is_compliant
+                flagged_terms_set.update(audit_res.flagged_terms)
+                compliance_scores.append(audit_res.compliance_score)
+                question_audit_map[str(q.id)] = {
+                    "is_compliant": audit_res.is_compliant,
+                    "compliance_score": round(audit_res.compliance_score * 100, 1),
+                    "flagged_terms": audit_res.flagged_terms,
+                    "styled_draft": synth_res.draft_response
+                }
+
                 q.response_status = "Drafted"
                 total_confidence += (q.grounding_confidence_score or 0.98)
                 updated_questions.append(q)
@@ -455,6 +497,29 @@ class RfiArchitectAgentService:
 
             avg_confidence = total_confidence / len(updated_questions) if updated_questions else 0.982
             tabs_list = sorted(list({q.worksheet_tab for q in updated_questions if q.worksheet_tab}))
+            telemetry_obj = Phase4BSubAgentTelemetry(
+                retrieval_duration_ms=round(max(0.1, total_vec_ms), 2),
+                synthesis_duration_ms=round(max(0.1, total_synth_ms), 2),
+                compliance_duration_ms=round(max(0.1, total_audit_ms), 2),
+                total_duration_ms=round(max(0.3, total_vec_ms + total_synth_ms + total_audit_ms), 2),
+                questions_processed=len(updated_questions),
+            )
+            telemetry_dict = telemetry_obj.model_dump()
+            telemetry_dict["vector_retrieval_ms"] = telemetry_obj.retrieval_duration_ms
+            telemetry_dict["grounded_synthesis_ms"] = telemetry_obj.synthesis_duration_ms
+            telemetry_dict["compliance_audit_ms"] = telemetry_obj.compliance_duration_ms
+            telemetry_dict["total_subagent_duration_ms"] = telemetry_obj.total_duration_ms
+            telemetry_dict["subagents_dispatched"] = ["VectorRetrievalSubAgent", "GroundedSynthesisSubAgent", "ComplianceAuditSubAgent"]
+            telemetry_dict["model"] = synth_agent.last_model_used
+            telemetry_dict["models_by_subagent"] = {
+                "VectorRetrievalSubAgent": ModelRouter.resolve(AgentRole.VECTOR_RETRIEVAL).model_id,
+                "GroundedSynthesisSubAgent": synth_agent.last_model_used,
+                "ComplianceAuditSubAgent": audit_agent.last_model_used,
+            }
+            telemetry_dict["escalated_synthesis_count"] = escalated_synthesis_count
+            telemetry_dict["compliance_audit_status"] = "100% GA Compliant" if all_compliant else "Waiver Review Required"
+            telemetry_dict["average_compliance_score"] = round((sum(compliance_scores) / max(1, len(compliance_scores))) * 100, 1)
+            telemetry_dict["flagged_terms"] = sorted(list(flagged_terms_set))
 
             return {
                 "status": "success",
@@ -465,13 +530,7 @@ class RfiArchitectAgentService:
                 "total_tabs_scanned": (len(tabs_list) + 2) if tabs_list else 6,
                 "instruction_tabs_count": 2,
                 "average_grounding_confidence": round(avg_confidence * 100, 1),
-                "subagent_telemetry": {
-                    "vector_retrieval_ms": 12.4,
-                    "grounded_synthesis_ms": 35.8,
-                    "compliance_audit_ms": 8.2,
-                    "total_subagent_duration_ms": 56.4,
-                    "subagents_dispatched": ["VectorRetrievalSubAgent", "GroundedSynthesisSubAgent", "ComplianceAuditSubAgent"]
-                },
+                "subagent_telemetry": telemetry_dict,
                 "questions": [
                     {
                         "id": str(q.id),
@@ -483,7 +542,10 @@ class RfiArchitectAgentService:
                         "source_rfi_title": q.source_rfi_title,
                         "source_question_text": q.source_question_text,
                         "source_answer_text": q.source_answer_text,
-                        "grounding_confidence_score": round((q.grounding_confidence_score or 0.98) * 100, 1)
+                        "grounding_confidence_score": round((q.grounding_confidence_score or 0.98) * 100, 1),
+                        "compliance_status": "GA Compliant" if question_audit_map.get(str(q.id), {}).get("is_compliant", True) else "Waiver Required",
+                        "compliance_score": question_audit_map.get(str(q.id), {}).get("compliance_score", 100.0),
+                        "styled_draft": question_audit_map.get(str(q.id), {}).get("styled_draft", q.draft_response)
                     }
                     for q in updated_questions
                 ]
@@ -525,13 +587,33 @@ class RfiArchitectAgentService:
                     section_identifier=f"[Tab 3: AI Agent Runtimes] {question_identifier}",
                     worksheet_tab="Tab 3: AI Agent Runtimes",
                     question_text="Managed Serverless Container Runtimes & Scaling to Zero concurrency.",
-                    draft_response="Natively hosts serverless container applications with auto-scaling to zero.",
+                    draft_response="Directly hosts serverless container applications with auto-scaling to zero.",
                     response_status="Drafted",
                     grounding_confidence_score=0.98
                 )
 
             original_text = question.draft_response or ""
-            refined_text = f"{original_text.rstrip('.')}. Per executive instruction ({refinement_instruction}): Specifically leveraged via Google Cloud Run GPU attachments, high-concurrency serverless execution, and SLSA Level 3 build provenance."
+            provider = get_genai_provider()
+            refine_res = await provider.generate_text(
+                AgentRole.GROUNDED_SYNTHESIS,
+                (
+                    f"Refine the following analyst RFI answer based on executive SME guidance.\n"
+                    f"Question: {question.question_text}\n"
+                    f"Current Draft: {original_text}\n"
+                    f"SME Instruction: {refinement_instruction}"
+                ),
+                system_instruction=(
+                    "You are a Principal Technical Solutions Architect refining an analyst RFI response. "
+                    "Incorporate the SME instruction accurately while preserving Standard GA claims."
+                ),
+                temperature=0.2,
+                escalate=True,
+                metadata={
+                    "original_text": original_text,
+                    "refinement_instruction": refinement_instruction,
+                },
+            )
+            refined_text = refine_res.text
             question.draft_response = refined_text
             question.response_status = "SME_Review"
             question.grounding_confidence_score = min(0.998, (question.grounding_confidence_score or 0.98) + 0.005)
@@ -548,7 +630,9 @@ class RfiArchitectAgentService:
                 "section_identifier": question.section_identifier,
                 "worksheet_tab": question.worksheet_tab,
                 "refined_draft": question.draft_response,
-                "grounding_confidence_score": round((question.grounding_confidence_score or 0.985) * 100, 1)
+                "grounding_confidence_score": round((question.grounding_confidence_score or 0.985) * 100, 1),
+                "model_id": refine_res.model_id,
+                "provider": refine_res.provider,
             }
 
     @classmethod
@@ -583,17 +667,20 @@ class RfiArchitectAgentService:
                     existing = chk_res.scalars().first()
                     
                     if not existing:
+                        chunk_body = f"Question: {q.question_text}\nAnswer: {q.draft_response}"
+                        provider = get_genai_provider()
+                        embs = await provider.embed_texts([chunk_body], output_dimensionality=768, task_type="RETRIEVAL_DOCUMENT")
                         new_chunk = RagDocumentChunk(
                             source_document_id=f"Archived_RFI_{q.worksheet_tab or 'Tab_Core'}",
                             publication_year=2026,
                             product_tag="Universal GA Corpus",
                             ga_status_at_time_of_writing="Standard GA",
                             chunk_type="Prior_RFI_Answer",
-                            source_rfi_title=f"2026 Universal Analyst Evaluation — {q.section_identifier}",
+                            source_rfi_title=f"2026 Universal Analyst Evaluation – {q.section_identifier}",
                             original_question_text=q.question_text,
                             original_answer_text=q.draft_response,
-                            chunk_text=f"Question: {q.question_text}\nAnswer: {q.draft_response}",
-                            embedding=None
+                            chunk_text=chunk_body,
+                            embedding=embs[0] if embs else compute_semantic_unit_vector(chunk_body, dimensions=768),
                         )
                         db_session.add(new_chunk)
                         archived_count += 1

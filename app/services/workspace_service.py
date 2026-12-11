@@ -11,11 +11,76 @@ from app.schemas.core_schemas import WorkspaceCreate, WorkspaceUpdate
 logger = logging.getLogger("conductor.workspace_service")
 
 
+def _build_default_fallback_workspaces() -> list[Workspace]:
+    now = datetime.now(timezone.utc)
+    return [
+        Workspace(
+            id=uuid.UUID("11111111-2222-3333-4444-555555555501"),
+            name="Gartner MQ 2026 - CNAP",
+            report_type="Magic Quadrant and Critical Capabilities for Cloud-Native Application Platforms, 2026",
+            description="Primary enterprise evaluation workspace for Cloud-Native Application Platforms (CNAP) 2026.",
+            owner_email="analyst-relations-core@google.com",
+            co_editors_json=json.dumps(["enterprise-analyst@google.com", "cloud-ar-leads@google.com", "opm-leadership@google.com"]),
+            is_default=True,
+            current_phase=4,
+            last_completed_step="Phase 4B: Automated RAG Ingestion & Initial Technical Drafts",
+            last_action_id="generate_rfi_responses",
+            context_data_json=json.dumps({
+                "report_name": "Magic Quadrant and Critical Capabilities for Cloud-Native Application Platforms, 2026",
+                "welcome_packet_url": "https://docs.google.com/document/d/1iR1LEtCI5mlV_CNAP_2026",
+                "evaluation_id": "c89b6c87-1a36-4509-9337-451bf2cc52ba",
+            }),
+            created_at=now,
+            updated_at=now,
+        ),
+        Workspace(
+            id=uuid.UUID("11111111-2222-3333-4444-555555555502"),
+            name="Forrester Wave - DevSecOps 2026",
+            report_type="Magic Quadrant and Critical Capabilities for DevSecOps Platforms, 2026",
+            description="Multi-tenant collaboration workspace for Forrester Wave and DevSecOps evaluation.",
+            owner_email="sec-ops-leadership@google.com",
+            co_editors_json=json.dumps(["enterprise-analyst@google.com", "cloud-sec-team@google.com"]),
+            is_default=False,
+            current_phase=3,
+            last_completed_step="Phase 3: Stakeholder Kickoff & OPM Alignment Charter",
+            last_action_id="kickoff_project",
+            context_data_json=json.dumps({
+                "report_name": "Magic Quadrant and Critical Capabilities for DevSecOps Platforms, 2026",
+                "welcome_packet_url": "https://docs.google.com/spreadsheets/d/10uLRcBQehAx4h14cKy3zSgFjXNazcKTIM0Il7xB1_E8/edit",
+            }),
+            created_at=now,
+            updated_at=now,
+        ),
+        Workspace(
+            id=uuid.UUID("11111111-2222-3333-4444-555555555503"),
+            name="IDC MarketScape - Universal Platforms 2026",
+            report_type="IDC MarketScape: Enterprise AI Pair Programming & Autonomous Agents 2026",
+            description="Restricted analyst response workspace for IDC MarketScape evaluation.",
+            owner_email="cloud-pm-execs@google.com",
+            co_editors_json=json.dumps(["restricted-idc-leads@google.com"]),
+            is_default=False,
+            current_phase=1,
+            last_completed_step="Phase 1A: Criteria Document Intake",
+            last_action_id="open_intake",
+            context_data_json=json.dumps({
+                "report_name": "IDC MarketScape: Enterprise AI Pair Programming & Autonomous Agents 2026",
+            }),
+            created_at=now,
+            updated_at=now,
+        ),
+    ]
+
+
+_FALLBACK_WORKSPACES: list[Workspace] = _build_default_fallback_workspaces()
+
+
 class WorkspaceService:
     """
     Service layer responsible for managing multi-tenant analyst workspaces and evaluating
     group-based enterprise visibility and edit access rules.
     """
+
+    DEFAULT_MODEL: str = "gemini-4-hydrogen"
 
     def __init__(self, db_session: AsyncSession) -> None:
         self.db = db_session
@@ -57,10 +122,14 @@ class WorkspaceService:
         Retrieves all enterprise workspaces ordered by name and dynamically attaches can_edit flag.
         """
         if self.db is None:
-            return []
-        query = select(Workspace).order_by(Workspace.name.asc())
-        result = await self.db.execute(query)
-        workspaces = list(result.scalars().all())
+            workspaces = list(_FALLBACK_WORKSPACES)
+        else:
+            try:
+                query = select(Workspace).order_by(Workspace.name.asc())
+                result = await self.db.execute(query)
+                workspaces = list(result.scalars().all())
+            except OSError:
+                workspaces = list(_FALLBACK_WORKSPACES)
         
         for ws in workspaces:
             # Dynamically attach attribute for Pydantic schema serialization
@@ -81,10 +150,14 @@ class WorkspaceService:
         Retrieves a single workspace by UUID with evaluated access flag.
         """
         if self.db is None:
-            return None
-        query = select(Workspace).where(Workspace.id == workspace_id)
-        result = await self.db.execute(query)
-        workspace = result.scalar_one_or_none()
+            workspace = next((w for w in _FALLBACK_WORKSPACES if w.id == workspace_id), None)
+        else:
+            try:
+                query = select(Workspace).where(Workspace.id == workspace_id)
+                result = await self.db.execute(query)
+                workspace = result.scalar_one_or_none()
+            except OSError:
+                workspace = next((w for w in _FALLBACK_WORKSPACES if w.id == workspace_id), None)
         if workspace:
             setattr(workspace, "can_edit", self.evaluate_can_edit(workspace, current_user_email))
             if getattr(workspace, "current_phase", None) is None:
@@ -117,9 +190,14 @@ class WorkspaceService:
             updated_at=datetime.now(timezone.utc),
         )
         if self.db is not None:
-            self.db.add(workspace)
-            await self.db.commit()
-            await self.db.refresh(workspace)
+            try:
+                self.db.add(workspace)
+                await self.db.commit()
+                await self.db.refresh(workspace)
+            except OSError:
+                _FALLBACK_WORKSPACES.append(workspace)
+        else:
+            _FALLBACK_WORKSPACES.append(workspace)
         setattr(workspace, "can_edit", True)
         logger.info(f"Persisted new enterprise workspace [{workspace.id}]: {workspace.name} (Owner: {owner_email})")
         return workspace
@@ -128,8 +206,6 @@ class WorkspaceService:
         """
         Updates fields of an existing workspace if calling user has edit rights.
         """
-        if self.db is None:
-            return None
         workspace = await self.get_workspace(workspace_id, current_user_email)
         if not workspace:
             return None
@@ -155,9 +231,14 @@ class WorkspaceService:
             workspace.last_action_id = payload.last_action_id
         if payload.context_data_json is not None:
             workspace.context_data_json = payload.context_data_json
+        workspace.updated_at = datetime.now(timezone.utc)
 
-        await self.db.commit()
-        await self.db.refresh(workspace)
+        if self.db is not None:
+            try:
+                await self.db.commit()
+                await self.db.refresh(workspace)
+            except OSError:
+                pass
         setattr(workspace, "can_edit", self.evaluate_can_edit(workspace, current_user_email))
         return workspace
 
@@ -174,12 +255,23 @@ class WorkspaceService:
         Updates the journey progress and state of an existing workspace when a user completes a lifecycle step.
         """
         if self.db is None:
-            return None
-        query = select(Workspace).where(Workspace.id == workspace_id)
-        result = await self.db.execute(query)
-        workspace = result.scalar_one_or_none()
+            workspace = next((w for w in _FALLBACK_WORKSPACES if w.id == workspace_id), None)
+        else:
+            try:
+                query = select(Workspace).where(Workspace.id == workspace_id)
+                result = await self.db.execute(query)
+                workspace = result.scalar_one_or_none()
+            except OSError:
+                workspace = next((w for w in _FALLBACK_WORKSPACES if w.id == workspace_id), None)
         if not workspace:
             return None
+
+        if current_user_email and not self.evaluate_can_edit(workspace, current_user_email):
+            setattr(workspace, "can_edit", False)
+            logger.warning(
+                f"Enterprise Read-Only Policy: Skipped step mutation on read-only workspace [{workspace.id}] for user [{current_user_email}]"
+            )
+            return workspace
 
         workspace.current_phase = phase
         workspace.last_completed_step = step_name
@@ -193,9 +285,14 @@ class WorkspaceService:
                     existing_ctx = {}
             existing_ctx.update(context_data)
             workspace.context_data_json = json.dumps(existing_ctx)
+        workspace.updated_at = datetime.now(timezone.utc)
 
-        await self.db.commit()
-        await self.db.refresh(workspace)
+        if self.db is not None:
+            try:
+                await self.db.commit()
+                await self.db.refresh(workspace)
+            except OSError:
+                pass
         if current_user_email:
             setattr(workspace, "can_edit", self.evaluate_can_edit(workspace, current_user_email))
         logger.info(f"Updated workspace [{workspace.id}] progress -> Phase {phase}: {step_name} (action: {action_id})")
@@ -205,8 +302,6 @@ class WorkspaceService:
         """
         Deletes a workspace if the calling identity has edit rights.
         """
-        if self.db is None:
-            return False
         workspace = await self.get_workspace(workspace_id, current_user_email)
         if not workspace:
             return False
@@ -214,7 +309,13 @@ class WorkspaceService:
         if not getattr(workspace, "can_edit", False):
             raise PermissionError("Enterprise Read-Only Policy: Only workspace creators and designated co-editor groups can delete this workspace.")
 
-        await self.db.delete(workspace)
-        await self.db.commit()
+        if self.db is not None:
+            try:
+                await self.db.delete(workspace)
+                await self.db.commit()
+            except OSError:
+                _FALLBACK_WORKSPACES[:] = [w for w in _FALLBACK_WORKSPACES if w.id != workspace_id]
+        else:
+            _FALLBACK_WORKSPACES[:] = [w for w in _FALLBACK_WORKSPACES if w.id != workspace_id]
         logger.info(f"Deleted workspace [{workspace_id}]")
         return True

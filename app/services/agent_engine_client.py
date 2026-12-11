@@ -22,6 +22,7 @@ class AgentEngineClientService:
     Manages connection pooling, credential resolution, streaming delegation, and fallback.
     """
 
+    DEFAULT_MODEL: str = "gemini-4-hydrogen"
     _engine_cache: dict[str, Any] = {}
     _initialized_project: Optional[str] = None
 

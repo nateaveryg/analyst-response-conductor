@@ -2,12 +2,17 @@ import logging
 from pathlib import Path
 from contextlib import asynccontextmanager
 from collections.abc import AsyncGenerator
-from fastapi import FastAPI, status
+from fastapi import Depends, FastAPI, Query, status
 from fastapi.responses import JSONResponse, HTMLResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+from sqlalchemy.ext.asyncio import AsyncSession
+from app.api.v1.workspaces import get_current_user_email
 from app.core.config import settings
-from app.core.database import init_db
+from app.core.database import get_db, init_db
+from app.core.model_router import ModelRouter
 from app.core.observability import setup_observability
+from app.services.a2ui_v1 import A2UI_V1_STANDARD_CATALOG_ID, A2UI_V1_VERSION
 
 logger = logging.getLogger("conductor.main")
 
@@ -92,8 +97,17 @@ async def health_check() -> dict[str, str]:
 @app.get("/ready", status_code=status.HTTP_200_OK, tags=["Health & Diagnostics"])
 async def readiness_check() -> JSONResponse:
     """
-    Readiness probe that checks database connection responsiveness.
+    Readiness probe that checks database connection responsiveness and production security posture.
     """
+    if (
+        settings.ENVIRONMENT.strip().lower() in {"prod", "production"}
+        and settings.SECURITY_SECRET_KEY == "super-secret-local-key-change-in-prod"
+    ):
+        logger.error("Readiness check failed: default SECURITY_SECRET_KEY is prohibited in production.")
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={"status": "unready", "security": "default_secret_key_prohibited_in_production"},
+        )
     try:
         from app.core.database import engine
         from sqlalchemy import text
@@ -111,6 +125,66 @@ async def readiness_check() -> JSONResponse:
         )
 
 
+@app.get("/api/v1/model-router", tags=["Agent Platform & Registry"])
+async def get_model_router_matrix(
+    policy: str | None = Query(default=None, description="Optional override: 'standard' or 'long_ga_only'"),
+) -> dict:
+    """Exposes the centralized Gemini 4 per-agent model routing table and lifecycle posture."""
+    resolved_policy = ModelRouter.get_lifecycle_policy(policy)
+    return {
+        "lifecycle_policy": resolved_policy,
+        "a2ui_protocol_version": A2UI_V1_VERSION,
+        "routes": ModelRouter.list_all_routes(lifecycle_policy=resolved_policy),
+        "phases": {str(p): ModelRouter.get_phase_summary(p, lifecycle_policy=resolved_policy) for p in range(1, 8)},
+    }
+
+
+class A2ATaskRequest(BaseModel):
+    """Unified A2A JSON-RPC 2.0 request envelope for cross-runtime delegation."""
+    jsonrpc: str = Field(default="2.0")
+    id: str = Field(default="a2a-task-1")
+    method: str = Field(default="tasks/send")
+    params: dict = Field(default_factory=dict)
+
+
+@app.post("/api/v1/a2a", tags=["Agent Platform & Registry"])
+async def handle_a2a_jsonrpc(
+    req: A2ATaskRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: str = Depends(get_current_user_email),
+) -> dict:
+    """Unified A2A JSON-RPC endpoint allowing Go BFF and peer agents to delegate tasks with A2UI 1.0 responses."""
+    if req.method == "agent/card":
+        return {"jsonrpc": "2.0", "id": req.id, "result": await get_agent_card()}
+
+    from app.api.v1.a2ui_chat import A2UIChatRequest, handle_a2ui_chat
+
+    params = req.params or {}
+    chat_req = A2UIChatRequest(
+        message=str(params.get("message") or params.get("prompt") or ""),
+        action_id=params.get("action_id"),
+        context_data=params.get("context_data") if isinstance(params.get("context_data"), dict) else {},
+        userAction=params.get("userAction") if isinstance(params.get("userAction"), dict) else None,
+    )
+    chat_res = await handle_a2ui_chat(
+        payload=chat_req,
+        db=db,
+        current_user=current_user,
+    )
+    return {
+        "jsonrpc": "2.0",
+        "id": req.id,
+        "result": {
+            "status": {"state": "completed"},
+            "protocol_version": chat_res.protocol_version,
+            "response_text": chat_res.response_text,
+            "a2ui_v1_messages": chat_res.a2ui_v1_messages,
+            "a2ui_payloads": chat_res.a2ui_payloads,
+            "model_routing": chat_res.model_routing,
+        },
+    }
+
+
 @app.get("/api/v1/agent-card", tags=["Agent Platform & Registry"])
 @app.get("/.well-known/agent.json", tags=["Agent Platform & Registry"])
 async def get_agent_card() -> dict:
@@ -124,10 +198,17 @@ async def get_agent_card() -> dict:
         "description": settings.AGENT_DESCRIPTION,
         "functionalType": settings.AGENT_FUNCTIONAL_TYPE,
         "identityType": settings.AGENT_IDENTITY_TYPE,
-        "version": "2.2.0",
+        "version": "2.4.0",
         "runtime": "cloud-run-and-agent-engine" if settings.AGENT_RUNTIME == "agent_engine" else "cloud-run",
         "agentEngineResource": settings.active_agent_engine_resource if settings.AGENT_RUNTIME == "agent_engine" else None,
-        "supportedProtocols": ["A2A", "REST", "A2UI", "VERTEX_REASONING_ENGINE"],
+        "a2uiVersion": A2UI_V1_VERSION,
+        "a2uiCatalogId": A2UI_V1_STANDARD_CATALOG_ID,
+        "supportedProtocols": ["A2A", "REST", "A2UI", "A2UI/1.0", "MCP", "VERTEX_REASONING_ENGINE"],
+        "modelRouter": {
+            "lifecyclePolicy": ModelRouter.get_lifecycle_policy(),
+            "defaultWorkhorse": settings.VERTEX_AI_MODEL,
+            "endpoint": "/api/v1/model-router",
+        },
         "capabilities": [
             "criteria_parsing_and_intake",
             "scoring_matrix_gap_analysis",
@@ -135,12 +216,14 @@ async def get_agent_card() -> dict:
             "multi_tab_rfi_spreadsheet_ingestion",
             "pgvector_grounded_synthesis",
             "demo_script_and_storyboard_synthesis",
-            "executive_governance_and_deficit_waiver"
+            "executive_governance_and_deficit_waiver",
+            "a2ui_v1_declarative_surfaces",
+            "per_agent_gemini4_model_routing",
         ],
         "provider": {
             "name": "Google Cloud",
             "project": settings.VERTEX_AI_PROJECT,
-            "region": "us-central1"
-        }
+            "region": settings.VERTEX_AI_LOCATION,
+        },
     }
 

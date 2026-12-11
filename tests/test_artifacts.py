@@ -159,3 +159,21 @@ async def test_delete_artifact_endpoint(sample_saved_artifact: SavedArtifact) ->
         assert mock_db.commit.called
 
     app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_delete_artifact_offline_fallback_safety(sample_saved_artifact: SavedArtifact) -> None:
+    from app.services.artifact_service import ArtifactService, _FALLBACK_ARTIFACTS
+    _FALLBACK_ARTIFACTS.append(sample_saved_artifact)
+    try:
+        mock_db = AsyncMock()
+        mock_db.execute.side_effect = OSError("Database offline")
+        mock_db.delete.side_effect = Exception("Instance is not persisted")
+
+        service = ArtifactService(mock_db)
+        deleted = await service.delete_artifact(sample_saved_artifact.id)
+        assert deleted is True
+        assert all(a.id != sample_saved_artifact.id for a in _FALLBACK_ARTIFACTS)
+    finally:
+        _FALLBACK_ARTIFACTS[:] = [a for a in _FALLBACK_ARTIFACTS if a.id != sample_saved_artifact.id]
+

@@ -315,3 +315,240 @@ def test_adversarial_button_action_event_fuzzing(browser_context):
     assert user_input.input_value() == "Healthy after button fuzzing"
 
     page.close()
+
+
+def test_adversarial_table_component_xss_and_schema_fuzzing(browser_context):
+    """
+    Adversarial Vector 9: A2UI Table Component XSS & Schema Fuzzing
+    Fuzzes compObj.Table with malicious script tags, onerror handlers, null headers, and non-array rows.
+    """
+    page = browser_context.new_page()
+    page.goto(f"file://{STATIC_HTML_PATH.resolve()}")
+    page.evaluate("window.__xss_compromised = false;")
+
+    page.evaluate(
+        """
+        const payload = {
+            surfaceId: "fuzz_table",
+            components: [{
+                id: "tbl1",
+                component: {
+                    Table: {
+                        headers: ["<script>window.__xss_compromised=true;</script>", null, 42],
+                        rows: [
+                            ['<img src=x onerror="window.__xss_compromised=true">', "[Evil](javascript:window.__xss_compromised=true)", "Safe Cell"],
+                            "not_an_array_row",
+                            null
+                        ]
+                    }
+                }
+            }]
+        };
+        renderA2UISurface('<a2ui-json>' + JSON.stringify(payload) + '</a2ui-json>');
+        """
+    )
+    page.wait_for_timeout(150)
+
+    is_compromised = page.evaluate("window.__xss_compromised")
+    assert not is_compromised, "CRITICAL: Table renderer executed XSS payload!"
+    assert page.locator("#chat-messages table").count() >= 1
+    page.close()
+
+
+def test_adversarial_rapid_phase_pill_navigation_and_corrupted_localstorage(browser_context):
+    """
+    Adversarial Vector 10: Rapid 7-Phase Pill Clicking & Corrupted localStorage Recovery
+    Injects malformed JSON into localStorage and spams phase navigation and resumption controls.
+    """
+    page = browser_context.new_page()
+    page.route("**/api/v1/a2ui/chat", lambda route: route.fulfill(
+        status=200,
+        content_type="application/json",
+        body=json.dumps({
+            "agent_name": "ARA",
+            "response_text": "Phase transition ok",
+            "a2ui_payloads": [],
+            "restored_context": {"current_phase": 3, "last_completed_step": "Phase 3", "journey_percentage": 45},
+        }),
+    ))
+    page.goto(f"file://{STATIC_HTML_PATH.resolve()}")
+
+    page.evaluate(
+        """
+        try {
+            window.localStorage.setItem('rfi_conductor_session_v2', '{corrupted_json_payload');
+        } catch (e) {}
+        for (let p = -5; p <= 12; p++) {
+            navigateToPhase(p);
+        }
+        resumeActiveStep();
+        triggerRecommendedNextStep();
+        """
+    )
+    page.wait_for_timeout(200)
+
+    assert page.locator("#journey-progress-header").is_visible()
+    assert page.locator("#phase-guidance-banner").is_visible()
+    page.close()
+
+
+def test_adversarial_readonly_workspace_checkpoint_lock(browser_context):
+    """
+    Adversarial Vector 11: Read-Only Executive Workspace UI Lock Enforcement
+    Verifies that switching to a read-only workspace reveals #read-only-banner and disables #save-checkpoint-btn.
+    """
+    page = browser_context.new_page()
+    page.goto(f"file://{STATIC_HTML_PATH.resolve()}")
+
+    page.evaluate(
+        """
+        currentWorkspace = {
+            id: '11111111-2222-3333-4444-555555555503',
+            name: 'IDC MarketScape - Universal Platforms 2026',
+            can_edit: false,
+            current_phase: 1,
+            last_completed_step: 'Phase 1A: Criteria Document Intake'
+        };
+        applyWorkspaceState();
+        """
+    )
+    page.wait_for_timeout(100)
+
+    assert page.locator("#read-only-banner").is_visible()
+    assert page.locator("#save-checkpoint-btn").is_disabled()
+    page.close()
+
+
+def test_adversarial_a2ui_v1_security_and_protocol_fuzzing(browser_context):
+    """
+    Adversarial Vector 12: A2UI 1.0 Security, Catalog Allowlist, URL Scheme & Prototype Pollution Fuzzing
+    Verifies A2UI 1.0 renderer blocks XSS in flat components, rejects root component named 'Surface',
+    strips javascript:/data: URLs, ignores disallowed catalog widgets, and blocks __proto__ updateDataModel paths.
+    """
+    page = browser_context.new_page()
+    page.goto(f"file://{STATIC_HTML_PATH.resolve()}")
+    page.evaluate("window.__xss_compromised = false;")
+
+    page.evaluate(
+        """
+        renderA2UIV1Messages([
+            {
+                version: '1.0',
+                createSurface: {
+                    surfaceId: 'v1_adversarial_surface',
+                    catalogId: 'https://a2ui.org/specification/v1_0/standard_catalog.json'
+                }
+            },
+            {
+                version: '1.0',
+                updateDataModel: {
+                    surfaceId: 'v1_adversarial_surface',
+                    path: '/intake/../../__proto__/evil',
+                    value: { '__proto__': { pollutedV1: true }, 'constructor': { prototype: { pollutedV1: true } } }
+                }
+            },
+            {
+                version: '1.0',
+                updateComponents: {
+                    surfaceId: 'v1_adversarial_surface',
+                    components: [
+                        { id: 'root', component: 'Column', children: ['n_xss', 'n_tbl', 'n_bad_widget', 'n_bad_btn'] },
+                        { id: 'n_xss', component: 'Text', text: '<img src=x onerror="window.__xss_compromised=true">', usageHint: 'body' },
+                        { id: 'n_tbl', component: 'Table', headers: ['<script>window.__xss_compromised=true</script>'], rows: [['[Trap](javascript:window.__xss_compromised=true)']] },
+                        { id: 'n_bad_widget', component: 'ArbitraryIframeWidget', html: '<script>window.__xss_compromised=true</script>' },
+                        { id: 'n_bad_btn', component: 'Button', label: 'Malicious Link', action: { name: 'noop', exportUrl: 'javascript:window.__xss_compromised=true' } }
+                    ]
+                }
+            },
+            {
+                version: '1.0',
+                updateComponents: {
+                    surfaceId: 'v1_bad_root',
+                    components: [
+                        { id: 'root', component: 'Surface', children: [] }
+                    ]
+                }
+            }
+        ]);
+        """
+    )
+    page.wait_for_timeout(150)
+
+    assert not page.evaluate("window.__xss_compromised"), "CRITICAL: A2UI 1.0 renderer executed XSS!"
+    assert not page.evaluate("typeof ({}).pollutedV1 !== 'undefined'"), "CRITICAL: A2UI 1.0 updateDataModel polluted Object.prototype!"
+    assert page.evaluate("sanitizeA2UIV1Url('javascript:alert(1)') === null")
+    assert page.evaluate("sanitizeA2UIV1Url('data:text/html,<script>alert(1)</script>') === null")
+    assert page.evaluate("sanitizeA2UIV1Url('https://cloud.google.com/run') === 'https://cloud.google.com/run'")
+    # Root named 'Surface' must trigger defensive error boundary
+    assert page.locator(".bg-red-50:has-text('Failed to render A2UI surface')").count() >= 1
+
+    # Cyclic Row children MUST NOT cause stack overflow and duplicate createSurface MUST NOT leave orphan DOM nodes
+    page.evaluate(
+        """
+        renderA2UIV1Messages([
+            {
+                version: '1.0',
+                createSurface: {
+                    surfaceId: 'cycle_surface',
+                    catalogId: 'https://a2ui.org/specification/v1_0/standard_catalog.json'
+                }
+            },
+            {
+                version: '1.0',
+                createSurface: {
+                    surfaceId: 'cycle_surface',
+                    catalogId: 'https://a2ui.org/specification/v1_0/standard_catalog.json'
+                }
+            },
+            {
+                version: '1.0',
+                updateComponents: {
+                    surfaceId: 'cycle_surface',
+                    components: [
+                        { id: 'root', component: 'Column', children: ['row_a'] },
+                        { id: 'row_a', component: 'Row', children: ['row_b', 'txt_ok'] },
+                        { id: 'row_b', component: 'Row', children: ['row_a'] },
+                        { id: 'txt_ok', component: 'Text', text: 'Cycle Guard Survived', usageHint: 'body' }
+                    ]
+                }
+            }
+        ]);
+        """
+    )
+    page.wait_for_timeout(100)
+    assert page.locator("[data-surface-id='cycle_surface']").count() == 1, "Duplicate createSurface left orphaned DOM card!"
+    assert page.locator("[data-surface-id='cycle_surface']:has-text('Cycle Guard Survived')").count() == 1
+    page.close()
+
+
+def test_adversarial_flutter_dart_go_toolchain_hygiene():
+    """
+    Adversarial Vector 13: Toolchain Supply-Chain Integrity & Flutter 3.50 / Dart 3.14 / Go 1.27 Guard
+    Verifies Flutter build images reject EOL Cirrus Labs tags, verify SHA-256 checksums,
+    and Dart client widgets contain zero removed/deprecated Flutter 3.50 APIs or unbalanced syntax.
+    """
+    repo_root = Path(__file__).parent.parent
+    fe_docker = (repo_root / "Dockerfile.frontend").read_text(encoding="utf-8")
+    assert "ghcr.io/cirruslabs/flutter" not in fe_docker, "Discontinued Cirrus Labs Flutter image must not be used"
+    assert "FLUTTER_VERSION=3.50.2" in fe_docker
+    assert "sha256sum -c -" in fe_docker, "Flutter SDK archive must be SHA-256 verified"
+
+    for go_mod in [repo_root / "backend" / "go.mod", repo_root / "app" / "agent_engine_go" / "go.mod"]:
+        assert "go 1.27.5" in go_mod.read_text(encoding="utf-8"), f"{go_mod} must pin go 1.27.5"
+
+    dart_files = list((repo_root / "frontend" / "lib").rglob("*.dart")) + list((repo_root / "frontend" / "test").rglob("*.dart"))
+    assert len(dart_files) >= 10
+    for dart_file in dart_files:
+        src = dart_file.read_text(encoding="utf-8")
+        assert "package:flutter/material.dart" not in src, f"Deprecated SDK material import in {dart_file.name}"
+        assert "package:flutter_markdown/flutter_markdown.dart" not in src, f"Discontinued flutter_markdown import in {dart_file.name}"
+        assert "MaterialStateProperty" not in src, f"Removed MaterialStateProperty in {dart_file.name}"
+        assert ".withOpacity(" not in src, f"Deprecated Color.withOpacity in {dart_file.name}"
+        assert "MarkdownStyleSheet.fromTheme(" not in src, f"Incompatible ThemeData bridge call in {dart_file.name}"
+        # Basic structural delimiter balance verification across every Dart source file
+        assert src.count("{") == src.count("}"), f"Unbalanced braces in {dart_file.name}"
+        assert src.count("(") == src.count(")"), f"Unbalanced parentheses in {dart_file.name}"
+        assert src.count("[") == src.count("]"), f"Unbalanced brackets in {dart_file.name}"
+
+
+

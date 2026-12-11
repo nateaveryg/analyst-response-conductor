@@ -1,11 +1,41 @@
-# Ultra-lightweight Nginx Alpine Runtime for Conductor v3 Frontend (<20MB)
+# Multi-stage Ultra-lightweight Nginx Alpine Runtime for Conductor v3 Frontend (<20MB)
+
+# Stage 1: Hermetic Flutter 3.50.2 / Dart 3.14.2 Web compilation (WASM & CanvasKit)
+# Uses SHA-256 verified official Flutter Linux stable archive on Debian Bookworm.
+FROM debian:bookworm-slim AS flutter-builder
+ARG FLUTTER_VERSION=3.50.2
+ARG FLUTTER_SHA256=7a625ddf6a3370342e36e9a8b81092150f02455457ba81a17286e1ad0fd71462
+ENV FLUTTER_VERSION=${FLUTTER_VERSION} \
+    DART_VERSION=3.14.2 \
+    FLUTTER_HOME=/opt/flutter \
+    PATH="/opt/flutter/bin:/opt/flutter/bin/cache/dart-sdk/bin:${PATH}"
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates curl git unzip xz-utils \
+    && rm -rf /var/lib/apt/lists/* \
+    && curl -fsSL "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_${FLUTTER_VERSION}-stable.tar.xz" -o /tmp/flutter.tar.xz \
+    && echo "${FLUTTER_SHA256}  /tmp/flutter.tar.xz" | sha256sum -c - \
+    && tar -xf /tmp/flutter.tar.xz -C /opt \
+    && rm -f /tmp/flutter.tar.xz \
+    && git config --global --add safe.directory '*' \
+    && flutter config --no-analytics --enable-web \
+    && flutter precache --web
+
+WORKDIR /app
+COPY frontend/ .
+RUN flutter pub get && flutter analyze && flutter test && flutter build web --wasm --release \
+    && find /app/build/web -type f \( -name '*.map' -o -name '*.symbols' \) -delete
+# Preserve canonical release version.json contract with verification_marker
+COPY frontend/build/web/version.json /app/build/web/version.json
+
+# Stage 2: Minimal Nginx Alpine runtime (<20MB compressed)
 FROM nginx:1.27-alpine-slim
 
 # Remove default nginx html and configuration
 RUN rm -rf /usr/share/nginx/html/* /etc/nginx/conf.d/*
 
 # Copy compiled Flutter Web assets into /usr/share/nginx/html/ (preserving 755 file modes)
-COPY frontend/build/web/ /usr/share/nginx/html/
+COPY --from=flutter-builder /app/build/web/ /usr/share/nginx/html/
 
 # Copy Nginx template into /etc/nginx/templates/default.conf.template
 COPY infra/frontend/nginx.conf.template /etc/nginx/templates/default.conf.template

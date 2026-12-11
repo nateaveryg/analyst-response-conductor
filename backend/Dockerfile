@@ -1,6 +1,6 @@
 # Multi-stage distroless build for The Conductor v3
 # Stage 1: Build static binary
-FROM golang:1.24-bookworm AS builder
+FROM golang:1.27.5-bookworm AS builder
 WORKDIR /app
 
 # Copy source and build static binary using vendored dependencies

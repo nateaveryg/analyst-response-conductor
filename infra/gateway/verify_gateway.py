@@ -21,6 +21,7 @@ import re
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -49,6 +50,7 @@ class GatewayVerifier:
         self.gateway_url = f"http://127.0.0.1:{self.gateway_port}"
         self.backend_proc = None
         self.gateway_proc = None
+        self.compiled_binary = False
         self.results = []
 
     def record(self, test_name: str, passed: bool, detail: str):
@@ -65,10 +67,11 @@ class GatewayVerifier:
         # 1. Ensure Go binary is built
         if not os.path.exists(BINARY_PATH):
             print("Compiling Go backend...")
-            cmd = ["go", "build", "-o", BINARY_PATH, "./cmd/server"]
+            cmd = ["go", "build", "-mod=vendor", "-o", BINARY_PATH, "./cmd/server"]
             res = subprocess.run(cmd, cwd=BACKEND_DIR, capture_output=True, text=True)
             if res.returncode != 0:
                 raise RuntimeError(f"Go build failed: {res.stderr}")
+            self.compiled_binary = True
 
         # 2. Launch Go backend
         env = os.environ.copy()
@@ -76,7 +79,7 @@ class GatewayVerifier:
         env["ENVIRONMENT"] = "test"
         env["VERTEX_AI_PROJECT"] = "riccardo-blog-test-v1"
         env["VERTEX_AI_LOCATION"] = "us-central1"
-        env["VERTEX_AI_MODEL"] = "gemini-3.5-flash"
+        env["VERTEX_AI_MODEL"] = "gemini-3.8-flash"
         env["SECURITY_SECRET_KEY"] = "conductor-v3-e2e-test-secret-key-32bytes!!"
 
         self.backend_proc = subprocess.Popen(
@@ -151,6 +154,11 @@ class GatewayVerifier:
                 self.backend_proc.wait(timeout=2.0)
             except subprocess.TimeoutExpired:
                 self.backend_proc.kill()
+        if self.compiled_binary and os.path.exists(BINARY_PATH):
+            try:
+                os.remove(BINARY_PATH)
+            except OSError:
+                pass
 
     def test_declarative_manifests(self):
         print("--- PHASE 1: Declarative Manifest Validation ---")
@@ -168,12 +176,26 @@ class GatewayVerifier:
         )
 
         # Verify deployed_gateway.json generated
-        res_deploy = subprocess.run(
-            [PYTHON_BIN, deploy_script, "--dry-run", "--manifest-dir", GATEWAY_DIR],
-            capture_output=True,
-            text=True,
-        )
-        passed_deploy = res_deploy.returncode == 0 and os.path.exists(os.path.join(GATEWAY_DIR, "deployed_gateway.json"))
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_out = os.path.join(tmpdir, "deployed_gateway.json")
+            res_deploy = subprocess.run(
+                [
+                    PYTHON_BIN,
+                    deploy_script,
+                    "--dry-run",
+                    "--manifest-dir",
+                    GATEWAY_DIR,
+                    "--output-file",
+                    tmp_out,
+                ],
+                capture_output=True,
+                text=True,
+            )
+            passed_deploy = (
+                res_deploy.returncode == 0
+                and os.path.exists(tmp_out)
+                and os.path.exists(os.path.join(GATEWAY_DIR, "deployed_gateway.json"))
+            )
         self.record(
             "Gateway Deployment Automation & Cloud Deploy Results",
             passed_deploy,

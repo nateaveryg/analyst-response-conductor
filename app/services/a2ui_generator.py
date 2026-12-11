@@ -1,5 +1,6 @@
 import json
 from typing import Any
+from app.core.model_router import AgentRole, ModelRouter
 from app.schemas.inclusion_schemas import InclusionEvaluationMatrix, ParsedRfiCriteria
 from app.schemas.orchestration_schemas import WorkbackTimeline
 
@@ -8,8 +9,10 @@ class A2UIGenerator:
     """
     Generator service that converts internal domain models (criteria evaluations, workback timelines,
     and intake forms) into standard A2UI (Agent-to-User Interface) declarative JSON payloads
-    enclosed within `<a2ui-json> ... </a2ui-json>` protocol tags.
+    compiled into A2UI 1.0 wire streams and backward-compatible `<a2ui-json>` blocks.
     """
+
+    DEFAULT_MODEL: str = ModelRouter.resolve(AgentRole.ORCHESTRATOR_CHAT).model_id
 
     @staticmethod
     def wrap_in_a2ui_tags(payload: dict[str, Any] | list[dict[str, Any]]) -> str:
@@ -524,6 +527,15 @@ class A2UIGenerator:
                     }
                 }
             },
+            *cls.build_lifecycle_progress_tracker(
+                surface_id,
+                phase_num=1,
+                sub_processes=[
+                    "✅ 1A: Document Link Intake & Communication Notes (Complete)",
+                    "✅ 1B: Universal Portfolio Evaluation & Eligibility Scoring (Complete)",
+                    "🟢 1D: Deep Dive Portfolio & Threshold Deficit Breakdown (Active)"
+                ]
+            ),
             {
                 "id": f"{surface_id}_scope",
                 "component": {
@@ -621,7 +633,7 @@ class A2UIGenerator:
                 "component": {
                     "Card": {
                         "title": "✅ Qualifying Core Offering: Cloud Build (Standard GA)",
-                        "subtitle": "Scorable Capabilities: Continuous integration via native build automation and test/security scan orchestration with SLSA Level 3 provenance attestation | Feature Category: **Mandatory Features** (CI & Security Orchestration) | GAAP Revenue: $95.0M | YoY Growth (CAGR): 48.0% | Enterprise Logos: 2,800."
+                        "subtitle": "Scorable Capabilities: Continuous integration via built-in build automation and test/security scan orchestration with SLSA Level 3 provenance attestation | Feature Category: **Mandatory Features** (CI & Security Orchestration) | GAAP Revenue: $95.0M | YoY Growth (CAGR): 48.0% | Enterprise Logos: 2,800."
                     }
                 }
             },
@@ -725,6 +737,17 @@ class A2UIGenerator:
                         }
                     }
                 }
+            },
+            {
+                "id": f"{surface_id}_assign_tasks_btn",
+                "component": {
+                    "Button": {
+                        "label": "⚡ Proceed to Phase 2: Assign SME Workstreams & Routing",
+                        "action": {
+                            "eventId": "assign_tasks"
+                        }
+                    }
+                }
             }
         ]
         surface_payload = {
@@ -778,6 +801,14 @@ class A2UIGenerator:
                     }
                 }
             },
+            *cls.build_lifecycle_progress_tracker(
+                surface_id,
+                phase_num=1,
+                sub_processes=[
+                    "✅ 1A & 1B: Universal Portfolio Evaluation (Complete)",
+                    "🟢 1E: Executive Leadership Notification Email Draft (Active)"
+                ]
+            ),
             {
                 "id": f"{surface_id}_subtitle",
                 "component": {
@@ -841,6 +872,17 @@ class A2UIGenerator:
                         }
                     }
                 }
+            },
+            {
+                "id": f"{surface_id}_assign_tasks_btn",
+                "component": {
+                    "Button": {
+                        "label": "⚡ Proceed to Phase 2: Assign SME Workstreams & Routing",
+                        "action": {
+                            "eventId": "assign_tasks"
+                        }
+                    }
+                }
             }
         ]
 
@@ -876,10 +918,10 @@ class A2UIGenerator:
             },
             *cls.build_lifecycle_progress_tracker(
                 surface_id,
-                phase_num=1,
+                phase_num=3,
                 sub_processes=[
-                    "✅ 1A & 1B: Universal Portfolio Evaluation (Complete)",
-                    "🟢 1C: Workback Timeline & Freeze Scheduling (Active)"
+                    "✅ 3A: OPM/PM & SME Responsibilities Alignment Charter (Complete)",
+                    "🟢 3B: Workback Timeline & Corporate Freeze Scheduling (Active)"
                 ]
             ),
             {
@@ -958,6 +1000,17 @@ class A2UIGenerator:
                     "label": "⚡ Proceed to Phase 2: Assign SME Workstreams & Routing",
                     "action": {
                         "eventId": "assign_tasks"
+                    }
+                }
+            }
+        })
+        components.append({
+            "id": f"{surface_id}_upload_rfi_btn",
+            "component": {
+                "Button": {
+                    "label": "📥 Proceed to Phase 4A: Upload RFI Questionnaire Spreadsheet",
+                    "action": {
+                        "eventId": "upload_rfi"
                     }
                 }
             }
@@ -1132,6 +1185,17 @@ class A2UIGenerator:
                 }
             },
             {
+                "id": f"{surface_id}_invoke_narrative_btn",
+                "component": {
+                    "Button": {
+                        "label": "🎯 Invoke AR Strategic Narrative Sub-Agent (Rebuttal Plan & Competitor Playbook)",
+                        "action": {
+                            "eventId": "invoke_narrative_strategy"
+                        }
+                    }
+                }
+            },
+            {
                 "id": f"{surface_id}_proceed_btn",
                 "component": {
                     "Button": {
@@ -1144,6 +1208,132 @@ class A2UIGenerator:
             }
         ]
 
+        surface_payload = {
+            "version": "v0.9",
+            "surfaceId": surface_id,
+            "components": components
+        }
+        return cls.wrap_in_a2ui_tags(surface_payload)
+
+    @classmethod
+    def generate_narrative_strategy_surface(
+        cls,
+        strategy_data: dict[str, Any],
+        surface_id: str = "narrative_strategy_preview_card",
+        context_data: dict[str, Any] | None = None
+    ) -> str:
+        """
+        Generates an A2UI declarative card showcasing the AR Strategic Narrative & Prior-Year Caution
+        Mitigation Architect Sub-Agent (Phase 2B), including lead analyst intelligence, prior-year caution
+        rebuttal matrix, and competitive positioning against AWS and Microsoft Azure.
+        """
+        report_name = strategy_data.get("report_name") or cls.resolve_analyst_report_name(context_data) or "2026 Industry Analyst Evaluation"
+        firm = strategy_data.get("firm", "Gartner")
+        lead_author = strategy_data.get("lead_author", "Mukul Saha")
+        headline_goal = strategy_data.get("headline_goal", "Solidify Google Cloud placement in the Leaders Quadrant.")
+        is_cnap = "cnap" in report_name.lower() or "cloud-native" in report_name.lower() or lead_author == "Mukul Saha"
+
+        if is_cnap:
+            caution_rows = [
+                [
+                    "2025 Caution 1: Prescriptive Workflows in Platform Blueprints",
+                    "MITIGATED / RECTIFIED IN 2026",
+                    "Application Design Center (ADC) unopinionated Terraform export & custom organizational Golden Paths"
+                ],
+                [
+                    "2025 Caution 2: Regional Uptime SLAs & Multi-Cluster Operations",
+                    "MITIGATED / RECTIFIED IN 2026",
+                    "Verified 99.95%+ multi-region availability across Cloud Run and GKE Enterprise Autopilot"
+                ],
+                [
+                    "2025 Caution 3: Sovereign Cloud & Geopatriation Boundaries",
+                    "MITIGATED / RECTIFIED IN 2026",
+                    "Assured Workloads Sovereign Controls, EKM encryption, and regional compliance guardrails"
+                ],
+                [
+                    "Competitive Rebuttal: Vs. AWS & Microsoft Azure",
+                    "ACTIVE DIFFERENTIATION",
+                    "Unified GKE + Cloud Run + Vertex AI Agent Engine control plane with Serverless L4 GPU scaling"
+                ]
+            ]
+        else:
+            caution_rows = [
+                [
+                    "2025 Caution 1: Complex Policy Configuration Overhead",
+                    "MITIGATED / RECTIFIED IN 2026",
+                    "Zero-configuration Gemini Code Assist policy guardrails & one-click Cloud Build SLSA Level 3 templates"
+                ],
+                [
+                    "2025 Caution 2: Third-Party SCM Connectivity Friction",
+                    "MITIGATED / RECTIFIED IN 2026",
+                    "Developer Connect bidirectional zero-VPN federation for GitHub, GitLab, and Bitbucket Enterprise"
+                ],
+                [
+                    "Competitive Rebuttal: Vs. GitHub Copilot & AWS Q Developer",
+                    "ACTIVE DIFFERENTIATION",
+                    "End-to-end Software Supply Chain Security (SLSA L3 + Binary Authorization) + SCC Enterprise runtime defense"
+                ]
+            ]
+
+        components: list[dict[str, Any]] = [
+            {
+                "id": f"{surface_id}_title",
+                "component": {
+                    "Text": {
+                        "text": {"literalString": f"🎯 Phase 2B: AR Strategic Narrative & Leader Placement Strategy — {report_name}"},
+                        "usageHint": "h2"
+                    }
+                }
+            },
+            *cls.build_lifecycle_progress_tracker(
+                surface_id,
+                phase_num=2,
+                sub_processes=[
+                    "✅ 2A: Automated SME Domain Workstream Routing (Complete)",
+                    "🟢 2B: AR Strategic Narrative & Prior-Year Caution Mitigation (Active)"
+                ]
+            ),
+            {
+                "id": f"{surface_id}_analyst_card",
+                "component": {
+                    "Card": {
+                        "title": f"🧠 Lead Analyst Intelligence: {lead_author} ({firm}) – Model: {ModelRouter.resolve(AgentRole.NARRATIVE_STRATEGY).model_id}",
+                        "subtitle": f"Headline Placement Goal: {headline_goal}"
+                    }
+                }
+            },
+            {
+                "id": f"{surface_id}_cautions_table",
+                "component": {
+                    "Table": {
+                        "columns": ["Prior-Year Analyst Caution / Competitive Vector", "2026 Mitigation Status", "Remediation & Demo Proof Strategy"],
+                        "rows": caution_rows
+                    }
+                }
+            },
+            {
+                "id": f"{surface_id}_dl_report_btn",
+                "component": {
+                    "Button": {
+                        "label": "📥 Download Full Strategic Deep Dive & Narrative Playbook (.MD)",
+                        "action": {
+                            "eventId": "download_report"
+                        }
+                    }
+                }
+            },
+            {
+                "id": f"{surface_id}_proceed_btn",
+                "component": {
+                    "Button": {
+                        "label": "🚀 Proceed to Phase 3: Kick Off Response Project & Align Teams",
+                        "action": {
+                            "eventId": "kickoff_project"
+                        }
+                    }
+                }
+            }
+        ]
         surface_payload = {
             "version": "v0.9",
             "surfaceId": surface_id,
@@ -1179,7 +1369,7 @@ class A2UIGenerator:
             freezes_rows = [
                 ["T-14 Storyboard & Narrative Freeze", "T-14 Days (02/23/2026)", "All demonstration modules and slide decks locked by SME Leads."],
                 ["T-12 Demo Environment Deployment", "T-12 Days (02/25/2026)", "Sandbox instances booted and verified with live test payloads."],
-                ["T-10 Dry-Run Rehearsal & Validation", "T-10 Days (02/27/2026)", "Full dry-run walkthrough across PM/OPM and AR evaluation stakeholders."],
+                ["T-10 Dry-Run Rehearsal & Validation", "T-10 Days (02/27/2026)", "Full dry-run rehearsal guide across PM/OPM and AR evaluation stakeholders."],
                 ["T-8 Final Video Capture & TOC Freeze", "T-8 Days (03/01/2026)", "Completed MP4 artifacts uploaded with verified bookmark chapters."]
             ]
             deck_btn_id = "download_kickoff_deck"
@@ -1237,6 +1427,17 @@ class A2UIGenerator:
                         "label": "📊 Generate & Export Stakeholder Kickoff Presentation Deck (.MD Slides / Google Slides)",
                         "action": {
                             "eventId": deck_btn_id
+                        }
+                    }
+                }
+            },
+            {
+                "id": f"{surface_id}_timeline_btn",
+                "component": {
+                    "Button": {
+                        "label": "📅 View Phase 3B Workback Schedule & Corporate Freeze Windows",
+                        "action": {
+                            "eventId": "generate_timeline"
                         }
                     }
                 }
@@ -1349,6 +1550,12 @@ class A2UIGenerator:
         inst_tabs = rfi_data.get("instruction_tabs_count", 2)
         total_q = rfi_data.get("total_questions_drafted", 87)
         avg_conf = rfi_data.get("average_grounding_confidence", 97.9)
+        sub_tel = rfi_data.get("subagent_telemetry", {})
+        vec_ms = sub_tel.get("vector_retrieval_ms", 1.2)
+        synth_ms = sub_tel.get("grounded_synthesis_ms", 2.4)
+        audit_ms = sub_tel.get("compliance_audit_ms", 0.8)
+        audit_status = sub_tel.get("compliance_audit_status", "100% GA Compliant")
+        active_model = sub_tel.get("model", cls.DEFAULT_MODEL)
 
         is_cnap = report_name and ("Cloud-Native" in report_name or "CNAP" in report_name or "Application Platforms" in report_name and "DevSecOps" not in report_name and "Universal" not in report_name)
         if "questions" in rfi_data and rfi_data["questions"]:
@@ -1360,26 +1567,26 @@ class A2UIGenerator:
                 sme = q.get("assigned_sme_id", "opm-coordinator@google.com")
                 src = q.get("source_rfi_title", "Universal GA Portfolio Corpus")
                 conf = q.get("grounding_confidence_score", 98.5)
-                rfi_rows.append([short_q, sme, "Yes (Native)", f"Proven Source: {src}", f"{conf}% Grounded"])
+                rfi_rows.append([short_q, sme, "Yes (Built-in)", f"Proven Source: {src}", f"{conf}% Grounded"])
             dl_md = "download_cnap_rfi_md" if is_cnap else "download_rfi_md"
             dl_csv = "download_cnap_rfi_csv" if is_cnap else "download_rfi_csv"
         elif is_cnap:
             rfi_rows = [
-                ["Q4: Open-Source Reliance & Assurance Support", "Nate Avery", "Yes (Native)", "Google Cloud Support & OSS Assurance (cloud.google.com/support)", "98.5% Grounded"],
-                ["Q6: Enterprise IAM & Workload Identity Integration", "Nate Avery", "Yes (Native)", "Cloud IAM, Workload Identity & Secrets Manager (cloud.google.com/iam)", "99.2% Grounded"],
-                ["Q7: Sovereign Cloud & Customer Data Residency Controls", "Ashley Castillo", "Yes (Native)", "Google Cloud Data Residency & Assured Workloads (cloud.google.com/assured-workloads)", "98.1% Grounded"],
-                ["Q8: Serverless Container Hosting & Concurrency Auto-Scaling", "Serverless Domain Lead", "Yes (Native)", "Google Cloud Run Serverless Concurrency & GPUs (cloud.google.com/run)", "99.6% Grounded"],
-                ["Q9: Multi-Cluster Orchestration & Service Mesh Governance", "GKE & IDP Leads", "Yes (Native)", "Google Kubernetes Engine (GKE) & Application Design Center (cloud.google.com/gke)", "97.4% Grounded"]
+                ["Q4: Open-Source Reliance & Assurance Support", "Nate Avery", "Yes (Built-in)", "Google Cloud Support & OSS Assurance (cloud.google.com/support)", "98.5% Grounded"],
+                ["Q6: Enterprise IAM & Workload Identity Integration", "Nate Avery", "Yes (Built-in)", "Cloud IAM, Workload Identity & Secrets Manager (cloud.google.com/iam)", "99.2% Grounded"],
+                ["Q7: Sovereign Cloud & Customer Data Residency Controls", "Ashley Castillo", "Yes (Built-in)", "Google Cloud Data Residency & Assured Workloads (cloud.google.com/assured-workloads)", "98.1% Grounded"],
+                ["Q8: Serverless Container Hosting & Concurrency Auto-Scaling", "Serverless Domain Lead", "Yes (Built-in)", "Google Cloud Run Serverless Concurrency & GPUs (cloud.google.com/run)", "99.6% Grounded"],
+                ["Q9: Multi-Cluster Orchestration & Service Mesh Governance", "GKE & IDP Leads", "Yes (Built-in)", "Google Kubernetes Engine (GKE) & Application Design Center (cloud.google.com/gke)", "97.4% Grounded"]
             ]
             dl_md = "download_cnap_rfi_md"
             dl_csv = "download_cnap_rfi_csv"
         else:
             rfi_rows = [
-                ["Q4: Open-Source Reliance & Assurance Support", "Nate Avery", "Yes (Native)", "Google Cloud Support & OSS Assurance (cloud.google.com/support)", "98.2% Grounded"],
-                ["Q6: Enterprise IAM & Authentication Integration", "Nate Avery", "Yes (Native)", "Cloud IAM, Workload Identity & Secrets Manager (cloud.google.com/iam)", "99.1% Grounded"],
-                ["Q7: Customer Data Residency & Sovereign Controls", "Ashley Castillo", "Yes (Native)", "Google Cloud Data Residency & Assured Workloads (cloud.google.com/assured-workloads)", "97.5% Grounded"],
-                ["Q8: CI/CD Orchestration, Linux Runners & Pipelines", "David Jacobs", "Yes (Native)", "Cloud Build & Artifact Registry Declarative CI/CD (cloud.google.com/build)", "99.4% Grounded"],
-                ["Q9: AI-Augmented SDLC & Key CI/CD Differentiators", "David Jacobs & Nathen Harvey", "Yes (Native)", "Gemini Code Assist Enterprise & Antigravity IDE (cloud.google.com/gemini)", "96.8% Grounded"]
+                ["Q4: Open-Source Reliance & Assurance Support", "Nate Avery", "Yes (Built-in)", "Google Cloud Support & OSS Assurance (cloud.google.com/support)", "98.2% Grounded"],
+                ["Q6: Enterprise IAM & Authentication Integration", "Nate Avery", "Yes (Built-in)", "Cloud IAM, Workload Identity & Secrets Manager (cloud.google.com/iam)", "99.1% Grounded"],
+                ["Q7: Customer Data Residency & Sovereign Controls", "Ashley Castillo", "Yes (Built-in)", "Google Cloud Data Residency & Assured Workloads (cloud.google.com/assured-workloads)", "97.5% Grounded"],
+                ["Q8: CI/CD Orchestration, Linux Runners & Pipelines", "David Jacobs", "Yes (Built-in)", "Cloud Build & Artifact Registry Declarative CI/CD (cloud.google.com/build)", "99.4% Grounded"],
+                ["Q9: AI-Augmented SDLC & Key CI/CD Differentiators", "David Jacobs & Nathen Harvey", "Yes (Built-in)", "Gemini Code Assist Enterprise & Antigravity IDE (cloud.google.com/gemini)", "96.8% Grounded"]
             ]
             dl_md = "download_rfi_md"
             dl_csv = "download_rfi_csv"
@@ -1399,7 +1606,9 @@ class A2UIGenerator:
                 phase_num=4,
                 sub_processes=[
                     "✅ 4A: RFI Questionnaire Spreadsheet Upload & Intake (Complete)",
-                    "🟢 4B: Automated RAG Technical Draft Generation (Active)"
+                    "🟢 4B: Automated RAG Technical Draft Generation (Active)",
+                    f"✅ 4B-1: VectorRetrievalSubAgent ({vec_ms}ms) & GroundedSynthesisSubAgent ({synth_ms}ms) [Model: {active_model}]",
+                    f"✅ 4B-2: ComplianceAuditSubAgent ({audit_ms}ms) — Status: {audit_status}"
                 ]
             ),
             {
@@ -1412,10 +1621,19 @@ class A2UIGenerator:
                 }
             },
             {
+                "id": f"{surface_id}_subagent_telemetry_card",
+                "component": {
+                    "Card": {
+                        "title": f"🤖 Phase 4B Sub-Agent Pipeline Telemetry ({active_model}) — {audit_status}",
+                        "subtitle": f"Dispatched VectorRetrievalSubAgent (vector-retrieval-subagent: {vec_ms}ms), GroundedSynthesisSubAgent (grounded-synthesis-subagent: {synth_ms}ms), and ComplianceAuditSubAgent (compliance-audit-subagent: {audit_ms}ms) across {total_q} RFI items."
+                    }
+                }
+            },
+            {
                 "id": f"{surface_id}_responses_table",
                 "component": {
                     "Table": {
-                        "columns": ["Q# & Requirement Capability", "Assigned SME", "Offered Natively", "Native GA Components & Proven Source", "Grounding Score"],
+                        "columns": ["Q# & Requirement Capability", "Assigned SME", "Built-in Support", "Built-in GA Components & Proven Source", "Grounding Score"],
                         "rows": rfi_rows
                     }
                 }
@@ -1574,7 +1792,7 @@ class A2UIGenerator:
     def generate_demo_sandbox_surface(cls, surface_id: str = "demo_sandbox_card", context_data: dict[str, Any] | None = None) -> str:
         """
         Generates an A2UI declarative demo environments card representing Phase 5: on-demand demo sandboxes,
-        storyboard walkthrough freezes, recording module timecode budgeting, and demo playbook downloads.
+        storyboard guide freezes, recording module timecode budgeting, and demo playbook downloads.
         """
         report_name = cls.resolve_analyst_report_name(context_data)
         title_str = f"🎬 Phase 5: On-Demand Demo Environments & Storyboard Playbook — {report_name}" if report_name else "🎬 Phase 5: On-Demand Demo Environments & Storyboard Playbook"
@@ -1612,7 +1830,7 @@ class A2UIGenerator:
                 phase_num=5,
                 sub_processes=[
                     "✅ 5A: Target Platform Sandbox Provisioning & Verification (Complete)",
-                    "🟢 5B: Storyboard Walkthrough Freeze & Playbook Budgeting (Active)",
+                    "🟢 5B: Storyboard Guide Freeze & Playbook Budgeting (Active)",
                     "⚪ 5C: Screencast Recording Assembly & TOC Timecode Indexing (Pending)"
                 ]
             ),
@@ -1695,6 +1913,14 @@ class A2UIGenerator:
                     }
                 }
             },
+            *cls.build_lifecycle_progress_tracker(
+                surface_id,
+                phase_num=5,
+                sub_processes=[
+                    "✅ 5A: Target Platform Sandbox Provisioning & Verification (Complete)",
+                    f"🟢 5B: Sr. OPM Demo Script Architect & Dialogue Synthesis (Active – {ModelRouter.resolve(AgentRole.DEMO_SCRIPT_ARCHITECT).model_id})"
+                ]
+            ),
             {
                 "id": f"{surface_id}_exec_summary_card",
                 "component": {
@@ -1876,6 +2102,14 @@ class A2UIGenerator:
                     }
                 }
             },
+            *cls.build_lifecycle_progress_tracker(
+                surface_id,
+                phase_num=6,
+                sub_processes=[
+                    "✅ 6A: Commercial Pricing Sheets & Legal Licensing Validation (Complete)",
+                    f"🟢 6B: VP/GM Governance Sub-Agent Compliance Audit & Waivers (Active – {ModelRouter.resolve(AgentRole.EXECUTIVE_REVIEW).model_id})"
+                ]
+            ),
             {
                 "id": f"{surface_id}_verdict_card",
                 "component": {

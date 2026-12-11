@@ -1,0 +1,29 @@
+# Binary Authorization Project Policy for riccardo-blog-test-v1
+# Enforces Google Cloud Build SLSA Level 3 container provenance across Cloud Run services
+name: projects/riccardo-blog-test-v1/policy
+description: Project policy enforcing built-by-cloud-build SLSA provenance for Cloud Run
+globalPolicyEvaluationMode: ENABLE
+defaultAdmissionRule:
+  enforcementMode: ENFORCED_BLOCK_AND_AUDIT_LOG
+  evaluationMode: REQUIRE_ATTESTATION
+  requireAttestationsBy:
+    - projects/riccardo-blog-test-v1/attestors/built-by-cloud-build
+clusterAdmissionRules:
+  us-central1.jump-app-cluster-jump-dev:
+    enforcementMode: ENFORCED_BLOCK_AND_AUDIT_LOG
+    evaluationMode: REQUIRE_ATTESTATION
+    requireAttestationsBy:
+      - projects/riccardo-blog-test-v1/attestors/build-attestor
+  us-central1.jump-app-cluster-jump-prod:
+    enforcementMode: ENFORCED_BLOCK_AND_AUDIT_LOG
+    evaluationMode: REQUIRE_ATTESTATION
+    requireAttestationsBy:
+      - projects/riccardo-blog-test-v1/attestors/security-attestor
+      - projects/riccardo-blog-test-v1/attestors/build-attestor
+      - projects/riccardo-blog-test-v1/attestors/quality-attestor
+  us-central1.jump-app-cluster-jump-qa:
+    enforcementMode: ENFORCED_BLOCK_AND_AUDIT_LOG
+    evaluationMode: REQUIRE_ATTESTATION
+    requireAttestationsBy:
+      - projects/riccardo-blog-test-v1/attestors/security-attestor
+      - projects/riccardo-blog-test-v1/attestors/build-attestor

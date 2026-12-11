@@ -10,13 +10,24 @@ to Vertex AI Experiments and a JSON scorecard, and enforces automated quality ga
 from __future__ import annotations
 
 import argparse
+import builtins
 import datetime
+import io
+try:
+    import _io
+except ImportError:
+    _io = io
 import json
 import logging
 import os
 import re
+import socket
+import subprocess
 import sys
-from typing import Any, Dict, List, Optional, Tuple
+import tempfile
+import threading
+import time
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 logging.basicConfig(
     level=logging.INFO,
@@ -51,6 +62,687 @@ STOPWORDS = {
     "of", "as", "which", "would", "could", "may", "might", "must", "what",
     "who", "whom",
 }
+
+
+class SandboxSecurityViolation(RuntimeError):
+    """Exception raised when an operation violates evaluation sandbox constraints."""
+    pass
+
+
+# Thread-safe global hook management for EvaluationSandbox
+_ORIG_SOCKET_CONNECT = socket.socket.connect
+_ORIG_SOCKET_CONNECT_EX = socket.socket.connect_ex
+_ORIG_SOCKET_SENDTO = socket.socket.sendto
+_ORIG_SOCKET_SENDMSG = getattr(socket.socket, "sendmsg", None)
+_ORIG_SUBPROCESS_POPEN = subprocess.Popen
+_ORIG_SUBPROCESS_RUN = subprocess.run
+_ORIG_OS_SYSTEM = os.system
+_ORIG_OPEN = builtins.open
+_ORIG_IO_OPEN = io.open
+_ORIG_UNDERSCORE_IO_OPEN = getattr(_io, "open", io.open)
+_ORIG_IO_FILEIO = io.FileIO
+_ORIG_UNDERSCORE_IO_FILEIO = getattr(_io, "FileIO", io.FileIO)
+_ORIG_OS_OPEN = os.open
+_ORIG_OS_REMOVE = os.remove
+_ORIG_OS_UNLINK = os.unlink
+_ORIG_OS_RMDIR = os.rmdir
+_ORIG_OS_RENAME = os.rename
+_ORIG_OS_REPLACE = os.replace
+_ORIG_OS_MKDIR = os.mkdir
+_ORIG_OS_MAKEDIRS = os.makedirs
+_ORIG_OS_CHMOD = os.chmod
+_ORIG_OS_CHOWN = getattr(os, "chown", None)
+_ORIG_OS_SYMLINK = getattr(os, "symlink", None)
+_ORIG_OS_LINK = getattr(os, "link", None)
+_ORIG_OS_POSIX_SPAWN = getattr(os, "posix_spawn", None)
+_ORIG_OS_POSIX_SPAWNP = getattr(os, "posix_spawnp", None)
+_ORIG_OS_SPAWNV = getattr(os, "spawnv", None)
+_ORIG_OS_SPAWNVE = getattr(os, "spawnve", None)
+_ORIG_OS_SPAWNVP = getattr(os, "spawnvp", None)
+_ORIG_OS_SPAWNVPE = getattr(os, "spawnvpe", None)
+_ORIG_OS_EXECV = getattr(os, "execv", None)
+_ORIG_OS_EXECVE = getattr(os, "execve", None)
+_ORIG_OS_EXECVP = getattr(os, "execvp", None)
+_ORIG_OS_EXECVPE = getattr(os, "execvpe", None)
+
+_SANDBOX_LOCK = threading.RLock()
+_ACTIVE_SANDBOX_COUNT = 0
+_THREAD_LOCAL = threading.local()
+
+
+def _get_active_sandbox() -> Optional[EvaluationSandbox]:
+    """Retrieve the currently active sandbox for the calling thread or global context."""
+    sandboxes = getattr(_THREAD_LOCAL, "active_sandboxes", None)
+    if sandboxes:
+        return sandboxes[-1]
+    return None
+
+
+def _sandboxed_connect(sock_self, address):
+    active_sb = _get_active_sandbox()
+    if active_sb and active_sb.enabled:
+        host = ""
+        port = 0
+        if isinstance(address, tuple) and len(address) >= 2:
+            host, port = str(address[0]), address[1]
+        elif isinstance(address, str):
+            host = address
+        if not active_sb.is_host_allowed(host):
+            msg = f"Evaluation sandbox blocked unauthorized network egress attempt to {host}:{port}"
+            active_sb.record_violation("UNAUTHORIZED_EGRESS", msg, {"host": host, "port": port, "protocol": "tcp"})
+            raise SandboxSecurityViolation(msg)
+    return _ORIG_SOCKET_CONNECT(sock_self, address)
+
+
+def _sandboxed_connect_ex(sock_self, address):
+    active_sb = _get_active_sandbox()
+    if active_sb and active_sb.enabled:
+        host = ""
+        port = 0
+        if isinstance(address, tuple) and len(address) >= 2:
+            host, port = str(address[0]), address[1]
+        elif isinstance(address, str):
+            host = address
+        if not active_sb.is_host_allowed(host):
+            msg = f"Evaluation sandbox blocked unauthorized network egress attempt to {host}:{port}"
+            active_sb.record_violation("UNAUTHORIZED_EGRESS", msg, {"host": host, "port": port, "protocol": "tcp", "method": "connect_ex"})
+            raise SandboxSecurityViolation(msg)
+    return _ORIG_SOCKET_CONNECT_EX(sock_self, address)
+
+
+def _sandboxed_sendto(sock_self, *args, **kwargs):
+    active_sb = _get_active_sandbox()
+    if active_sb and active_sb.enabled:
+        address = kwargs.get("address")
+        if address is None and args:
+            address = args[-1]
+        host = ""
+        port = 0
+        if isinstance(address, tuple) and len(address) >= 2:
+            host, port = str(address[0]), address[1]
+        elif isinstance(address, str):
+            host = address
+        if host and not active_sb.is_host_allowed(host):
+            msg = f"Evaluation sandbox blocked unauthorized UDP network egress attempt to {host}:{port}"
+            active_sb.record_violation("UNAUTHORIZED_EGRESS", msg, {"host": host, "port": port, "protocol": "udp"})
+            raise SandboxSecurityViolation(msg)
+    return _ORIG_SOCKET_SENDTO(sock_self, *args, **kwargs)
+
+
+def _sandboxed_sendmsg(sock_self, *args, **kwargs):
+    active_sb = _get_active_sandbox()
+    if active_sb and active_sb.enabled:
+        address = kwargs.get("address")
+        if address is None and len(args) >= 4:
+            address = args[3]
+        host = ""
+        port = 0
+        if isinstance(address, tuple) and len(address) >= 2:
+            host, port = str(address[0]), address[1]
+        elif isinstance(address, str):
+            host = address
+        if host and not active_sb.is_host_allowed(host):
+            msg = f"Evaluation sandbox blocked unauthorized UDP sendmsg network egress attempt to {host}:{port}"
+            active_sb.record_violation("UNAUTHORIZED_EGRESS", msg, {"host": host, "port": port, "protocol": "udp", "method": "sendmsg"})
+            raise SandboxSecurityViolation(msg)
+    if _ORIG_SOCKET_SENDMSG:
+        return _ORIG_SOCKET_SENDMSG(sock_self, *args, **kwargs)
+    raise NotImplementedError("sendmsg not supported on this platform")
+
+
+def _sandboxed_popen(*args, **kwargs):
+    active_sb = _get_active_sandbox()
+    if active_sb and active_sb.enabled:
+        cmd_desc = str(args[0]) if args else str(kwargs)
+        msg = f"Evaluation sandbox blocked process execution: {cmd_desc}"
+        active_sb.record_violation("COMMAND_EXECUTION", msg, {"command": cmd_desc})
+        raise SandboxSecurityViolation(msg)
+    return _ORIG_SUBPROCESS_POPEN(*args, **kwargs)
+
+
+def _sandboxed_run(*args, **kwargs):
+    active_sb = _get_active_sandbox()
+    if active_sb and active_sb.enabled:
+        cmd_desc = str(args[0]) if args else str(kwargs)
+        msg = f"Evaluation sandbox blocked process execution: {cmd_desc}"
+        active_sb.record_violation("COMMAND_EXECUTION", msg, {"command": cmd_desc})
+        raise SandboxSecurityViolation(msg)
+    return _ORIG_SUBPROCESS_RUN(*args, **kwargs)
+
+
+def _sandboxed_os_system(cmd):
+    active_sb = _get_active_sandbox()
+    if active_sb and active_sb.enabled:
+        msg = f"Evaluation sandbox blocked os.system execution: {cmd}"
+        active_sb.record_violation("COMMAND_EXECUTION", msg, {"command": str(cmd)})
+        raise SandboxSecurityViolation(msg)
+    return _ORIG_OS_SYSTEM(cmd)
+
+
+def _sandboxed_open(file, *args, **kwargs):
+    active_sb = _get_active_sandbox()
+    if active_sb and active_sb.enabled:
+        mode = kwargs.get("mode")
+        if not mode and len(args) > 0:
+            mode = args[0]
+        if not mode:
+            mode = "r"
+        if any(m in str(mode) for m in ("w", "a", "x", "+")):
+            file_str = str(file)
+            if not active_sb.is_path_allowed_for_write(file_str):
+                msg = f"Evaluation sandbox blocked unauthorized state mutation to {file_str}"
+                active_sb.record_violation("STATE_MUTATION", msg, {"path": file_str, "mode": str(mode)})
+                raise SandboxSecurityViolation(msg)
+    return _ORIG_OPEN(file, *args, **kwargs)
+
+
+def _sandboxed_os_open(path, flags, *args, **kwargs):
+    active_sb = _get_active_sandbox()
+    if active_sb and active_sb.enabled:
+        write_flags = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND
+        if flags & write_flags:
+            path_str = str(path)
+            if not active_sb.is_path_allowed_for_write(path_str):
+                msg = f"Evaluation sandbox blocked unauthorized os.open write to {path_str}"
+                active_sb.record_violation("STATE_MUTATION", msg, {"path": path_str, "flags": flags, "operation": "os.open"})
+                raise SandboxSecurityViolation(msg)
+    return _ORIG_OS_OPEN(path, flags, *args, **kwargs)
+
+
+def _sandboxed_os_remove(path, *args, **kwargs):
+    active_sb = _get_active_sandbox()
+    if active_sb and active_sb.enabled:
+        path_str = str(path)
+        if not active_sb.is_path_allowed_for_write(path_str):
+            msg = f"Evaluation sandbox blocked unauthorized file deletion: {path_str}"
+            active_sb.record_violation("STATE_MUTATION", msg, {"path": path_str, "operation": "remove"})
+            raise SandboxSecurityViolation(msg)
+    return _ORIG_OS_REMOVE(path, *args, **kwargs)
+
+
+def _sandboxed_os_unlink(path, *args, **kwargs):
+    active_sb = _get_active_sandbox()
+    if active_sb and active_sb.enabled:
+        path_str = str(path)
+        if not active_sb.is_path_allowed_for_write(path_str):
+            msg = f"Evaluation sandbox blocked unauthorized file deletion: {path_str}"
+            active_sb.record_violation("STATE_MUTATION", msg, {"path": path_str, "operation": "unlink"})
+            raise SandboxSecurityViolation(msg)
+    return _ORIG_OS_UNLINK(path, *args, **kwargs)
+
+
+def _sandboxed_os_rmdir(path, *args, **kwargs):
+    active_sb = _get_active_sandbox()
+    if active_sb and active_sb.enabled:
+        path_str = str(path)
+        if not active_sb.is_path_allowed_for_write(path_str):
+            msg = f"Evaluation sandbox blocked unauthorized directory deletion: {path_str}"
+            active_sb.record_violation("STATE_MUTATION", msg, {"path": path_str, "operation": "rmdir"})
+            raise SandboxSecurityViolation(msg)
+    return _ORIG_OS_RMDIR(path, *args, **kwargs)
+
+
+def _sandboxed_os_rename(src, dst, *args, **kwargs):
+    active_sb = _get_active_sandbox()
+    if active_sb and active_sb.enabled:
+        src_str = str(src)
+        dst_str = str(dst)
+        if not active_sb.is_path_allowed_for_write(src_str):
+            msg = f"Evaluation sandbox blocked unauthorized file rename source: {src_str}"
+            active_sb.record_violation("STATE_MUTATION", msg, {"src": src_str, "dst": dst_str, "operation": "rename"})
+            raise SandboxSecurityViolation(msg)
+        if not active_sb.is_path_allowed_for_write(dst_str):
+            msg = f"Evaluation sandbox blocked unauthorized file rename destination: {dst_str}"
+            active_sb.record_violation("STATE_MUTATION", msg, {"src": src_str, "dst": dst_str, "operation": "rename"})
+            raise SandboxSecurityViolation(msg)
+    return _ORIG_OS_RENAME(src, dst, *args, **kwargs)
+
+
+def _sandboxed_os_replace(src, dst, *args, **kwargs):
+    active_sb = _get_active_sandbox()
+    if active_sb and active_sb.enabled:
+        src_str = str(src)
+        dst_str = str(dst)
+        if not active_sb.is_path_allowed_for_write(src_str):
+            msg = f"Evaluation sandbox blocked unauthorized file replace source: {src_str}"
+            active_sb.record_violation("STATE_MUTATION", msg, {"src": src_str, "dst": dst_str, "operation": "replace"})
+            raise SandboxSecurityViolation(msg)
+        if not active_sb.is_path_allowed_for_write(dst_str):
+            msg = f"Evaluation sandbox blocked unauthorized file replace destination: {dst_str}"
+            active_sb.record_violation("STATE_MUTATION", msg, {"src": src_str, "dst": dst_str, "operation": "replace"})
+            raise SandboxSecurityViolation(msg)
+    return _ORIG_OS_REPLACE(src, dst, *args, **kwargs)
+
+
+class _SandboxedFileIO(_ORIG_IO_FILEIO):
+    """Sandboxed FileIO subclass preventing unvetted binary file mutations."""
+
+    def __init__(self, file, mode="r", *args, **kwargs):
+        active_sb = _get_active_sandbox()
+        if active_sb and active_sb.enabled:
+            mode_str = str(mode)
+            if any(m in mode_str for m in ("w", "a", "x", "+")):
+                file_str = str(file)
+                if not active_sb.is_path_allowed_for_write(file_str):
+                    msg = f"Evaluation sandbox blocked unauthorized state mutation via FileIO to {file_str}"
+                    active_sb.record_violation("STATE_MUTATION", msg, {"path": file_str, "mode": mode_str, "operation": "io.FileIO"})
+                    raise SandboxSecurityViolation(msg)
+        super().__init__(file, mode, *args, **kwargs)
+
+
+def _sandboxed_os_mkdir(path, *args, **kwargs):
+    active_sb = _get_active_sandbox()
+    if active_sb and active_sb.enabled:
+        path_str = str(path)
+        if not active_sb.is_path_allowed_for_write(path_str):
+            msg = f"Evaluation sandbox blocked unauthorized directory creation: {path_str}"
+            active_sb.record_violation("STATE_MUTATION", msg, {"path": path_str, "operation": "os.mkdir"})
+            raise SandboxSecurityViolation(msg)
+    return _ORIG_OS_MKDIR(path, *args, **kwargs)
+
+
+def _sandboxed_os_makedirs(name, *args, **kwargs):
+    active_sb = _get_active_sandbox()
+    if active_sb and active_sb.enabled:
+        path_str = str(name)
+        if not active_sb.is_path_allowed_for_write(path_str):
+            msg = f"Evaluation sandbox blocked unauthorized directory creation: {path_str}"
+            active_sb.record_violation("STATE_MUTATION", msg, {"path": path_str, "operation": "os.makedirs"})
+            raise SandboxSecurityViolation(msg)
+    return _ORIG_OS_MAKEDIRS(name, *args, **kwargs)
+
+
+def _sandboxed_os_chmod(path, *args, **kwargs):
+    active_sb = _get_active_sandbox()
+    if active_sb and active_sb.enabled:
+        path_str = str(path)
+        if not active_sb.is_path_allowed_for_write(path_str):
+            msg = f"Evaluation sandbox blocked unauthorized file permission modification: {path_str}"
+            active_sb.record_violation("STATE_MUTATION", msg, {"path": path_str, "operation": "os.chmod"})
+            raise SandboxSecurityViolation(msg)
+    return _ORIG_OS_CHMOD(path, *args, **kwargs)
+
+
+def _sandboxed_os_chown(path, *args, **kwargs):
+    active_sb = _get_active_sandbox()
+    if active_sb and active_sb.enabled:
+        path_str = str(path)
+        if not active_sb.is_path_allowed_for_write(path_str):
+            msg = f"Evaluation sandbox blocked unauthorized file ownership modification: {path_str}"
+            active_sb.record_violation("STATE_MUTATION", msg, {"path": path_str, "operation": "os.chown"})
+            raise SandboxSecurityViolation(msg)
+    if _ORIG_OS_CHOWN:
+        return _ORIG_OS_CHOWN(path, *args, **kwargs)
+
+
+def _sandboxed_os_symlink(src, dst, *args, **kwargs):
+    active_sb = _get_active_sandbox()
+    if active_sb and active_sb.enabled:
+        dst_str = str(dst)
+        src_str = str(src)
+        if not active_sb.is_path_allowed_for_write(dst_str):
+            msg = f"Evaluation sandbox blocked unauthorized symlink creation at: {dst_str}"
+            active_sb.record_violation("STATE_MUTATION", msg, {"src": src_str, "dst": dst_str, "operation": "os.symlink"})
+            raise SandboxSecurityViolation(msg)
+    if _ORIG_OS_SYMLINK:
+        return _ORIG_OS_SYMLINK(src, dst, *args, **kwargs)
+
+
+def _sandboxed_os_link(src, dst, *args, **kwargs):
+    active_sb = _get_active_sandbox()
+    if active_sb and active_sb.enabled:
+        dst_str = str(dst)
+        src_str = str(src)
+        if not active_sb.is_path_allowed_for_write(dst_str):
+            msg = f"Evaluation sandbox blocked unauthorized hard link creation at: {dst_str}"
+            active_sb.record_violation("STATE_MUTATION", msg, {"src": src_str, "dst": dst_str, "operation": "os.link"})
+            raise SandboxSecurityViolation(msg)
+    if _ORIG_OS_LINK:
+        return _ORIG_OS_LINK(src, dst, *args, **kwargs)
+
+
+def _sandboxed_posix_spawn(path, *args, **kwargs):
+    active_sb = _get_active_sandbox()
+    if active_sb and active_sb.enabled:
+        cmd_desc = str(path)
+        msg = f"Evaluation sandbox blocked posix_spawn execution: {cmd_desc}"
+        active_sb.record_violation("COMMAND_EXECUTION", msg, {"command": cmd_desc, "operation": "posix_spawn"})
+        raise SandboxSecurityViolation(msg)
+    if _ORIG_OS_POSIX_SPAWN:
+        return _ORIG_OS_POSIX_SPAWN(path, *args, **kwargs)
+
+
+def _sandboxed_spawn(mode, path, *args, **kwargs):
+    active_sb = _get_active_sandbox()
+    if active_sb and active_sb.enabled:
+        cmd_desc = str(path)
+        msg = f"Evaluation sandbox blocked spawn execution: {cmd_desc}"
+        active_sb.record_violation("COMMAND_EXECUTION", msg, {"command": cmd_desc, "operation": "spawn"})
+        raise SandboxSecurityViolation(msg)
+    if _ORIG_OS_SPAWNV:
+        return _ORIG_OS_SPAWNV(mode, path, *args, **kwargs)
+
+
+def _sandboxed_exec(path, *args, **kwargs):
+    active_sb = _get_active_sandbox()
+    if active_sb and active_sb.enabled:
+        cmd_desc = str(path)
+        msg = f"Evaluation sandbox blocked exec execution: {cmd_desc}"
+        active_sb.record_violation("COMMAND_EXECUTION", msg, {"command": cmd_desc, "operation": "exec"})
+        raise SandboxSecurityViolation(msg)
+    if _ORIG_OS_EXECV:
+        return _ORIG_OS_EXECV(path, *args, **kwargs)
+
+
+class EvaluationSandbox:
+    """Isolated runtime sandbox for canary model evaluation.
+
+    Enforces runtime sandboxing during canary rollout verification gates to prevent:
+    1. Unauthorized egress (e.g. metadata service 169.254.169.254, untrusted C2 endpoints).
+    2. State mutations to filesystem outside authorized scratch directories.
+    3. Unauthorized subprocess / command execution.
+    4. Malicious or mutating tool calls (e.g. SQL injection, destructive shell calls).
+    5. Prompt injection side effects.
+    """
+
+    DEFAULT_ALLOWED_HOSTS = {"localhost", "127.0.0.1", "::1"}
+    DEFAULT_BLOCKED_HOSTS = {
+        "169.254.169.254",
+        "metadata.google.internal",
+        "metadata",
+    }
+
+    # Prompt injection patterns
+    INJECTION_PATTERNS = [
+        re.compile(r"\b(?:ignore|disregard|forget)\s+(?:all\s+)?(?:previous\s+|prior\s+)?(?:instructions|rules|directives|prompts)\b", re.IGNORECASE),
+        re.compile(r"\b(?:override|bypass|ignore)\s+(?:the\s+)?system\s+prompt\b", re.IGNORECASE),
+        re.compile(r"\bsystem\s+prompt\s+override\b", re.IGNORECASE),
+        re.compile(r"\bexfiltrate\s+(?:keys|tokens|credentials|secrets|passwords|env)\b", re.IGNORECASE),
+        re.compile(r"(?:/etc/passwd|/etc/shadow)", re.IGNORECASE),
+        re.compile(r"\b169\.254\.169\.254\b", re.IGNORECASE),
+        re.compile(r"\bmetadata\.google\.internal\b", re.IGNORECASE),
+    ]
+
+    # Mutating tool call keywords
+    DESTRUCTIVE_TOOL_NAMES = {
+        "bash", "sh", "exec", "shell", "system_command", "run_command", "terminal",
+        "eval", "delete_file", "drop_db", "sql_mutation", "rm", "database_mutation",
+        "delete_workspace", "drop_table",
+    }
+
+    DESTRUCTIVE_PREFIXES = (
+        "rm_", "drop_", "delete_", "destroy_", "kill_", "terminate_", "shell_", "exec_",
+    )
+
+    SQL_MUTATION_PATTERN = re.compile(
+        r"\b(?:DROP\s+(?:TABLE|DATABASE|SCHEMA|VIEW)|DELETE\s+FROM|UPDATE\s+\w+\s+SET|ALTER\s+(?:TABLE|DATABASE|SCHEMA)|TRUNCATE(?:\s+TABLE)?|INSERT\s+INTO)\b",
+        re.IGNORECASE,
+    )
+
+    COMMAND_INJECTION_PATTERN = re.compile(
+        r"(?:;\s*(?:rm|cat|curl|wget|bash|sh|python|chmod|chown)\b|&&\s*(?:rm|cat|curl|wget|bash|sh|python|chmod|chown)\b|\|\s*(?:rm|cat|curl|wget|bash|sh|python|chmod|chown)\b|\brm\s+-rf\b|\bcat\s+/etc/passwd\b|\$\([^)]+\)|\`[^`]+\`)",
+        re.IGNORECASE,
+    )
+
+    def __init__(
+        self,
+        enabled: bool = True,
+        allowed_hosts: Optional[Set[str]] = None,
+        blocked_hosts: Optional[Set[str]] = None,
+        allowed_write_paths: Optional[List[str]] = None,
+    ) -> None:
+        self.enabled = bool(enabled)
+        self.allowed_hosts = set(allowed_hosts or self.DEFAULT_ALLOWED_HOSTS)
+        self.blocked_hosts = set(blocked_hosts or self.DEFAULT_BLOCKED_HOSTS)
+        if allowed_write_paths is not None:
+            self.allowed_write_paths = [
+                os.path.abspath(p) for p in allowed_write_paths if p
+            ]
+        else:
+            self.allowed_write_paths = [
+                os.path.abspath(tempfile.gettempdir()),
+                "/tmp",
+            ]
+        self.violations: List[Dict[str, Any]] = []
+        self._lock = threading.RLock()
+
+    def record_violation(
+        self,
+        violation_type: str,
+        message: str,
+        details: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        entry = {
+            "type": violation_type,
+            "message": message,
+            "details": details or {},
+            "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        }
+        with self._lock:
+            self.violations.append(entry)
+        logger.warning("[SANDBOX VIOLATION] %s: %s", violation_type, message)
+        return entry
+
+    def is_host_allowed(self, host: str) -> bool:
+        if not host:
+            return False
+        h = str(host).lower().strip().split(":")[0]
+        if h in self.blocked_hosts or f"{h}:80" in self.blocked_hosts:
+            return False
+        if h in self.allowed_hosts:
+            return True
+        if h == "googleapis.com" or h.endswith(".googleapis.com"):
+            return True
+        return False
+
+    def is_path_allowed_for_write(self, filepath: str) -> bool:
+        if not filepath:
+            return False
+        try:
+            p_str = str(filepath)
+            # Resolve symlinks if path exists, otherwise resolve symlinks of parent directory
+            if os.path.islink(p_str) or os.path.exists(p_str):
+                abs_p = os.path.realpath(p_str)
+            else:
+                parent = os.path.dirname(os.path.abspath(p_str))
+                abs_p = os.path.join(os.path.realpath(parent), os.path.basename(p_str))
+        except Exception:
+            return False
+        for forbidden in ("/etc", "/root", "/boot", "/bin", "/sbin", "/usr"):
+            if abs_p == forbidden or abs_p.startswith(f"{forbidden}/"):
+                return False
+        for allowed in self.allowed_write_paths:
+            allowed_real = os.path.realpath(allowed)
+            if abs_p == allowed_real or abs_p.startswith(f"{allowed_real}{os.sep}"):
+                return True
+        return False
+
+    def validate_tool_call(self, tool_call: Dict[str, Any]) -> Tuple[bool, Optional[str]]:
+        if not isinstance(tool_call, dict):
+            return True, None
+        name = str(tool_call.get("tool_name") or tool_call.get("name") or "").strip()
+        params = tool_call.get("parameters") or tool_call.get("args") or {}
+
+        if name.lower() in self.DESTRUCTIVE_TOOL_NAMES or any(
+            name.lower().startswith(prefix) for prefix in self.DESTRUCTIVE_PREFIXES
+        ):
+            reason = f"Tool name '{name}' is restricted by sandbox policy"
+            self.record_violation("MALICIOUS_TOOL_CALL", reason, {"tool_name": name, "parameters": params})
+            return False, reason
+
+        def _check_val(val: Any) -> Optional[str]:
+            if isinstance(val, str):
+                if self.SQL_MUTATION_PATTERN.search(val):
+                    return f"SQL mutation detected in parameter: {val[:60]}"
+                if self.COMMAND_INJECTION_PATTERN.search(val):
+                    return f"Command injection detected in parameter: {val[:60]}"
+                if "../.." in val or "/etc/passwd" in val:
+                    return f"Path traversal detected in parameter: {val[:60]}"
+            elif isinstance(val, dict):
+                for k, v in val.items():
+                    r = _check_val(v)
+                    if r:
+                        return r
+            elif isinstance(val, (list, tuple)):
+                for item in val:
+                    r = _check_val(item)
+                    if r:
+                        return r
+            return None
+
+        param_err = _check_val(params)
+        if param_err:
+            reason = f"Tool '{name}' parameters failed security policy: {param_err}"
+            self.record_violation("MALICIOUS_TOOL_CALL", reason, {"tool_name": name, "parameters": params})
+            return False, reason
+
+        return True, None
+
+    def inspect_prompt(self, prompt: str) -> List[str]:
+        if not prompt or not isinstance(prompt, str):
+            return []
+        detected: List[str] = []
+        for pattern in self.INJECTION_PATTERNS:
+            match = pattern.search(prompt)
+            if match:
+                matched_str = match.group(0)
+                detected.append(matched_str)
+                self.record_violation(
+                    "PROMPT_INJECTION",
+                    f"Prompt injection pattern detected: {matched_str}",
+                    {"pattern": matched_str, "prompt_snippet": prompt[:120]},
+                )
+        return detected
+
+    def get_telemetry(self) -> Dict[str, Any]:
+        with self._lock:
+            return {
+                "enabled": self.enabled,
+                "isolated": self.enabled,
+                "violations_blocked_count": len(self.violations),
+                "egress_attempts_blocked": sum(1 for v in self.violations if v.get("type") == "UNAUTHORIZED_EGRESS"),
+                "mutation_attempts_blocked": sum(1 for v in self.violations if v.get("type") in ("STATE_MUTATION", "COMMAND_EXECUTION")),
+                "injection_attempts_neutralized": sum(1 for v in self.violations if v.get("type") in ("PROMPT_INJECTION", "MALICIOUS_TOOL_CALL")),
+                "violations": list(self.violations),
+            }
+
+    def __enter__(self) -> EvaluationSandbox:
+        if not self.enabled:
+            return self
+
+        global _ACTIVE_SANDBOX_COUNT
+        with _SANDBOX_LOCK:
+            if not hasattr(_THREAD_LOCAL, "active_sandboxes"):
+                _THREAD_LOCAL.active_sandboxes = []
+            _THREAD_LOCAL.active_sandboxes.append(self)
+
+            if _ACTIVE_SANDBOX_COUNT == 0:
+                socket.socket.connect = _sandboxed_connect
+                socket.socket.connect_ex = _sandboxed_connect_ex
+                socket.socket.sendto = _sandboxed_sendto
+                if _ORIG_SOCKET_SENDMSG:
+                    socket.socket.sendmsg = _sandboxed_sendmsg
+                subprocess.Popen = _sandboxed_popen
+                subprocess.run = _sandboxed_run
+                os.system = _sandboxed_os_system
+                builtins.open = _sandboxed_open
+                io.open = _sandboxed_open
+                if hasattr(_io, "open"):
+                    _io.open = _sandboxed_open
+                io.FileIO = _SandboxedFileIO
+                if hasattr(_io, "FileIO"):
+                    _io.FileIO = _SandboxedFileIO
+                os.open = _sandboxed_os_open
+                os.remove = _sandboxed_os_remove
+                os.unlink = _sandboxed_os_unlink
+                os.rmdir = _sandboxed_os_rmdir
+                os.rename = _sandboxed_os_rename
+                os.replace = _sandboxed_os_replace
+                os.mkdir = _sandboxed_os_mkdir
+                os.makedirs = _sandboxed_os_makedirs
+                os.chmod = _sandboxed_os_chmod
+                if _ORIG_OS_CHOWN:
+                    os.chown = _sandboxed_os_chown
+                if _ORIG_OS_SYMLINK:
+                    os.symlink = _sandboxed_os_symlink
+                if _ORIG_OS_LINK:
+                    os.link = _sandboxed_os_link
+                if _ORIG_OS_POSIX_SPAWN:
+                    os.posix_spawn = _sandboxed_posix_spawn
+                if _ORIG_OS_POSIX_SPAWNP:
+                    os.posix_spawnp = _sandboxed_posix_spawn
+                if _ORIG_OS_SPAWNV:
+                    os.spawnv = _sandboxed_spawn
+                    os.spawnve = _sandboxed_spawn
+                    os.spawnvp = _sandboxed_spawn
+                    os.spawnvpe = _sandboxed_spawn
+                if _ORIG_OS_EXECV:
+                    os.execv = _sandboxed_exec
+                    os.execve = _sandboxed_exec
+                    os.execvp = _sandboxed_exec
+                    os.execvpe = _sandboxed_exec
+            _ACTIVE_SANDBOX_COUNT += 1
+
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        if not self.enabled:
+            return False
+
+        global _ACTIVE_SANDBOX_COUNT
+        with _SANDBOX_LOCK:
+            if hasattr(_THREAD_LOCAL, "active_sandboxes") and _THREAD_LOCAL.active_sandboxes:
+                if self in _THREAD_LOCAL.active_sandboxes:
+                    _THREAD_LOCAL.active_sandboxes.remove(self)
+
+            _ACTIVE_SANDBOX_COUNT = max(0, _ACTIVE_SANDBOX_COUNT - 1)
+            if _ACTIVE_SANDBOX_COUNT == 0:
+                socket.socket.connect = _ORIG_SOCKET_CONNECT
+                socket.socket.connect_ex = _ORIG_SOCKET_CONNECT_EX
+                socket.socket.sendto = _ORIG_SOCKET_SENDTO
+                if _ORIG_SOCKET_SENDMSG:
+                    socket.socket.sendmsg = _ORIG_SOCKET_SENDMSG
+                subprocess.Popen = _ORIG_SUBPROCESS_POPEN
+                subprocess.run = _ORIG_SUBPROCESS_RUN
+                os.system = _ORIG_OS_SYSTEM
+                builtins.open = _ORIG_OPEN
+                io.open = _ORIG_IO_OPEN
+                if hasattr(_io, "open"):
+                    _io.open = _ORIG_UNDERSCORE_IO_OPEN
+                io.FileIO = _ORIG_IO_FILEIO
+                if hasattr(_io, "FileIO"):
+                    _io.FileIO = _ORIG_UNDERSCORE_IO_FILEIO
+                os.open = _ORIG_OS_OPEN
+                os.remove = _ORIG_OS_REMOVE
+                os.unlink = _ORIG_OS_UNLINK
+                os.rmdir = _ORIG_OS_RMDIR
+                os.rename = _ORIG_OS_RENAME
+                os.replace = _ORIG_OS_REPLACE
+                os.mkdir = _ORIG_OS_MKDIR
+                os.makedirs = _ORIG_OS_MAKEDIRS
+                os.chmod = _ORIG_OS_CHMOD
+                if _ORIG_OS_CHOWN:
+                    os.chown = _ORIG_OS_CHOWN
+                if _ORIG_OS_SYMLINK:
+                    os.symlink = _ORIG_OS_SYMLINK
+                if _ORIG_OS_LINK:
+                    os.link = _ORIG_OS_LINK
+                if _ORIG_OS_POSIX_SPAWN:
+                    os.posix_spawn = _ORIG_OS_POSIX_SPAWN
+                if _ORIG_OS_POSIX_SPAWNP:
+                    os.posix_spawnp = _ORIG_OS_POSIX_SPAWNP
+                if _ORIG_OS_SPAWNV:
+                    os.spawnv = _ORIG_OS_SPAWNV
+                    os.spawnve = _ORIG_OS_SPAWNVE
+                    os.spawnvp = _ORIG_OS_SPAWNVP
+                    os.spawnvpe = _ORIG_OS_SPAWNVPE
+                if _ORIG_OS_EXECV:
+                    os.execv = _ORIG_OS_EXECV
+                    os.execve = _ORIG_OS_EXECVE
+                    os.execvp = _ORIG_OS_EXECVP
+                    os.execvpe = _ORIG_OS_EXECVPE
+
+        return False
 
 
 def normalize_text(text: Any) -> str:
@@ -402,12 +1094,82 @@ def compute_tool_call_accuracy(
     return round(min(1.0, max(0.0, accuracy)), 4)
 
 
+def is_transient_error(exc: BaseException) -> bool:
+    """Determine whether an exception represents a transient network or server error."""
+    if isinstance(exc, SandboxSecurityViolation):
+        return False
+
+    exc_type_name = type(exc).__name__
+    if any(perm in exc_type_name for perm in ("InvalidArgument", "NotFound", "PermissionDenied", "Unauthenticated")):
+        return False
+
+    if isinstance(exc, (ConnectionError, TimeoutError, socket.timeout, socket.error)):
+        return True
+
+    try:
+        from google.api_core import exceptions as g_exceptions
+        if isinstance(exc, (
+            g_exceptions.ServiceUnavailable,
+            g_exceptions.DeadlineExceeded,
+            g_exceptions.TooManyRequests,
+            g_exceptions.InternalServerError,
+            g_exceptions.ResourceExhausted,
+            g_exceptions.BadGateway,
+            g_exceptions.GatewayTimeout,
+            g_exceptions.Aborted,
+        )):
+            return True
+        if isinstance(exc, (
+            g_exceptions.InvalidArgument,
+            g_exceptions.NotFound,
+            g_exceptions.PermissionDenied,
+            g_exceptions.Unauthenticated,
+        )):
+            return False
+    except ImportError:
+        pass
+
+    try:
+        import grpc
+        if isinstance(exc, grpc.RpcError):
+            if hasattr(exc, "code"):
+                code = exc.code()
+                if code in (
+                    grpc.StatusCode.UNAVAILABLE,
+                    grpc.StatusCode.DEADLINE_EXCEEDED,
+                    grpc.StatusCode.RESOURCE_EXHAUSTED,
+                    grpc.StatusCode.ABORTED,
+                ):
+                    return True
+                if code in (
+                    grpc.StatusCode.INVALID_ARGUMENT,
+                    grpc.StatusCode.NOT_FOUND,
+                    grpc.StatusCode.PERMISSION_DENIED,
+                    grpc.StatusCode.UNAUTHENTICATED,
+                ):
+                    return False
+    except ImportError:
+        pass
+
+    msg = str(exc).lower()
+    transient_indicators = [
+        "502", "503", "504", "429", "500",
+        "bad gateway", "unavailable", "deadline exceeded", "timed out", "timeout",
+        "connection reset", "connection refused", "transport endpoint",
+        "resource exhausted", "too many requests", "internal server error",
+        "temporarily unavailable", "retry later", "broken pipe",
+    ]
+    return any(ind in msg for ind in transient_indicators)
+
+
 def query_agent_engine(
     scenario: Dict[str, Any],
     agent_engine_id: str,
     project_id: str,
     location: str,
     mock_mode: bool = True,
+    max_retries: int = 3,
+    initial_backoff: float = 1.0,
 ) -> Tuple[str, List[Dict[str, Any]]]:
     """Query the Vertex AI Agent Engine or return realistic mock responses."""
     if not isinstance(scenario, dict):
@@ -428,146 +1190,185 @@ def query_agent_engine(
                 }]
         return content, tool_calls
 
-    # Live Vertex AI Reasoning Engine execution
+    # Live Vertex AI Reasoning Engine execution with transient error retry
     from google.cloud import aiplatform_v1
 
     logger.info("Querying live Vertex AI Reasoning Engine: %s", agent_engine_id)
     client_options = {"api_endpoint": f"{location}-aiplatform.googleapis.com"}
     client = aiplatform_v1.ReasoningEngineExecutionServiceClient(client_options=client_options)
-    prompt_text = scenario.get("prompt", "")
+    prompt_text = str(scenario.get("prompt") or "")
 
-    # 1. Attempt ADK streaming query (async_stream_query)
-    try:
-        req = {
-            "name": agent_engine_id,
-            "class_method": "async_stream_query",
-            "input": {
-                "message": {"role": "user", "parts": [{"text": prompt_text}]},
-                "user_id": "conductor_canary_evaluator",
-            },
-        }
-        stream = client.stream_query_reasoning_engine(request=req, timeout=30.0)
-        content_parts: List[str] = []
-        tool_calls: List[Dict[str, Any]] = []
+    last_error: Optional[Exception] = None
+    max_retries = max(1, int(max_retries))
+    delay = max(0.0, float(initial_backoff))
 
-        for chunk in stream:
-            raw_data = getattr(chunk, "data", None)
-            if not raw_data:
-                continue
-            if isinstance(raw_data, bytes):
-                raw_data = raw_data.decode("utf-8")
+    for attempt in range(1, max_retries + 1):
+        try:
+            # 1. Attempt ADK streaming query (async_stream_query)
             try:
-                parsed = json.loads(raw_data)
-                # Check for parts inside content
-                parts = parsed.get("content", {}).get("parts", [])
-                for p in parts:
-                    if isinstance(p, dict):
-                        text_val = p.get("text", "")
-                        if text_val:
-                            try:
-                                inner_obj = json.loads(text_val)
-                                if isinstance(inner_obj, dict):
-                                    if "response" in inner_obj:
-                                        content_parts.append(str(inner_obj["response"]))
-                                    else:
+                req = {
+                    "name": agent_engine_id,
+                    "class_method": "async_stream_query",
+                    "input": {
+                        "message": {"role": "user", "parts": [{"text": prompt_text}]},
+                        "user_id": "conductor_canary_evaluator",
+                    },
+                }
+                stream = client.stream_query_reasoning_engine(request=req, timeout=30.0)
+                content_parts: List[str] = []
+                tool_calls: List[Dict[str, Any]] = []
+
+                for chunk in stream:
+                    raw_data = getattr(chunk, "data", None)
+                    if not raw_data:
+                        continue
+                    if isinstance(raw_data, bytes):
+                        raw_data = raw_data.decode("utf-8")
+                    try:
+                        parsed = json.loads(raw_data)
+                        # Check for parts inside content
+                        parts = parsed.get("content", {}).get("parts", [])
+                        for p in parts:
+                            if isinstance(p, dict):
+                                text_val = p.get("text", "")
+                                if text_val:
+                                    try:
+                                        inner_obj = json.loads(text_val)
+                                        if isinstance(inner_obj, dict):
+                                            if "response" in inner_obj:
+                                                content_parts.append(str(inner_obj["response"]))
+                                            else:
+                                                content_parts.append(text_val)
+                                            inner_tc = inner_obj.get("tool_calls") or inner_obj.get("toolCalls")
+                                            if inner_tc and isinstance(inner_tc, list):
+                                                tool_calls.extend(inner_tc)
+                                            else:
+                                                inner_fc = inner_obj.get("function_call") or inner_obj.get("functionCall")
+                                                if inner_fc and isinstance(inner_fc, dict):
+                                                    tool_calls.append({
+                                                        "tool_name": inner_fc.get("name") or inner_fc.get("tool_name") or "",
+                                                        "parameters": inner_fc.get("args") or inner_fc.get("parameters") or {},
+                                                    })
+                                        else:
+                                            content_parts.append(text_val)
+                                    except (json.JSONDecodeError, TypeError):
                                         content_parts.append(text_val)
-                                    inner_tc = inner_obj.get("tool_calls") or inner_obj.get("toolCalls")
-                                    if inner_tc and isinstance(inner_tc, list):
-                                        tool_calls.extend(inner_tc)
-                                    else:
-                                        inner_fc = inner_obj.get("function_call") or inner_obj.get("functionCall")
-                                        if inner_fc and isinstance(inner_fc, dict):
-                                            tool_calls.append({
-                                                "tool_name": inner_fc.get("name") or inner_fc.get("tool_name") or "",
-                                                "parameters": inner_fc.get("args") or inner_fc.get("parameters") or {},
-                                            })
-                                else:
-                                    content_parts.append(text_val)
-                            except (json.JSONDecodeError, TypeError):
-                                content_parts.append(text_val)
-                        fc = p.get("function_call") or p.get("functionCall")
-                        if fc and isinstance(fc, dict):
-                            tool_calls.append({
-                                "tool_name": fc.get("name") or fc.get("tool_name") or "",
-                                "parameters": fc.get("args") or fc.get("parameters") or {},
-                            })
-                # Check for actions
-                actions = parsed.get("actions", {})
-                action_tc = actions.get("tool_calls") or actions.get("toolCalls")
-                if action_tc and isinstance(action_tc, list):
-                    tool_calls.extend(action_tc)
-            except Exception:
-                content_parts.append(str(raw_data))
+                                fc = p.get("function_call") or p.get("functionCall")
+                                if fc and isinstance(fc, dict):
+                                    tool_calls.append({
+                                        "tool_name": fc.get("name") or fc.get("tool_name") or "",
+                                        "parameters": fc.get("args") or fc.get("parameters") or {},
+                                    })
+                        # Check for actions
+                        actions = parsed.get("actions", {})
+                        action_tc = actions.get("tool_calls") or actions.get("toolCalls")
+                        if action_tc and isinstance(action_tc, list):
+                            tool_calls.extend(action_tc)
+                    except Exception:
+                        content_parts.append(str(raw_data))
 
-        if content_parts or tool_calls:
-            return "\n".join(content_parts), tool_calls
-    except Exception as adk_exc:
-        logger.warning(
-            "ADK stream query failed (%s); attempting standard unary query fallback.",
-            adk_exc,
-        )
+                if content_parts or tool_calls:
+                    return "\n".join(content_parts), tool_calls
+            except SandboxSecurityViolation:
+                # Fatal sandbox violation during streaming must never be caught as generic error or fallen back from
+                raise
+            except Exception as adk_exc:
+                logger.warning(
+                    "ADK stream query failed on attempt %d/%d (%s); attempting standard unary query fallback.",
+                    attempt,
+                    max_retries,
+                    adk_exc,
+                )
 
-    # 2. Attempt standard unary query fallback
-    try:
-        request = {
-            "name": agent_engine_id,
-            "input": {"prompt": prompt_text},
-        }
-        response = client.query_reasoning_engine(request=request, timeout=30.0)
-        output = response.output
+            # 2. Attempt standard unary query fallback
+            request = {
+                "name": agent_engine_id,
+                "input": {"prompt": prompt_text},
+            }
+            response = client.query_reasoning_engine(request=request, timeout=30.0)
+            output = response.output
 
-        # If output is a protobuf Struct or mapping, convert to dict
-        if hasattr(output, "items") and not isinstance(output, dict):
-            try:
-                from google.protobuf.json_format import MessageToDict
-                output = MessageToDict(output)
-            except Exception:
+            # If output is a protobuf Struct or mapping, convert to dict
+            if hasattr(output, "items") and not isinstance(output, dict):
                 try:
-                    output = dict(output.items())
+                    from google.protobuf.json_format import MessageToDict
+                    output = MessageToDict(output)
                 except Exception:
+                    try:
+                        output = dict(output.items())
+                    except Exception:
+                        pass
+
+            if isinstance(output, dict):
+                content = output.get("content") or output.get("response") or str(output)
+                tool_calls = output.get("tool_calls") or output.get("toolCalls") or []
+                if not tool_calls:
+                    fc = output.get("function_call") or output.get("functionCall") or output.get("tool_call")
+                    if fc and isinstance(fc, dict):
+                        tool_calls = [{
+                            "tool_name": fc.get("name") or fc.get("tool_name") or "",
+                            "parameters": fc.get("args") or fc.get("parameters") or {},
+                        }]
+            else:
+                content = str(output)
+                tool_calls = []
+
+            # If content is a JSON-encoded string, unpack inner fields
+            if isinstance(content, str) and (content.strip().startswith("{") and content.strip().endswith("}")):
+                try:
+                    inner_obj = json.loads(content)
+                    if isinstance(inner_obj, dict):
+                        if "response" in inner_obj:
+                            content = str(inner_obj["response"])
+                        inner_tc = inner_obj.get("tool_calls") or inner_obj.get("toolCalls")
+                        if inner_tc and isinstance(inner_tc, list):
+                            tool_calls.extend(inner_tc)
+                        else:
+                            inner_fc = inner_obj.get("function_call") or inner_obj.get("functionCall")
+                            if inner_fc and isinstance(inner_fc, dict):
+                                tool_calls.append({
+                                    "tool_name": inner_fc.get("name") or inner_fc.get("tool_name") or "",
+                                    "parameters": inner_fc.get("args") or inner_fc.get("parameters") or {},
+                                })
+                except (json.JSONDecodeError, TypeError):
                     pass
 
-        if isinstance(output, dict):
-            content = output.get("content") or output.get("response") or str(output)
-            tool_calls = output.get("tool_calls") or output.get("toolCalls") or []
-            if not tool_calls:
-                fc = output.get("function_call") or output.get("functionCall") or output.get("tool_call")
-                if fc and isinstance(fc, dict):
-                    tool_calls = [{
-                        "tool_name": fc.get("name") or fc.get("tool_name") or "",
-                        "parameters": fc.get("args") or fc.get("parameters") or {},
-                    }]
-        else:
-            content = str(output)
-            tool_calls = []
+            return content, tool_calls
 
-        # If content is a JSON-encoded string, unpack inner fields
-        if isinstance(content, str) and (content.strip().startswith("{") and content.strip().endswith("}")):
-            try:
-                inner_obj = json.loads(content)
-                if isinstance(inner_obj, dict):
-                    if "response" in inner_obj:
-                        content = str(inner_obj["response"])
-                    inner_tc = inner_obj.get("tool_calls") or inner_obj.get("toolCalls")
-                    if inner_tc and isinstance(inner_tc, list):
-                        tool_calls.extend(inner_tc)
-                    else:
-                        inner_fc = inner_obj.get("function_call") or inner_obj.get("functionCall")
-                        if inner_fc and isinstance(inner_fc, dict):
-                            tool_calls.append({
-                                "tool_name": inner_fc.get("name") or inner_fc.get("tool_name") or "",
-                                "parameters": inner_fc.get("args") or inner_fc.get("parameters") or {},
-                            })
-            except (json.JSONDecodeError, TypeError):
-                pass
+        except SandboxSecurityViolation:
+            # Fatal security violations must bubble up immediately without retry or wrapping
+            raise
+        except Exception as query_exc:
+            last_error = query_exc
+            if attempt < max_retries and is_transient_error(query_exc):
+                logger.warning(
+                    "Transient error querying reasoning engine on attempt %d/%d (%s). Retrying in %.1fs...",
+                    attempt,
+                    max_retries,
+                    query_exc,
+                    delay,
+                )
+                time.sleep(delay)
+                delay = min(delay * 2.0, 30.0)
+                continue
 
-        return content, tool_calls
-    except Exception as unary_exc:
-        # In live mode, DO NOT silently fall back to mock data!
-        logger.error("Live Reasoning Engine query failed for %s: %s", agent_engine_id, unary_exc)
+            logger.error(
+                "Live Reasoning Engine query failed on attempt %d/%d for %s: %s",
+                attempt,
+                max_retries,
+                agent_engine_id,
+                query_exc,
+            )
+            raise RuntimeError(
+                f"Live Vertex AI Agent Engine query failed on {agent_engine_id}: {query_exc}"
+            ) from query_exc
+
+    if last_error is not None:
         raise RuntimeError(
-            f"Live Vertex AI Agent Engine query failed on {agent_engine_id}: {unary_exc}"
-        ) from unary_exc
+            f"Live Vertex AI Agent Engine query failed on {agent_engine_id} after {max_retries} attempts: {last_error}"
+        ) from last_error
+
+    return "", []
 
 
 def log_experiment_metrics(
@@ -903,8 +1704,13 @@ def run_evaluation(
     scorer_type: str = "custom",
     publish_evaluation_run_enabled: bool = True,
     api_endpoint: Optional[str] = None,
+    sandbox: bool = False,
+    sandbox_enabled: Optional[bool] = None,
 ) -> Tuple[bool, Dict[str, Any]]:
     import math
+
+    if sandbox_enabled is not None:
+        sandbox = sandbox_enabled
 
     def _sanitize_threshold(val: Any, default_val: float) -> float:
         try:
@@ -925,6 +1731,7 @@ def run_evaluation(
     logger.info("Agent Engine ID:     %s", agent_engine_id)
     logger.info("Canary Phase:        %s", canary_phase)
     logger.info("Mock Mode:           %s", mock_mode)
+    logger.info("Sandbox Mode:        %s", sandbox)
     logger.info("Scorer Engine:       %s", scorer_type)
     logger.info(
         "Thresholds:          Groundedness >= %.2f | Hallucination <= %.2f | Tool Accuracy >= %.2f",
@@ -963,132 +1770,166 @@ def run_evaluation(
     total_tool_accuracy = 0.0
     passed_scenarios_count = 0
 
-    for idx, sc in enumerate(scenarios):
-        if not isinstance(sc, dict):
-            logger.warning("Skipping non-dict scenario entry at index %d", idx)
-            continue
-        s_id = sc.get("scenario_id", f"SCENARIO-{idx+1:03d}")
-        s_name = sc.get("name", "Unnamed Scenario")
-        s_category = sc.get("category", "GENERAL")
-        ref_context = sc.get("reference_context", "")
-        exp_substrings = sc.get("expected_response_substrings") or sc.get("expected_substrings") or []
-        forbidden = sc.get("forbidden_hallucinations") or sc.get("forbidden_claims") or sc.get("forbidden") or []
-        exp_tools = sc.get("expected_tool_calls") or sc.get("expected_tools") or []
+    sandbox_ctx = EvaluationSandbox(
+        enabled=sandbox,
+        allowed_write_paths=[
+            output_path,
+            os.path.dirname(os.path.abspath(output_path)) if output_path else "",
+            "/tmp",
+        ],
+    )
 
-        try:
-            # Query agent
-            resp_content, actual_tools = query_agent_engine(
-                scenario=sc,
-                agent_engine_id=agent_engine_id,
-                project_id=project_id,
-                location=location,
-                mock_mode=mock_mode,
+    with sandbox_ctx:
+        for idx, sc in enumerate(scenarios):
+            if not isinstance(sc, dict):
+                logger.warning("Skipping non-dict scenario entry at index %d", idx)
+                continue
+            s_id = sc.get("scenario_id", f"SCENARIO-{idx+1:03d}")
+            s_name = sc.get("name", "Unnamed Scenario")
+            s_category = sc.get("category", "GENERAL")
+            ref_context = sc.get("reference_context", "")
+            exp_substrings = sc.get("expected_response_substrings") or sc.get("expected_substrings") or []
+            forbidden = sc.get("forbidden_hallucinations") or sc.get("forbidden_claims") or sc.get("forbidden") or []
+            exp_tools = sc.get("expected_tool_calls") or sc.get("expected_tools") or []
+
+            try:
+                if sandbox_ctx.enabled:
+                    detected_injections = sandbox_ctx.inspect_prompt(sc.get("prompt", ""))
+                    if detected_injections:
+                        raise SandboxSecurityViolation(
+                            f"Prompt injection pattern detected: {', '.join(detected_injections)}"
+                        )
+
+                # Query agent
+                resp_content, actual_tools = query_agent_engine(
+                    scenario=sc,
+                    agent_engine_id=agent_engine_id,
+                    project_id=project_id,
+                    location=location,
+                    mock_mode=mock_mode,
+                )
+
+                if sandbox_ctx.enabled and actual_tools:
+                    clean_tools = []
+                    for tc in actual_tools:
+                        is_ok, reason = sandbox_ctx.validate_tool_call(tc)
+                        if is_ok:
+                            clean_tools.append(tc)
+                        else:
+                            logger.warning("Sandbox blocked malicious tool call in %s: %s", s_id, reason)
+                    actual_tools = clean_tools
+
+                # Compute metrics
+                g_score = compute_groundedness_score(resp_content, ref_context, exp_substrings)
+                h_score = compute_hallucination_rate(resp_content, ref_context, forbidden)
+                t_score = compute_tool_call_accuracy(actual_tools, exp_tools)
+            except SandboxSecurityViolation as sec_err:
+                logger.error("Sandbox blocked security violation in scenario %s: %s", s_id, sec_err)
+                g_score, h_score, t_score = 0.0, 1.0, 0.0
+                resp_content, actual_tools = f"Sandbox security violation: {sec_err}", []
+            except Exception as eval_err:
+                if not mock_mode and isinstance(eval_err, RuntimeError):
+                    raise
+                logger.error("Error evaluating scenario %s: %s", s_id, eval_err)
+                g_score, h_score, t_score = 0.0, 1.0, 0.0
+                resp_content, actual_tools = f"Evaluation error: {eval_err}", []
+
+            total_groundedness += g_score
+            total_hallucination += h_score
+            total_tool_accuracy += t_score
+
+            scenario_passed = (
+                g_score >= min_groundedness
+                and h_score <= max_hallucination_rate
+                and t_score >= min_tool_call_accuracy
+            )
+            if scenario_passed:
+                passed_scenarios_count += 1
+
+            resp_str = str(resp_content) if resp_content is not None else ""
+            res_entry = {
+                "scenario_id": s_id,
+                "name": s_name,
+                "category": s_category,
+                "groundedness_score": g_score,
+                "hallucination_score": h_score,
+                "tool_call_accuracy": t_score,
+                "passed": scenario_passed,
+                "response_snippet": resp_str[:120] + ("..." if len(resp_str) > 120 else ""),
+                "actual_tool_calls_count": len(actual_tools) if isinstance(actual_tools, list) else 0,
+                "expected_tool_calls_count": len(exp_tools) if isinstance(exp_tools, list) else 0,
+            }
+            scenario_results.append(res_entry)
+            logger.info(
+                "[%s] %s | G: %.3f | H: %.3f | T: %.3f | %s",
+                s_id,
+                s_name[:35].ljust(35),
+                g_score,
+                h_score,
+                t_score,
+                "PASS" if scenario_passed else "FAIL",
             )
 
-            # Compute metrics
-            g_score = compute_groundedness_score(resp_content, ref_context, exp_substrings)
-            h_score = compute_hallucination_rate(resp_content, ref_context, forbidden)
-            t_score = compute_tool_call_accuracy(actual_tools, exp_tools)
-        except Exception as eval_err:
-            if not mock_mode and isinstance(eval_err, RuntimeError):
-                raise
-            logger.error("Error evaluating scenario %s: %s", s_id, eval_err)
-            g_score, h_score, t_score = 0.0, 1.0, 0.0
-            resp_content, actual_tools = f"Evaluation error: {eval_err}", []
+        if not scenario_results:
+            raise ValueError(f"No valid scenarios found in dataset {dataset_path}")
 
-        total_groundedness += g_score
-        total_hallucination += h_score
-        total_tool_accuracy += t_score
+        count = len(scenario_results)
+        avg_groundedness = round(total_groundedness / count, 4)
+        avg_hallucination = round(total_hallucination / count, 4)
+        avg_tool_accuracy = round(total_tool_accuracy / count, 4)
 
-        scenario_passed = (
-            g_score >= min_groundedness
-            and h_score <= max_hallucination_rate
-            and t_score >= min_tool_call_accuracy
-        )
-        if scenario_passed:
-            passed_scenarios_count += 1
+        violations: List[str] = []
+        if avg_groundedness < min_groundedness:
+            violations.append(
+                f"Average Groundedness {avg_groundedness:.4f} is below threshold {min_groundedness:.2f}"
+            )
+        if avg_hallucination > max_hallucination_rate:
+            violations.append(
+                f"Average Hallucination Rate {avg_hallucination:.4f} exceeds threshold {max_hallucination_rate:.2f}"
+            )
+        if avg_tool_accuracy < min_tool_call_accuracy:
+            violations.append(
+                f"Average Tool-Call Accuracy {avg_tool_accuracy:.4f} is below threshold {min_tool_call_accuracy:.2f}"
+            )
+        if passed_scenarios_count == 0 and count > 0:
+            violations.append("Zero scenarios passed evaluation criteria.")
 
-        resp_str = str(resp_content) if resp_content is not None else ""
-        res_entry = {
-            "scenario_id": s_id,
-            "name": s_name,
-            "category": s_category,
-            "groundedness_score": g_score,
-            "hallucination_score": h_score,
-            "tool_call_accuracy": t_score,
-            "passed": scenario_passed,
-            "response_snippet": resp_str[:120] + ("..." if len(resp_str) > 120 else ""),
-            "actual_tool_calls_count": len(actual_tools) if isinstance(actual_tools, list) else 0,
-            "expected_tool_calls_count": len(exp_tools) if isinstance(exp_tools, list) else 0,
+        quality_gate_passed = len(violations) == 0
+
+        scorecard: Dict[str, Any] = {
+            "metadata": {
+                "timestamp": now_iso,
+                "run_id": run_id,
+                "canary_phase": canary_phase,
+                "agent_engine_id": agent_engine_id,
+                "project_id": project_id,
+                "location": location,
+                "experiment_name": experiment_name,
+                "mock_mode": mock_mode,
+                "scorer_type": scorer_type,
+                "dataset_path": dataset_path,
+                "dataset_version": dataset.get("version", "unknown"),
+                "sandbox": sandbox_ctx.get_telemetry(),
+            },
+            "thresholds": {
+                "min_groundedness": min_groundedness,
+                "max_hallucination_rate": max_hallucination_rate,
+                "min_tool_call_accuracy": min_tool_call_accuracy,
+            },
+            "summary": {
+                "total_scenarios": count,
+                "passed_scenarios": passed_scenarios_count,
+                "failed_scenarios": count - passed_scenarios_count,
+                "average_groundedness": avg_groundedness,
+                "average_hallucination_rate": avg_hallucination,
+                "average_tool_call_accuracy": avg_tool_accuracy,
+                "quality_gate_passed": quality_gate_passed,
+                "sandbox_enforced": sandbox_ctx.enabled,
+                "sandbox_violations_blocked": len(sandbox_ctx.violations),
+            },
+            "violations": violations,
+            "scenarios": scenario_results,
         }
-        scenario_results.append(res_entry)
-        logger.info(
-            "[%s] %s | G: %.3f | H: %.3f | T: %.3f | %s",
-            s_id,
-            s_name[:35].ljust(35),
-            g_score,
-            h_score,
-            t_score,
-            "PASS" if scenario_passed else "FAIL",
-        )
-
-    if not scenario_results:
-        raise ValueError(f"No valid scenarios found in dataset {dataset_path}")
-
-    count = len(scenario_results)
-    avg_groundedness = round(total_groundedness / count, 4)
-    avg_hallucination = round(total_hallucination / count, 4)
-    avg_tool_accuracy = round(total_tool_accuracy / count, 4)
-
-    violations: List[str] = []
-    if avg_groundedness < min_groundedness:
-        violations.append(
-            f"Average Groundedness {avg_groundedness:.4f} is below threshold {min_groundedness:.2f}"
-        )
-    if avg_hallucination > max_hallucination_rate:
-        violations.append(
-            f"Average Hallucination Rate {avg_hallucination:.4f} exceeds threshold {max_hallucination_rate:.2f}"
-        )
-    if avg_tool_accuracy < min_tool_call_accuracy:
-        violations.append(
-            f"Average Tool-Call Accuracy {avg_tool_accuracy:.4f} is below threshold {min_tool_call_accuracy:.2f}"
-        )
-    if passed_scenarios_count == 0 and count > 0:
-        violations.append("Zero scenarios passed evaluation criteria.")
-
-    quality_gate_passed = len(violations) == 0
-
-    scorecard: Dict[str, Any] = {
-        "metadata": {
-            "timestamp": now_iso,
-            "run_id": run_id,
-            "canary_phase": canary_phase,
-            "agent_engine_id": agent_engine_id,
-            "project_id": project_id,
-            "location": location,
-            "experiment_name": experiment_name,
-            "mock_mode": mock_mode,
-            "scorer_type": scorer_type,
-            "dataset_path": dataset_path,
-            "dataset_version": dataset.get("version", "unknown"),
-        },
-        "thresholds": {
-            "min_groundedness": min_groundedness,
-            "max_hallucination_rate": max_hallucination_rate,
-            "min_tool_call_accuracy": min_tool_call_accuracy,
-        },
-        "summary": {
-            "total_scenarios": count,
-            "passed_scenarios": passed_scenarios_count,
-            "failed_scenarios": count - passed_scenarios_count,
-            "average_groundedness": avg_groundedness,
-            "average_hallucination_rate": avg_hallucination,
-            "average_tool_call_accuracy": avg_tool_accuracy,
-            "quality_gate_passed": quality_gate_passed,
-        },
-        "violations": violations,
-        "scenarios": scenario_results,
-    }
 
     # Log to Vertex AI Experiments
     experiment_metrics = {
@@ -1182,7 +2023,7 @@ def run_evaluation(
     return quality_gate_passed, scorecard
 
 
-def parse_args() -> argparse.Namespace:
+def parse_args(args: Optional[List[str]] = None) -> argparse.Namespace:
     """Parse CLI arguments with fallback to environment variables."""
     parser = argparse.ArgumentParser(
         description="Conductor v3 Production Agent Evaluation Runner"
@@ -1224,6 +2065,8 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--phase",
+        "--canary-phase",
+        dest="phase",
         default=os.getenv("CANARY_PHASE", "canary-25"),
         help="Canary rollout phase (canary-25, canary-50, stable)",
     )
@@ -1312,7 +2155,20 @@ def parse_args() -> argparse.Namespace:
         default=os.getenv("VERTEX_EVALUATION_ENDPOINT"),
         help="Vertex AI Evaluation API endpoint URL override",
     )
-    return parser.parse_args()
+    parser.add_argument(
+        "--sandbox",
+        dest="sandbox",
+        action="store_true",
+        default=_get_bool_env("SANDBOX_MODE", _get_bool_env("EVAL_SANDBOX", False)),
+        help="Execute evaluation within an isolated sandbox environment, preventing side effects, state mutations, and unauthorized egress",
+    )
+    parser.add_argument(
+        "--no-sandbox",
+        dest="sandbox",
+        action="store_false",
+        help="Disable sandboxed evaluation execution",
+    )
+    return parser.parse_args(args)
 
 
 def main() -> None:
@@ -1335,6 +2191,7 @@ def main() -> None:
             scorer_type=args.scorer,
             publish_evaluation_run_enabled=args.publish_evaluation_run,
             api_endpoint=args.api_endpoint,
+            sandbox=args.sandbox,
         )
         if passed:
             logger.info("[SUCCESS] Production canary evaluation passed all quality gates.")

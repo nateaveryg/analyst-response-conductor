@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Live Cloud Run Verification Script (`test_live_cloud_run_portal.py`)
-Verifies endpoint liveness, Saved Artifacts persistence & restoration, and Dynamic AI responses via Gemini 3.5 Flash against:
+Verifies endpoint liveness, Saved Artifacts persistence & restoration, and Dynamic AI responses via Gemini 3.8 Flash against:
 https://conductor-v2-105792947502.us-central1.run.app
 """
 
@@ -68,7 +68,7 @@ def run_live_tests():
     assert "response_text" in restored_context or "restored_context" in restored_context
     print(f" -> PASSED: {restored_context.get('response_text', 'Session context restored successfully.')}")
 
-    # 5. Verify Dynamic AI Question-Answering (a2ui_chat fallback via Gemini 3.5 Flash)
+    # 5. Verify Dynamic AI Question-Answering (a2ui_chat fallback via Gemini 3.8 Flash)
     print("\n[Test 5] Verifying Dynamic AI Conversational Handler (/api/v1/a2ui/chat)...")
     chat_payload = {
         "message": "Hello! Can you explain how our RFI evaluation criteria are structured and scored?"
@@ -77,7 +77,7 @@ def run_live_tests():
     assert r_chat.status_code == 200, f"Expected 200, got {r_chat.status_code}"
     chat_response = r_chat.json()
     assert "response_text" in chat_response or "a2ui_payloads" in chat_response
-    print(" -> PASSED: Vertex AI (gemini-3.5-flash) responded dynamically:")
+    print(" -> PASSED: Vertex AI (gemini-3.8-flash) responded dynamically:")
     if "response_text" in chat_response:
         print(f"    AI Response: {chat_response['response_text'][:200]}...")
 

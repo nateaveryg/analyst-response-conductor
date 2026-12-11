@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -30,8 +31,17 @@ func NewAgentEngineHandler(client agentengine.AgentEngineClient, modelArmor ...*
 	}
 }
 
+func (h *AgentEngineHandler) requestContext(c *gin.Context) context.Context {
+	ctx := c.Request.Context()
+	if strings.TrimSpace(c.GetHeader("X-Governed-By")) != "" {
+		ctx = agentengine.WithForceEmbedded(ctx)
+	}
+	return ctx
+}
+
 type queryEnvelope struct {
 	Prompt         string                 `json:"prompt"`
+	Query          string                 `json:"query"`
 	Message        string                 `json:"message"`
 	WorkspaceID    string                 `json:"workspace_id"`
 	EvaluationType string                 `json:"evaluation_type"`
@@ -42,6 +52,7 @@ type queryEnvelope struct {
 
 type nestedInputEnvelope struct {
 	Prompt         string                 `json:"prompt"`
+	Query          string                 `json:"query"`
 	Message        string                 `json:"message"`
 	WorkspaceID    string                 `json:"workspace_id"`
 	EvaluationType string                 `json:"evaluation_type"`
@@ -61,6 +72,9 @@ func (h *AgentEngineHandler) bindQueryRequest(c *gin.Context) (agentengine.Query
 		Parameters:     raw.Parameters,
 	}
 
+	if req.Prompt == "" && raw.Query != "" {
+		req.Prompt = raw.Query
+	}
 	if req.Prompt == "" && raw.Message != "" {
 		req.Prompt = raw.Message
 	}
@@ -78,6 +92,8 @@ func (h *AgentEngineHandler) bindQueryRequest(c *gin.Context) (agentengine.Query
 				if req.Prompt == "" {
 					if nested.Prompt != "" {
 						req.Prompt = nested.Prompt
+					} else if nested.Query != "" {
+						req.Prompt = nested.Query
 					} else if nested.Message != "" {
 						req.Prompt = nested.Message
 					}
@@ -109,8 +125,10 @@ func (h *AgentEngineHandler) Query(c *gin.Context) {
 		return
 	}
 
+	ctx := h.requestContext(c)
+
 	if h.modelArmor != nil {
-		sanitizedPrompt, err := h.modelArmor.InspectPrompt(c.Request.Context(), req.Prompt)
+		sanitizedPrompt, err := h.modelArmor.InspectPrompt(ctx, req.Prompt)
 		if err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"detail": err.Error()})
 			return
@@ -118,14 +136,14 @@ func (h *AgentEngineHandler) Query(c *gin.Context) {
 		req.Prompt = sanitizedPrompt
 	}
 
-	res, err := h.client.Query(c.Request.Context(), req)
+	res, err := h.client.Query(ctx, req)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"detail": err.Error()})
 		return
 	}
 
 	if h.modelArmor != nil && res != nil {
-		sanitizedOutput, _ := h.modelArmor.InspectOutput(c.Request.Context(), res.Response)
+		sanitizedOutput, _ := h.modelArmor.InspectOutput(ctx, res.Response)
 		res.Response = sanitizedOutput
 	}
 
@@ -139,8 +157,10 @@ func (h *AgentEngineHandler) Stream(c *gin.Context) {
 		return
 	}
 
+	ctx := h.requestContext(c)
+
 	if h.modelArmor != nil {
-		sanitizedPrompt, err := h.modelArmor.InspectPrompt(c.Request.Context(), req.Prompt)
+		sanitizedPrompt, err := h.modelArmor.InspectPrompt(ctx, req.Prompt)
 		if err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"detail": err.Error()})
 			return
@@ -153,7 +173,7 @@ func (h *AgentEngineHandler) Stream(c *gin.Context) {
 	c.Header("Connection", "keep-alive")
 	c.Header("Transfer-Encoding", "chunked")
 
-	updates, errChan := h.client.StreamQuery(c.Request.Context(), req)
+	updates, errChan := h.client.StreamQuery(ctx, req)
 
 	c.Stream(func(w io.Writer) bool {
 		select {
@@ -163,28 +183,33 @@ func (h *AgentEngineHandler) Stream(c *gin.Context) {
 			}
 			if h.modelArmor != nil {
 				if update.Message != "" {
-					update.Message, _ = h.modelArmor.InspectOutput(c.Request.Context(), update.Message)
+					update.Message, _ = h.modelArmor.InspectOutput(ctx, update.Message)
 				}
 				if update.Result != nil && update.Result.Response != "" {
-					update.Result.Response, _ = h.modelArmor.InspectOutput(c.Request.Context(), update.Result.Response)
+					update.Result.Response, _ = h.modelArmor.InspectOutput(ctx, update.Result.Response)
 				}
 			}
 			bytesData, _ := json.Marshal(update)
 			fmt.Fprintf(w, "data: %s\n\n", string(bytesData))
 			return true
-		case err := <-errChan:
+		case err, ok := <-errChan:
+			if !ok {
+				errChan = nil
+				return true
+			}
 			if err != nil {
 				fmt.Fprintf(w, "event: error\ndata: %s\n\n", err.Error())
 			}
 			return false
-		case <-c.Request.Context().Done():
+		case <-ctx.Done():
 			return false
 		}
 	})
 }
 
 func (h *AgentEngineHandler) GetAgentCard(c *gin.Context) {
-	card, err := h.client.GetAgentCard(c.Request.Context())
+	ctx := h.requestContext(c)
+	card, err := h.client.GetAgentCard(ctx)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"detail": err.Error()})
 		return
@@ -203,12 +228,19 @@ func (h *AgentEngineHandler) Evaluate(c *gin.Context) {
 		return
 	}
 
+	ctx := h.requestContext(c)
+
 	if h.modelArmor != nil {
-		req.Question, _ = h.modelArmor.InspectPrompt(c.Request.Context(), req.Question)
-		req.GeneratedAnswer, _ = h.modelArmor.InspectOutput(c.Request.Context(), req.GeneratedAnswer)
+		sanitizedQuestion, err := h.modelArmor.InspectPrompt(ctx, req.Question)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"detail": err.Error()})
+			return
+		}
+		req.Question = sanitizedQuestion
+		req.GeneratedAnswer, _ = h.modelArmor.InspectOutput(ctx, req.GeneratedAnswer)
 	}
 
-	eval, err := h.client.EvaluateResponse(c.Request.Context(), req.Question, req.GeneratedAnswer, req.GroundTruth)
+	eval, err := h.client.EvaluateResponse(ctx, req.Question, req.GeneratedAnswer, req.GroundTruth)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"detail": err.Error()})
 		return

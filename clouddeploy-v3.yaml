@@ -4,6 +4,11 @@ metadata:
   name: conductor-v3-pipeline
   labels:
     app: conductor-v3
+    functional-type: agent
+  annotations:
+    run.googleapis.com/functional-type: agent
+    run.googleapis.com/identity-type: agent-identity
+    run.googleapis.com/identity-certificate-enabled: "true"
 description: Enterprise Dev2Prod Delivery Pipeline for Analyst Response Agent (Conductor v3 - Go Edition)
 serialPipeline:
   stages:
@@ -40,6 +45,11 @@ metadata:
   labels:
     env: dev
     app: conductor-v3
+    functional-type: agent
+  annotations:
+    run.googleapis.com/functional-type: agent
+    run.googleapis.com/identity-type: agent-identity
+    run.googleapis.com/identity-certificate-enabled: "true"
 description: Development Environment (Cloud Run - us-central1)
 run:
   location: projects/riccardo-blog-test-v1/locations/us-central1
@@ -51,6 +61,7 @@ deployParameters:
   apphub-description: "Dev environment for Go serverless multi-agent platform"
   ENVIRONMENT: "development"
   AGENT_DISPLAY_NAME: "The Conductor v3 (Dev)"
+  AGENT_ENGINE_ENDPOINT_URL: "https://conductor-gateway-105792947502.us-central1.rep.cloud.google.com"
 executionConfigs:
   - usages:
       - RENDER
@@ -68,6 +79,11 @@ metadata:
   labels:
     env: staging
     app: conductor-v3
+    functional-type: agent
+  annotations:
+    run.googleapis.com/functional-type: agent
+    run.googleapis.com/identity-type: agent-identity
+    run.googleapis.com/identity-certificate-enabled: "true"
 description: Staging Pre-Production Environment (Cloud Run - us-central1)
 run:
   location: projects/riccardo-blog-test-v1/locations/us-central1
@@ -79,6 +95,7 @@ deployParameters:
   apphub-description: "Staging pre-production environment for Go serverless multi-agent platform"
   ENVIRONMENT: "staging"
   AGENT_DISPLAY_NAME: "The Conductor v3 (Staging)"
+  AGENT_ENGINE_ENDPOINT_URL: "https://conductor-gateway-105792947502.us-central1.rep.cloud.google.com"
 executionConfigs:
   - usages:
       - RENDER
@@ -96,6 +113,11 @@ metadata:
   labels:
     env: prod
     app: conductor-v3
+    functional-type: agent
+  annotations:
+    run.googleapis.com/functional-type: agent
+    run.googleapis.com/identity-type: agent-identity
+    run.googleapis.com/identity-certificate-enabled: "true"
 description: Production Environment with Approval Gate and Canary Deployment (Cloud Run - us-central1)
 requireApproval: true
 run:
@@ -108,6 +130,7 @@ deployParameters:
   apphub-description: "Production environment for Go serverless multi-agent platform"
   ENVIRONMENT: "production"
   AGENT_DISPLAY_NAME: "The Conductor v3 (Production)"
+  AGENT_ENGINE_ENDPOINT_URL: "https://conductor-gateway-105792947502.us-central1.rep.cloud.google.com"
 executionConfigs:
   - usages:
       - RENDER

@@ -1,5 +1,5 @@
 steps:
-  # Step 1: Pre-pull Base Nginx Alpine Image with Retries
+  # Step 1: Pre-pull Base Debian Builder (Flutter 3.50.2 / Dart 3.14.2) and Nginx Alpine Images with Retries
   - name: 'gcr.io/cloud-builders/docker'
     id: 'pull-base-image'
     entrypoint: 'bash'
@@ -7,6 +7,9 @@ steps:
       - '-c'
       - |
         set -euo pipefail
+        for i in 1 2 3; do
+          docker pull debian:bookworm-slim && break || sleep 5
+        done
         for i in 1 2 3; do
           docker pull nginx:1.27-alpine-slim && break || sleep 5
         done

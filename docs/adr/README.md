@@ -17,6 +17,11 @@ This directory maintains the formal Architectural Decision Records (ADRs) govern
 | [**ADR-20260902-06**](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/docs/adr/ADR-20260902-06-vertex-agent-engine-lifecycle-and-in-place-updates.md) | 2026-09-02 | **Vertex AI Agent Engine Lifecycle & In-Place Updates** | Accepted | Strict 1:1 tier mapping, removal of orphaned instances, and mandatory in-place updates via Skaffold. |
 | [**ADR-20260902-07**](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/docs/adr/ADR-20260902-07-three-tier-environment-strategy-and-canary-evaluation.md) | 2026-09-02 | **Retention of Dev Tier & Production Canary Evaluation** | Accepted | Dedicated Dev pairing for Flutter Web frontend, Staging operational gate, and live semantic evaluation in Production Canaries. |
 | [**ADR-20260903-08**](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/docs/adr/ADR-20260903-08-production-canary-agent-evaluation.md) | 2026-09-03 | **Production Canary Agent Evaluation** | Accepted | Embed evaluation in canary verify phases, custom deterministic scorers, Vertex AI Experiments tracking, and automated rollback gates. |
+| [**ADR-20260903-09**](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/docs/adr/ADR-20260903-09-binary-authorization-cloud-run-provenance.md) | 2026-09-03 | **Binary Authorization for Cloud Run Build Provenance** | Accepted | Built-by-cloud-build platform and project policies, SLSA Level 3 provenance verification, breakglass procedures, and admission gating. |
+| [**ADR-20260908-10**](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/docs/adr/ADR-20260908-10-cloud-run-functional-type-agent-and-identity.md) | 2026-09-08 | **Cloud Run Functional Type Declaration & Agent Identity** | Accepted | Top-level agent classification on Cloud Run, automated central Agent Registry discovery, and system-managed SPIFFE identities. |
+| [**ADR-20260908-11**](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/docs/adr/ADR-20260908-11-cloud-workstations-sovereign-git-delivery-and-developer-connect.md) | 2026-09-08 | **Cloud Workstations Sovereign Git Delivery & Developer Connect Pattern** | Accepted | Local workstation staging, elimination of personal Git credentials, Developer Connect mediation, and selective Cloud NAT exception governance. |
+| [**ADR-20260909-12**](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/docs/adr/ADR-20260909-12-deterministic-presenter-inception-and-fail-safe-demonstration-architecture.md) | 2026-09-09 | **Deterministic Presenter Inception & Fail-Safe Demonstration Architecture** | Accepted | 3-surface executive narrative, three-tier inception model, CDP browser automation, live GCP pipeline coordination, and presenter guided rehearsal. |
+| [**ADR-20261210-13**](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/docs/adr/ADR-20261210-13-a2ui-v1-gemini4-model-router-and-toolchain-modernization.md) | 2026-12-10 | **A2UI 1.0 Unification, Gemini 4 Model Router, Security Hardening, and Toolchain Modernization** | Accepted | Centralized 15-role Gemini 4 `ModelRouter` (`standard` vs. `long_ga_only`), unified A2UI 1.0 and A2A JSON-RPC contracts, Cloud IAP / HMAC-SHA256 hardening, Go `1.27.5` and SHA-256 Flutter `3.50.2` / Dart `3.14.2` upgrades, and live production verification. |
 
 ---
 
@@ -24,3 +29,14 @@ This directory maintains the formal Architectural Decision Records (ADRs) govern
 
 * [**ADR-01 Hybrid Architecture Diagram**](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/docs/adr_20260829_01_arch.jpg)
 * [**ADR-04 Core Distinction Gateway Diagram**](file:///usr/local/google/home/averyn/agentdemos/rficonductorv2/docs/core_distinction_arch.jpg)
+
+---
+
+## Appendix: Change log
+
+| Date | ADR / commit | Summary of changes |
+| :--- | :--- | :--- |
+| **2026-12-10** | `ADR-20261210-13` (`9f27282`..`0c2d45a`) | Added ADR-13 documenting unified A2UI 1.0 + A2A contracts, the 15-role Gemini 4 `ModelRouter`, fail-closed security hardening, Go `1.27.5` / Flutter `3.50.2` / Dart `3.14.2` upgrades, and live production rollout verification. |
+| **2026-09-09** | `ADR-20260909-12` (`ab23444`) | Added deterministic presenter inception and fail-safe demonstration architecture. |
+| **2026-09-08** | `ADR-20260908-10`, `ADR-20260908-11` (`a4dbd46`) | Added Cloud Run agent functional type, SPIFFE identity, and Cloud Workstations Developer Connect Git delivery records. |
+| **2026-08-29 – 2026-09-03** | `ADR-20260829-01`..`ADR-20260903-09` | Established Conductor v3 hybrid Go/Python topology, Cloud Deploy verification, Syft SBOMs, Go ADK Agent Engine migration, canary agent evaluation, and Binary Authorization provenance. |

@@ -7,10 +7,8 @@ from decimal import Decimal
 from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from google.api_core import exceptions as gcp_exceptions
-import vertexai
-from vertexai.generative_models import GenerativeModel, GenerationConfig
 from app.core.config import settings
+from app.core.model_router import AgentRole, ModelRouter
 from app.core.observability import tracer, log_structured_event
 from app.models.core_models import Product
 from app.schemas.inclusion_schemas import ParsedRfiCriteria, InclusionEvaluationMatrix
@@ -44,20 +42,16 @@ class InclusionAnalyzer:
     Now refactored to delegate sub-tasks to specialized Phase 1 Sub-Agents.
     """
 
-    def __init__(self, db_session: AsyncSession, model_name: str = settings.VERTEX_AI_MODEL) -> None:
+    DEFAULT_MODEL: str = ModelRouter.resolve(AgentRole.CRITERIA_EXTRACTION).model_id
+
+    def __init__(self, db_session: AsyncSession, model_name: str | None = None) -> None:
         self.db = db_session
-        self.model_name = model_name
-        self._vertex_initialized = False
+        self.model_name = model_name or ModelRouter.resolve(AgentRole.CRITERIA_EXTRACTION).model_id
         self.criteria_subagent = CriteriaExtractionSubAgent(model_name=model_name)
 
     def _init_vertex(self) -> None:
-        """Lazily initialize Vertex AI SDK."""
-        if not self._vertex_initialized:
-            try:
-                vertexai.init(project=settings.VERTEX_AI_PROJECT)
-                self._vertex_initialized = True
-            except Exception as e:
-                logger.warning(f"Could not initialize Vertex AI SDK (likely local mock environment): {e}")
+        """Retained as a no-op hook for backward compatibility with legacy callers."""
+        return None
 
     async def parse_rfi_criteria(self, raw_rfi_text: str, max_retries: int = 3) -> ParsedRfiCriteria:
         """
@@ -139,14 +133,14 @@ class InclusionAnalyzer:
             product_feature_map = {
                 "Gemini Code Assist Enterprise (Standard GA)": [
                     "Multi-file AI code generation", "Context-aware repository chatting", "Local RAG indexing",
-                    "Automated test generation", "IDE extension", "Native security scanning integration"
+                    "Automated test generation", "IDE extension", "Built-in security scanning integration"
                 ],
                 "Antigravity 2.0 (Standard GA)": [
                     "Agentic workflow orchestration", "Autonomous multi-turn task resolution", "Enterprise coding agent intelligence",
                     "Multi-file AI code generation", "Automated test generation"
                 ],
                 "Antigravity IDE (Standard GA)": [
-                    "Deep native IDE integration", "Agent-driven refactoring", "Real-time context streaming",
+                    "Deep built-in IDE integration", "Agent-driven refactoring", "Real-time context streaming",
                     "Continuous changelog feature velocity", "Multi-file AI code generation"
                 ],
                 "Artifact Registry (Standard GA)": [

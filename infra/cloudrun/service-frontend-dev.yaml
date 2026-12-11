@@ -10,6 +10,13 @@ metadata:
   annotations:
     run.googleapis.com/ingress: all
     run.googleapis.com/launch-stage: GA
+    run.googleapis.com/binary-authorization: default
+    run.googleapis.com/functional-type: agent
+    run.googleapis.com/identity-type: agent-identity
+    run.googleapis.com/identity-certificate-enabled: "true"
+    apphub.cloud.google.com/functional-type: agent
+    apphub.cloud.google.com/display-name: The Conductor v3 - Frontend (Dev)
+    apphub.cloud.google.com/description: Web frontend tier for Conductor v3 analyst response platform
 spec:
   template:
     metadata:
@@ -19,6 +26,9 @@ spec:
         tier: frontend
       annotations:
         run.googleapis.com/client.name: cloud-deploy
+        run.googleapis.com/functional-type: agent
+        run.googleapis.com/identity-type: agent-identity
+        run.googleapis.com/identity-certificate-enabled: "true"
         run.googleapis.com/cpu-throttling: "true"
         run.googleapis.com/startup-cpu-boost: "true"
         autoscaling.knative.dev/minScale: "0"

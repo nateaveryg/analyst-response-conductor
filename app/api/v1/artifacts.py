@@ -133,7 +133,8 @@ async def get_artifact(
 async def update_artifact(
     artifact_id: uuid.UUID,
     payload: SavedArtifactUpdate,
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    current_user: str = Depends(get_current_user_email),
 ) -> SavedArtifactRead:
     """
     Updates fields (title, summary, content, or metadata_json) of an existing saved artifact.
@@ -142,6 +143,15 @@ async def update_artifact(
     artifact = await service.get_artifact(artifact_id)
     if not artifact:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Artifact [{artifact_id}] not found")
+
+    if artifact.workspace_id:
+        ws_service = WorkspaceService(db_session=db)
+        ws = await ws_service.get_workspace(artifact.workspace_id, current_user_email=current_user)
+        if ws and not getattr(ws, "can_edit", True):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Enterprise Read-Only Policy: You cannot modify session artifacts in a read-only workspace."
+            )
 
     if payload.title is not None:
         artifact.title = payload.title
@@ -177,12 +187,26 @@ async def update_artifact(
 )
 async def delete_artifact(
     artifact_id: uuid.UUID,
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    current_user: str = Depends(get_current_user_email),
 ) -> None:
     """
     Deletes a saved artifact from storage.
     """
     service = ArtifactService(db_session=db)
+    artifact = await service.get_artifact(artifact_id)
+    if not artifact:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Artifact [{artifact_id}] not found")
+
+    if artifact.workspace_id:
+        ws_service = WorkspaceService(db_session=db)
+        ws = await ws_service.get_workspace(artifact.workspace_id, current_user_email=current_user)
+        if ws and not getattr(ws, "can_edit", True):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Enterprise Read-Only Policy: You cannot delete session artifacts from a read-only workspace."
+            )
+
     success = await service.delete_artifact(artifact_id)
     if not success:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Artifact [{artifact_id}] not found")

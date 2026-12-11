@@ -1,5 +1,5 @@
-import 'package:flutter/material.dart';
-import 'package:flutter_markdown/flutter_markdown.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import '../models/a2ui_surface.dart';
 
 class A2UICardRenderer extends StatefulWidget {
@@ -8,11 +8,11 @@ class A2UICardRenderer extends StatefulWidget {
   final bool isReadOnly;
 
   const A2UICardRenderer({
-    Key? key,
+    super.key,
     required this.card,
     required this.onActionTriggered,
     this.isReadOnly = false,
-  }) : super(key: key);
+  });
 
   @override
   State<A2UICardRenderer> createState() => _A2UICardRendererState();
@@ -54,7 +54,7 @@ class _A2UICardRendererState extends State<A2UICardRenderer> {
       margin: const EdgeInsets.symmetric(vertical: 8.0, horizontal: 4.0),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: Colors.grey.withOpacity(0.2)),
+        side: BorderSide(color: Colors.grey.withValues(alpha: 0.2)),
       ),
       child: Padding(
         padding: const EdgeInsets.all(20.0),
@@ -69,12 +69,12 @@ class _A2UICardRendererState extends State<A2UICardRenderer> {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF1A73E8).withOpacity(0.1),
+                    color: const Color(0xFF1A73E8).withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: const Color(0xFF1A73E8).withOpacity(0.3)),
+                    border: Border.all(color: const Color(0xFF1A73E8).withValues(alpha: 0.3)),
                   ),
                   child: Text(
-                    'Phase ${widget.card.phase}',
+                    'Phase ${widget.card.phase} • A2UI ${widget.card.protocolVersion}${widget.card.activeModel != null ? ' • ${widget.card.activeModel}' : ''}',
                     style: const TextStyle(
                       color: Color(0xFF1A73E8),
                       fontSize: 11,
@@ -115,15 +115,49 @@ class _A2UICardRendererState extends State<A2UICardRenderer> {
               MarkdownBody(
                 data: widget.card.markdownContent!,
                 selectable: true,
-                styleSheet: MarkdownStyleSheet.fromTheme(theme).copyWith(
+                styleSheet: MarkdownStyleSheet(
                   p: theme.textTheme.bodyMedium?.copyWith(height: 1.5),
                   h3: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold, color: const Color(0xFF1A73E8)),
-                  tableBorder: TableBorder.all(color: Colors.grey.withOpacity(0.3), width: 1),
+                  tableBorder: TableBorder.all(color: Colors.grey.withValues(alpha: 0.3), width: 1),
                   tableHead: const TextStyle(fontWeight: FontWeight.bold, backgroundColor: Color(0xFFF1F3F4)),
                   tableBody: const TextStyle(fontSize: 13),
                 ),
               ),
               const SizedBox(height: 16),
+            ],
+
+            // Structured A2UI 1.0 Tables
+            if (widget.card.tables.isNotEmpty) ...[
+              ...widget.card.tables.map((tbl) {
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 14.0),
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: DataTable(
+                      headingRowColor: WidgetStateProperty.all(const Color(0xFFF1F5F9)),
+                      border: TableBorder.all(color: Colors.grey.withValues(alpha: 0.25)),
+                      columns: tbl.headers
+                          .map((h) => DataColumn(
+                                label: Text(
+                                  h,
+                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                                ),
+                              ))
+                          .toList(),
+                      rows: tbl.rows
+                          .where((r) => r.length == tbl.headers.length)
+                          .map((r) => DataRow(
+                                cells: r
+                                    .map((cell) => DataCell(
+                                          Text(cell, style: const TextStyle(fontSize: 12)),
+                                        ))
+                                    .toList(),
+                              ))
+                          .toList(),
+                    ),
+                  ),
+                );
+              }),
             ],
 
             // Input Fields Form
@@ -141,7 +175,7 @@ class _A2UICardRendererState extends State<A2UICardRenderer> {
                       const SizedBox(height: 6),
                       if (field.type == 'select' && field.options != null)
                         DropdownButtonFormField<String>(
-                          value: _formData[field.id]?.toString(),
+                          initialValue: _formData[field.id]?.toString(),
                           decoration: InputDecoration(
                             border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
                             contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -181,7 +215,7 @@ class _A2UICardRendererState extends State<A2UICardRenderer> {
                     ],
                   ),
                 );
-              }).toList(),
+              }),
               const SizedBox(height: 8),
             ],
 

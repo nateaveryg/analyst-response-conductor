@@ -1,14 +1,14 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class JourneyStepper extends StatelessWidget {
   final int currentPhase;
   final Function(int phase) onPhaseSelected;
 
   const JourneyStepper({
-    Key? key,
+    super.key,
     required this.currentPhase,
     required this.onPhaseSelected,
-  }) : super(key: key);
+  });
 
   static const List<Map<String, String>> phases = [
     {'title': 'Phase 1: Criteria Intake', 'desc': 'Criteria & Go/No-Go'},
@@ -29,7 +29,7 @@ class JourneyStepper extends StatelessWidget {
       decoration: BoxDecoration(
         color: Theme.of(context).cardColor,
         border: Border(
-          bottom: BorderSide(color: Colors.grey.withOpacity(0.2)),
+          bottom: BorderSide(color: Colors.grey.withValues(alpha: 0.2)),
         ),
       ),
       child: Column(
@@ -63,7 +63,7 @@ class JourneyStepper extends StatelessWidget {
             borderRadius: BorderRadius.circular(4),
             child: LinearProgressIndicator(
               value: progress,
-              backgroundColor: Colors.grey.withOpacity(0.15),
+              backgroundColor: Colors.grey.withValues(alpha: 0.15),
               valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF1A73E8)),
               minHeight: 6,
             ),
@@ -78,7 +78,7 @@ class JourneyStepper extends StatelessWidget {
                 final isCurrent = phaseNum == currentPhase;
 
                 Color bgColor = Colors.transparent;
-                Color borderColor = Colors.grey.withOpacity(0.3);
+                Color borderColor = Colors.grey.withValues(alpha: 0.3);
                 Color textColor = Colors.grey.shade700;
 
                 if (isCurrent) {

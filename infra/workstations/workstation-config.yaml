@@ -1,0 +1,47 @@
+# Cloud Workstations Configuration for Conductor v3 & Antigravity
+# Designed for 40,000 developer scale, C/C++ & Go indexing, and 3GPP telecom compliance.
+apiVersion: workstations.cloud.google.com/v1
+kind: WorkstationConfig
+metadata:
+  name: conductor-v3-dev-workstation
+  labels:
+    app: conductor-v3
+    team: developer-experience
+    capability: antigravity-accelerated
+spec:
+  idleTimeout: "7200s"       # 2-hour idle hibernation
+  runningTimeout: "43200s"   # 12-hour session boundary
+  host:
+    gceInstance:
+      machineType: "e2-standard-16"
+      bootDiskSizeGb: 200
+      disablePublicIpAddresses: true
+      shieldedInstanceConfig:
+        enableSecureBoot: true
+        enableVtpm: true
+        enableIntegrityMonitoring: true
+      serviceAccount: "105792947502-compute@developer.gserviceaccount.com"
+      tags:
+        - "workstation"
+        - "antigravity"
+        - "telecom-dev"
+  container:
+    image: "us-central1-docker.pkg.dev/riccardo-blog-test-v1/conductor-repo/dev-workstation:latest"
+    env:
+      ANTIGRAVITY_ENABLED: "true"
+      ANTIGRAVITY_INDEXING_THREADS: "16"
+      ANTIGRAVITY_MAX_FILE_SIZE_MB: "100"
+      SOVEREIGN_TELECOM_MODE: "3GPP_RELEASE_18"
+      GO_VERSION: "1.27.5"
+      PYTHON_VERSION: "3.11"
+      GOPATH: "/home/user/go"
+      CLOUDSDK_CORE_PROJECT: "riccardo-blog-test-v1"
+  persistentDirectories:
+    - gcePd:
+        sizeGb: 250
+        fsType: "ext4"
+        diskType: "pd-ssd"
+        reclaimPolicy: "RETAIN"
+      mountPath: "/home/user"
+  encryptionKey:
+    kmsKey: "projects/riccardo-blog-test-v1/locations/us-central1/keyRings/binauthz/cryptoKeys/workstation-cmek"

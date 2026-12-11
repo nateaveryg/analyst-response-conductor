@@ -60,9 +60,14 @@ class TestConductorV3FlutterClientVerification(unittest.TestCase):
 
         with open(pubspec, "r", encoding="utf-8") as f:
             content = f.read()
-            self.assertIn("pluto_grid", content)
-            self.assertIn("flutter_riverpod", content)
-            self.assertIn("flutter_markdown", content)
+            self.assertIn('sdk: "^3.14.2"', content)
+            self.assertIn('flutter: ">=3.50.2"', content)
+            self.assertIn("material_ui: ^1.13.0", content)
+            self.assertIn("pluto_grid: ^8.1.0", content)
+            self.assertIn("flutter_riverpod: ^3.5.0", content)
+            self.assertIn("flutter_markdown_plus: ^1.1.0", content)
+            self.assertIn("google_fonts: ^9.0.0", content)
+            self.assertIn("flutter_lints: ^6.0.0", content)
             self.assertIn("3.3.1", content)
 
         version_json_path = os.path.join(FRONTEND_DIR, "build", "web", "version.json")

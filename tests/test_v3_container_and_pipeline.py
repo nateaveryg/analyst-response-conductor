@@ -32,7 +32,7 @@ class TestConductorV3ContainerAndPipeline(unittest.TestCase):
             content = f.read()
 
         # Stage 2: Go Builder
-        self.assertIn("FROM golang:", content)
+        self.assertIn("FROM golang:1.27.5-bookworm", content)
         self.assertTrue(
             "AS go-builder" in content or "AS builder" in content,
             "Dockerfile.v3 must define a Go builder stage",
@@ -71,6 +71,7 @@ class TestConductorV3ContainerAndPipeline(unittest.TestCase):
         self.assertTrue(os.path.exists(be_dockerfile), "backend/Dockerfile must exist")
         with open(be_dockerfile, "r", encoding="utf-8") as f:
             be_content = f.read()
+        self.assertIn("FROM golang:1.27.5-bookworm", be_content)
         self.assertIn("ENV SERVICE_VERSION=3.3.2", be_content)
         self.assertIn("ENV VERIFICATION_MARKER=v3.3.2-verified", be_content)
 
@@ -172,6 +173,7 @@ class TestConductorV3ContainerAndPipeline(unittest.TestCase):
             "apphub-description",
             "ENVIRONMENT",
             "AGENT_DISPLAY_NAME",
+            "AGENT_ENGINE_ENDPOINT_URL",
         }
         expected_target_params = {
             "dev": {
@@ -182,6 +184,7 @@ class TestConductorV3ContainerAndPipeline(unittest.TestCase):
                 "apphub-description": "Dev environment for Go serverless multi-agent platform",
                 "ENVIRONMENT": "development",
                 "AGENT_DISPLAY_NAME": "The Conductor v3 (Dev)",
+                "AGENT_ENGINE_ENDPOINT_URL": "https://conductor-gateway-105792947502.us-central1.rep.cloud.google.com",
             },
             "staging": {
                 "name": "conductor-v3-staging",
@@ -191,6 +194,7 @@ class TestConductorV3ContainerAndPipeline(unittest.TestCase):
                 "apphub-description": "Staging pre-production environment for Go serverless multi-agent platform",
                 "ENVIRONMENT": "staging",
                 "AGENT_DISPLAY_NAME": "The Conductor v3 (Staging)",
+                "AGENT_ENGINE_ENDPOINT_URL": "https://conductor-gateway-105792947502.us-central1.rep.cloud.google.com",
             },
             "prod": {
                 "name": "conductor-v3-prod",
@@ -200,6 +204,7 @@ class TestConductorV3ContainerAndPipeline(unittest.TestCase):
                 "apphub-description": "Production environment for Go serverless multi-agent platform",
                 "ENVIRONMENT": "production",
                 "AGENT_DISPLAY_NAME": "The Conductor v3 (Production)",
+                "AGENT_ENGINE_ENDPOINT_URL": "https://conductor-gateway-105792947502.us-central1.rep.cloud.google.com",
             },
         }
         for target in targets:

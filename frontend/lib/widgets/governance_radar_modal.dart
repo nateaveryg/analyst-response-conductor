@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../models/governance.dart';
 
 class GovernanceRadarModal extends StatelessWidget {
@@ -8,12 +8,12 @@ class GovernanceRadarModal extends StatelessWidget {
   final bool isReadOnly;
 
   const GovernanceRadarModal({
-    Key? key,
+    super.key,
     required this.report,
     required this.onSignWaiver,
     required this.onExportAuditBundle,
     this.isReadOnly = false,
-  }) : super(key: key);
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -33,7 +33,7 @@ class GovernanceRadarModal extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF137333).withOpacity(0.1),
+                    color: const Color(0xFF137333).withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: const Icon(Icons.shield_outlined, color: Color(0xFF137333), size: 24),
@@ -108,7 +108,7 @@ class GovernanceRadarModal extends StatelessWidget {
                   ? Container(
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        color: Colors.grey.withOpacity(0.05),
+                        color: Colors.grey.withValues(alpha: 0.05),
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: const Text('No active deficit waivers for this workspace. 100% Floor Compliant.'),
@@ -124,9 +124,9 @@ class GovernanceRadarModal extends StatelessWidget {
                           margin: const EdgeInsets.only(bottom: 12),
                           padding: const EdgeInsets.all(16),
                           decoration: BoxDecoration(
-                            color: Colors.grey.withOpacity(0.04),
+                            color: Colors.grey.withValues(alpha: 0.04),
                             borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: Colors.grey.withOpacity(0.2)),
+                            border: Border.all(color: Colors.grey.withValues(alpha: 0.2)),
                           ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -231,9 +231,9 @@ class GovernanceRadarModal extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: color.withOpacity(0.08),
+          color: color.withValues(alpha: 0.08),
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: color.withOpacity(0.2)),
+          border: Border.all(color: color.withValues(alpha: 0.2)),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -250,7 +250,7 @@ class GovernanceRadarModal extends StatelessWidget {
             Text(title, style: const TextStyle(fontSize: 11, color: Colors.grey)),
             if (subtitle != null) ...[
               const SizedBox(height: 2),
-              Text(subtitle, style: TextStyle(fontSize: 10, color: color.withOpacity(0.8))),
+              Text(subtitle, style: TextStyle(fontSize: 10, color: color.withValues(alpha: 0.8))),
             ],
           ],
         ),

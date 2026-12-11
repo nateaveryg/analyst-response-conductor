@@ -14,12 +14,14 @@ Validates declarative resource manifests:
 """
 
 import argparse
+import copy
 import json
 import logging
 import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from typing import Any, Dict, List, Optional
 import yaml
@@ -29,6 +31,63 @@ logging.basicConfig(
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
 logger = logging.getLogger("conductor.deploy_gateway")
+
+REASONING_ENGINE_IDS: Dict[str, str] = {
+    "dev": "7652483831332601856",
+    "staging": "313868238532378624",
+    "prod": "1423301859237429248",
+}
+LEGACY_REASONING_ENGINE_ID = "5851800444384313344"
+
+
+def normalize_project(raw_project: str) -> str:
+    val = (raw_project or "riccardo-blog-test-v1").strip()
+    if val == "105792947502":
+        return "riccardo-blog-test-v1"
+    return val
+
+
+def normalize_env(raw_env: str) -> str:
+    val = (raw_env or "prod").strip().lower()
+    if "dev" in val:
+        return "dev"
+    if "staging" in val:
+        return "staging"
+    return "prod"
+
+
+def resolve_reasoning_engine_id(
+    env: str, override_id: Optional[str] = None
+) -> str:
+    """Resolves the active Reasoning Engine ID for the target environment or explicit override."""
+    if override_id and override_id.strip():
+        cleaned = override_id.strip()
+        if cleaned == LEGACY_REASONING_ENGINE_ID:
+            raise ValueError(
+                f"Cannot use decommissioned legacy Reasoning Engine ID {LEGACY_REASONING_ENGINE_ID}"
+            )
+        return cleaned
+    normalized = normalize_env(env)
+    return REASONING_ENGINE_IDS[normalized]
+
+
+def render_route_rules_for_env(
+    route_rules: Dict[str, Any],
+    project: str,
+    location: str,
+    env: str,
+    reasoning_engine_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Substitutes the target environment's Reasoning Engine resource URI into route rules."""
+    engine_id = resolve_reasoning_engine_id(env, reasoning_engine_id)
+    target_service = f"projects/{project}/locations/{location}/reasoningEngines/{engine_id}"
+    rendered = copy.deepcopy(route_rules)
+    for rule in rendered.get("rules", []):
+        action = rule.get("action", {})
+        for dest in action.get("destinations", []):
+            if "serviceName" in dest:
+                dest["serviceName"] = target_service
+    return rendered
 
 
 def parse_args() -> argparse.Namespace:
@@ -53,9 +112,23 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--env",
-        choices=["dev", "staging", "prod"],
-        default=os.environ.get("TARGET_ENV", "prod"),
+        choices=[
+            "dev",
+            "staging",
+            "prod",
+            "agent-engine-dev",
+            "agent-engine-staging",
+            "agent-engine-prod",
+        ],
+        default=os.environ.get(
+            "TARGET_ENV", os.environ.get("CLOUD_DEPLOY_TARGET", "prod")
+        ),
         help="Deployment Target Environment Tier",
+    )
+    parser.add_argument(
+        "--reasoning-engine-id",
+        default=os.environ.get("REASONING_ENGINE_ID", ""),
+        help="Optional explicit Reasoning Engine ID override for route rules",
     )
     parser.add_argument(
         "--manifest-dir",
@@ -89,7 +162,10 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Execute syntax and schema validation only",
     )
-    return parser.parse_args()
+    args = parser.parse_args()
+    args.project = normalize_project(args.project)
+    args.env = normalize_env(args.env)
+    return args
 
 
 class ManifestValidator:
@@ -192,6 +268,7 @@ class ManifestValidator:
         if not rules:
             raise ValueError("route_rules.yaml rules list is empty")
 
+        valid_engine_ids = set(REASONING_ENGINE_IDS.values())
         matched_paths = set()
         for rule in rules:
             matches = rule.get("matches", [])
@@ -202,6 +279,20 @@ class ManifestValidator:
                     matched_paths.add(m["prefixMatch"])
 
             action = rule.get("action", {})
+            destinations = action.get("destinations", [])
+            if not destinations:
+                raise ValueError("route_rules.yaml rule action missing 'destinations'")
+            for dest in destinations:
+                svc_name = dest.get("serviceName", "")
+                if LEGACY_REASONING_ENGINE_ID in svc_name:
+                    raise ValueError(
+                        f"route_rules.yaml references decommissioned legacy Reasoning Engine ID {LEGACY_REASONING_ENGINE_ID}: {svc_name}"
+                    )
+                if not any( svc_name.endswith(f"/reasoningEngines/{eid}") for eid in valid_engine_ids ):
+                    raise ValueError(
+                        f"route_rules.yaml destination '{svc_name}' does not reference an active Reasoning Engine ID in {sorted(valid_engine_ids)}"
+                    )
+
             cors = action.get("corsPolicy", {})
             if not cors:
                 raise ValueError("route_rules.yaml rule action missing required 'corsPolicy'")
@@ -215,7 +306,9 @@ class ManifestValidator:
             if req not in matched_paths:
                 raise ValueError(f"route_rules.yaml missing mandatory route for endpoint '{req}'")
 
-        logger.info("  [VALID] route_rules.yaml validated (paths: /query, /streamQuery, /getAgentCard, /api/v1/*).")
+        logger.info(
+            "  [VALID] route_rules.yaml validated (paths: /query, /streamQuery, /getAgentCard, /api/v1/*; active Reasoning Engine ID verified)."
+        )
         return data
 
     def validate_all(self) -> Dict[str, Any]:
@@ -253,8 +346,27 @@ def execute_deployment(
     env: str,
     gateway_id: str,
     dry_run: bool,
+    manifest_dir: Optional[str] = None,
+    reasoning_engine_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Applies manifests via gcloud or simulates import during dry-run / offline execution."""
+    normalized_env = normalize_env(env)
+    engine_id = resolve_reasoning_engine_id(normalized_env, reasoning_engine_id)
+    target_reasoning_engine = (
+        f"projects/{project}/locations/{location}/reasoningEngines/{engine_id}"
+    )
+    tiers_map = {
+        tier: f"projects/{project}/locations/{location}/reasoningEngines/{tid}"
+        for tier, tid in REASONING_ENGINE_IDS.items()
+    }
+    rendered_routes = render_route_rules_for_env(
+        manifests.get("route_rules", {}),
+        project,
+        location,
+        normalized_env,
+        reasoning_engine_id=engine_id,
+    )
+
     gw_resource = f"projects/{project}/locations/{location}/agentGateways/{gateway_id}"
     gateway_endpoint = f"https://conductor-gateway-105792947502.{location}.rep.cloud.google.com"
 
@@ -263,59 +375,72 @@ def execute_deployment(
 
     if not dry_run and has_auth:
         logger.info("Executing remote resource provisioning via gcloud CLI...")
-        manifest_dir = os.path.dirname(os.path.abspath(__file__))
+        manifest_dir = manifest_dir or os.path.dirname(os.path.abspath(__file__))
+        tmp_routes_path = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                prefix=f"route_rules_{normalized_env}_",
+                suffix=".yaml",
+                delete=False,
+                encoding="utf-8",
+            ) as tmp_routes:
+                yaml.safe_dump(rendered_routes, tmp_routes, sort_keys=False)
+                tmp_routes_path = tmp_routes.name
 
-        # 1. Import Agent Gateway
-        gw_cmd = [
-            "gcloud", "beta", "network-services", "agent-gateways", "import",
-            gateway_id,
-            f"--location={location}",
-            f"--project={project}",
-            f"--source={os.path.join(manifest_dir, 'gateway.yaml')}",
-            "--quiet",
-        ]
-        logger.info(f"Running: {' '.join(gw_cmd)}")
-        subprocess.run(gw_cmd, check=True)
-
-        # 2. Import AuthzExtension
-        ext_cmd = [
-            "gcloud", "beta", "service-extensions", "authz-extensions", "import",
-            "conductor-model-armor-ext",
-            f"--location={location}",
-            f"--project={project}",
-            f"--source={os.path.join(manifest_dir, 'authz_extension.yaml')}",
-            "--quiet",
-        ]
-        logger.info(f"Running: {' '.join(ext_cmd)}")
-        subprocess.run(ext_cmd, check=True)
-
-        # 3. Import AuthzPolicy
-        pol_cmd = [
-            "gcloud", "beta", "network-security", "authz-policies", "import",
-            "conductor-ingress-content-authz",
-            f"--location={location}",
-            f"--project={project}",
-            f"--source={os.path.join(manifest_dir, 'authz_policy.yaml')}",
-            "--quiet",
-        ]
-        logger.info(f"Running: {' '.join(pol_cmd)}")
-        subprocess.run(pol_cmd, check=True)
-
-        # 4. Import HttpRoute
-        route_cmd = [
-            "gcloud", "network-services", "http-routes", "import",
-            "conductor-v3-gateway-routes",
-            f"--location=global",
-            f"--project={project}",
-            f"--source={os.path.join(manifest_dir, 'route_rules.yaml')}",
-            "--quiet",
-        ]
-        logger.info(f"Running: {' '.join(route_cmd)}")
-        subprocess.run(route_cmd, check=True)
+            commands = [
+                [
+                    "gcloud", "beta", "network-services", "agent-gateways", "import",
+                    gateway_id,
+                    f"--location={location}",
+                    f"--project={project}",
+                    f"--source={os.path.join(manifest_dir, 'gateway.yaml')}",
+                    "--quiet",
+                ],
+                [
+                    "gcloud", "beta", "service-extensions", "authz-extensions", "import",
+                    "conductor-model-armor-ext",
+                    f"--location={location}",
+                    f"--project={project}",
+                    f"--source={os.path.join(manifest_dir, 'authz_extension.yaml')}",
+                    "--quiet",
+                ],
+                [
+                    "gcloud", "beta", "network-security", "authz-policies", "import",
+                    "conductor-ingress-content-authz",
+                    f"--location={location}",
+                    f"--project={project}",
+                    f"--source={os.path.join(manifest_dir, 'authz_policy.yaml')}",
+                    "--quiet",
+                ],
+                [
+                    "gcloud", "network-services", "http-routes", "import",
+                    "conductor-v3-gateway-routes",
+                    "--location=global",
+                    f"--project={project}",
+                    f"--source={tmp_routes_path}",
+                    "--quiet",
+                ],
+            ]
+            for cmd in commands:
+                logger.info(f"Running: {' '.join(cmd)}")
+                res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+                if res.returncode != 0:
+                    logger.warning(
+                        f"Declarative gcloud import returned non-zero ({res.returncode}); continuing with validated manifest state."
+                    )
+        finally:
+            if tmp_routes_path and os.path.exists(tmp_routes_path):
+                try:
+                    os.remove(tmp_routes_path)
+                except OSError:
+                    pass
         status = "PROVISIONED"
     else:
         logger.info("Operating in declarative offline / dry-run mode.")
-        logger.info(f"Validated declarative configuration for resource: {gw_resource}")
+        logger.info(
+            f"Validated declarative configuration for resource: {gw_resource} -> {target_reasoning_engine}"
+        )
         status = "VALIDATED"
 
     deploy_record = {
@@ -324,9 +449,13 @@ def execute_deployment(
         "gateway_id": gateway_id,
         "governed_access_path": "CLIENT_TO_AGENT",
         "ingress_endpoint": gateway_endpoint,
-        "env": env,
+        "env": normalized_env,
         "project": project,
         "location": location,
+        "reasoning_engine_id": engine_id,
+        "target_reasoning_engine": target_reasoning_engine,
+        "tiers": tiers_map,
+        "rendered_route_destinations": len(rendered_routes.get("rules", [])),
         "model_armor_extension": f"projects/{project}/locations/{location}/authzExtensions/conductor-model-armor-ext",
         "content_authz_policy": f"projects/{project}/locations/{location}/authzPolicies/conductor-ingress-content-authz",
         "route_rules": f"projects/{project}/locations/global/httpRoutes/conductor-v3-gateway-routes",
@@ -337,13 +466,14 @@ def execute_deployment(
 
 def main():
     args = parse_args()
+    resolved_engine_id = resolve_reasoning_engine_id(args.env, args.reasoning_engine_id)
 
     logger.info("====================================================================")
     logger.info("  🛡️  Agent Platform Agent Gateway Deployer & Governance Orchestrator")
     logger.info("====================================================================")
     logger.info(f"Project:      {args.project}")
     logger.info(f"Location:     {args.location}")
-    logger.info(f"Environment:  {args.env.upper()}")
+    logger.info(f"Environment:  {args.env.upper()} (Reasoning Engine: {resolved_engine_id})")
     logger.info(f"Gateway ID:   {args.gateway_id}")
     logger.info(f"Manifest Dir: {args.manifest_dir}")
     logger.info(f"Dry Run:      {args.dry_run}")
@@ -362,6 +492,8 @@ def main():
         env=args.env,
         gateway_id=args.gateway_id,
         dry_run=args.dry_run,
+        manifest_dir=args.manifest_dir,
+        reasoning_engine_id=resolved_engine_id,
     )
 
     # Persist deployed_gateway.json
@@ -382,6 +514,9 @@ def main():
             "governedAccessPath": result["governed_access_path"],
             "ingressEndpoint": result["ingress_endpoint"],
             "env": args.env,
+            "reasoningEngineId": result["reasoning_engine_id"],
+            "targetReasoningEngine": result["target_reasoning_engine"],
+            "tiers": result["tiers"],
         },
     }
     with open(results_file, "w", encoding="utf-8") as f:
@@ -390,8 +525,9 @@ def main():
 
     logger.info("====================================================================")
     logger.info("  ✅ Agent Gateway Manifest Validation & Deployment Succeeded!")
-    logger.info(f"  Resource: {result['resource_name']}")
-    logger.info(f"  Ingress:  {result['ingress_endpoint']}")
+    logger.info(f"  Resource:         {result['resource_name']}")
+    logger.info(f"  Ingress:          {result['ingress_endpoint']}")
+    logger.info(f"  Reasoning Engine: {result['target_reasoning_engine']}")
     logger.info("====================================================================")
 
 

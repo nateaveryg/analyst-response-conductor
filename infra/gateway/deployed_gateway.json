@@ -7,8 +7,16 @@
   "env": "prod",
   "project": "riccardo-blog-test-v1",
   "location": "us-central1",
+  "reasoning_engine_id": "1423301859237429248",
+  "target_reasoning_engine": "projects/riccardo-blog-test-v1/locations/us-central1/reasoningEngines/1423301859237429248",
+  "tiers": {
+    "dev": "projects/riccardo-blog-test-v1/locations/us-central1/reasoningEngines/7652483831332601856",
+    "staging": "projects/riccardo-blog-test-v1/locations/us-central1/reasoningEngines/313868238532378624",
+    "prod": "projects/riccardo-blog-test-v1/locations/us-central1/reasoningEngines/1423301859237429248"
+  },
+  "rendered_route_destinations": 5,
   "model_armor_extension": "projects/riccardo-blog-test-v1/locations/us-central1/authzExtensions/conductor-model-armor-ext",
   "content_authz_policy": "projects/riccardo-blog-test-v1/locations/us-central1/authzPolicies/conductor-ingress-content-authz",
   "route_rules": "projects/riccardo-blog-test-v1/locations/global/httpRoutes/conductor-v3-gateway-routes",
-  "deployed_at": "2026-09-03T20:06:22Z"
+  "deployed_at": "2026-10-01T01:30:02Z"
 }

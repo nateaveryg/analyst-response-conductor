@@ -12,6 +12,8 @@ class TimelineEngine:
     backwards from the external analyst submission target date, adjusting for corporate exclusion windows.
     """
 
+    DEFAULT_MODEL: str = "deterministic"
+
     # Standard milestone definitions with offset T in days and assigned operational phase
     MILESTONE_DEFINITIONS = [
         ("External Deadline", 0, "7. Finalize Publication Strategy & Recognize Contributors"),

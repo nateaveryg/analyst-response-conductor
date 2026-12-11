@@ -39,13 +39,23 @@ customActions:
               fi
             done
             ADK_EXTRA_FLAGS=""
+            GATEWAY_ENV="dev"
             if [ "${CLOUD_DEPLOY_TARGET:-dev}" = "dev" ] || [ "${CLOUD_DEPLOY_TARGET:-dev}" = "agent-engine-dev" ]; then
               ADK_EXTRA_FLAGS="--agent_engine_id=7652483831332601856"
+              GATEWAY_ENV="dev"
             elif [ "${CLOUD_DEPLOY_TARGET:-dev}" = "staging" ] || [ "${CLOUD_DEPLOY_TARGET:-dev}" = "agent-engine-staging" ]; then
               ADK_EXTRA_FLAGS="--agent_engine_id=313868238532378624"
+              GATEWAY_ENV="staging"
             elif [ "${CLOUD_DEPLOY_TARGET:-dev}" = "prod" ] || [ "${CLOUD_DEPLOY_TARGET:-dev}" = "agent-engine-prod" ]; then
               ADK_EXTRA_FLAGS="--agent_engine_id=1423301859237429248"
+              GATEWAY_ENV="prod"
             fi
+            python3 ./infra/gateway/deploy_gateway.py \
+              --project="${CLOUD_DEPLOY_PROJECT:-${PROJECT_ID:-riccardo-blog-test-v1}}" \
+              --location="${CLOUD_DEPLOY_LOCATION:-${LOCATION:-us-central1}}" \
+              --env="${GATEWAY_ENV}" \
+              --output-file="/tmp/deployed_gateway.json" \
+              --dry-run
             adk deploy agentengine \
               --project_name="${CLOUD_DEPLOY_PROJECT:-${PROJECT_ID:-riccardo-blog-test-v1}}" \
               --region="${CLOUD_DEPLOY_LOCATION:-${LOCATION:-us-central1}}" \
@@ -77,3 +87,4 @@ verify:
             --project="${CLOUD_DEPLOY_PROJECT:-${PROJECT_ID:-riccardo-blog-test-v1}}" \
             --region="${CLOUD_DEPLOY_LOCATION:-${LOCATION:-us-central1}}" \
             --target="${CLOUD_DEPLOY_TARGET:-dev}"
+          python3 ./infra/gateway/verify_gateway.py

@@ -1,5 +1,5 @@
 # Multi-stage ADK Go Deployer Container for Cloud Deploy Custom Targets
-FROM golang:1.24-bookworm AS builder
+FROM golang:1.27.5-bookworm AS builder
 
 ENV GOTOOLCHAIN=auto
 
@@ -7,6 +7,12 @@ ENV GOTOOLCHAIN=auto
 RUN go install google.golang.org/adk/v2/cmd/adkgo@v2.3.0
 
 FROM gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+
+# Install Python dependencies for Agent Gateway deployment and 7-point verification prober
+RUN apt-get update && apt-get install -y --no-install-recommends python3-pip && rm -rf /var/lib/apt/lists/* && \
+    pip3 install --no-cache-dir --break-system-packages \
+      --extra-index-url https://us-central1-python.pkg.dev/riccardo-blog-test-v1/python-pypi/simple/ \
+      pyyaml requests fastapi uvicorn httpx
 
 # Copy Go toolchain and ADK binary
 COPY --from=builder /usr/local/go /usr/local/go

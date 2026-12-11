@@ -13,3 +13,28 @@ __pycache__/
 htmlcov/
 *.log
 .agents/
+
+# Compiled binaries
+backend/conductor-server
+backend/conductor-server*
+*/conductor-server
+*.exe
+*.o
+*.a
+
+# Build and test artifacts (keep canonical version.json for Dockerfile.frontend)
+/build/
+frontend/build/*
+!frontend/build/web/
+frontend/build/web/*
+!frontend/build/web/version.json
+test_artifacts/
+*.png
+*.jpg
+*.jpeg
+
+# Docs and presentation schematics
+docs/
+gartner_mq_2026_combined_evaluation_report.md
+gartner_mq_2026_evaluation_report.md
+*gartner_mq_*_evaluation_report.md

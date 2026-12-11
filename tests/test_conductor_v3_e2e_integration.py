@@ -61,7 +61,7 @@ class TestConductorV3EndToEndIntegration(unittest.TestCase):
         env["ENVIRONMENT"] = "test"
         env["VERTEX_AI_PROJECT"] = "riccardo-blog-test-v1"
         env["VERTEX_AI_LOCATION"] = "us-central1"
-        env["VERTEX_AI_MODEL"] = "gemini-3.5-flash"
+        env["VERTEX_AI_MODEL"] = "gemini-3.8-flash"
         env["SECURITY_SECRET_KEY"] = "conductor-v3-e2e-test-secret-key-32bytes!!"
 
         cls.server_process = subprocess.Popen(

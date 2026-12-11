@@ -1,4 +1,6 @@
+import logging
 import uuid
+from collections.abc import Callable
 from typing import Any
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -11,7 +13,41 @@ from app.schemas.core_schemas import (
 )
 from app.services.workspace_service import WorkspaceService
 
+logger = logging.getLogger("conductor.api.workspaces")
 router = APIRouter(prefix="/workspaces", tags=["Enterprise Multi-Tenant Workspaces"])
+
+IAP_CERTS_URL = "https://www.gstatic.com/iap/verify/public_key-jwk"
+
+# Injectable verifier hook for hermetic offline testing of cryptographic IAP JWT checks
+_IAP_JWT_VERIFIER: Callable[[str, str | None], dict[str, Any]] | None = None
+
+
+def set_iap_jwt_verifier(verifier: Callable[[str, str | None], dict[str, Any]] | None) -> None:
+    """Overrides IAP JWT verification in unit tests."""
+    global _IAP_JWT_VERIFIER
+    _IAP_JWT_VERIFIER = verifier
+
+
+def verify_iap_jwt_assertion(token: str, audience: str | None = None) -> dict[str, Any]:
+    """Cryptographically verifies a Google Cloud IAP JWT assertion."""
+    if _IAP_JWT_VERIFIER is not None:
+        return _IAP_JWT_VERIFIER(token, audience)
+    from google.auth.transport import requests as google_requests
+    from google.oauth2 import id_token
+
+    expected_aud = audience or settings.IAP_AUDIENCE
+    if not expected_aud:
+        raise ValueError("IAP_AUDIENCE must be configured to verify IAP JWT assertions.")
+    return id_token.verify_token(
+        token,
+        google_requests.Request(),
+        audience=expected_aud,
+        certs_url=IAP_CERTS_URL,
+    )
+
+
+def _is_strict_auth_mode() -> bool:
+    return bool(settings.IAP_ENFORCE_VERIFICATION) or settings.ENVIRONMENT.strip().lower() in {"prod", "production"}
 
 
 def get_current_user_email(
@@ -21,37 +57,48 @@ def get_current_user_email(
     x_goog_iap_jwt_assertion: str | None = Header(default=None, alias="x-goog-iap-jwt-assertion"),
 ) -> str:
     """
-    Extracts calling identity from enterprise API gateways (Google Cloud IAP / BeyondCorp Zero Trust)
-    or local developer test headers. Supports cryptographic IAP JWT assertion token parsing.
-    Falls back to settings.DEFAULT_ENTERPRISE_USER_EMAIL if neither header is supplied in local dev mode.
+    Extracts calling identity from Google Cloud IAP / BeyondCorp Zero Trust.
+
+    In production or when IAP_ENFORCE_VERIFICATION=True:
+    - Requires a cryptographically verified `x-goog-iap-jwt-assertion` JWT.
+    - Rejects unverified `X-User-Email` headers and anonymous fallbacks with HTTP 401.
+
+    In local development/testing mode (`ENVIRONMENT=development` and `IAP_ENFORCE_VERIFICATION=False`):
+    - Verifies IAP JWT when supplied and configured, or falls back to local developer headers.
     """
-    # 1. Check Cloud Identity-Aware Proxy (IAP) assertion header
+    strict_mode = _is_strict_auth_mode()
+
+    # 1. Cryptographically verify IAP JWT assertion if provided (mandatory in strict mode)
+    if x_goog_iap_jwt_assertion and x_goog_iap_jwt_assertion.strip():
+        try:
+            claims = verify_iap_jwt_assertion(x_goog_iap_jwt_assertion.strip(), settings.IAP_AUDIENCE)
+            jwt_email = claims.get("email")
+            if isinstance(jwt_email, str) and jwt_email.strip():
+                return jwt_email.strip()
+            raise ValueError("Verified IAP JWT assertion is missing an email claim.")
+        except Exception as exc:
+            logger.warning("Rejected invalid IAP JWT assertion: %s", exc)
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid or unverified Cloud IAP JWT assertion.",
+            ) from exc
+
+    if strict_mode:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing verified Cloud IAP JWT assertion (x-goog-iap-jwt-assertion) in production mode.",
+        )
+
+    # 2. Local / non-production developer header extraction
     if x_goog_authenticated_user_email and x_goog_authenticated_user_email.strip():
         email = x_goog_authenticated_user_email.replace("accounts.google.com:", "").strip()
         if email:
             return email
 
-    # 2. Check for IAP JWT token payload if passed
-    if x_goog_iap_jwt_assertion and x_goog_iap_jwt_assertion.strip():
-        try:
-            import base64
-            import json
-            parts = x_goog_iap_jwt_assertion.split(".")
-            if len(parts) >= 2:
-                padding = "=" * (-len(parts[1]) % 4)
-                payload_bytes = base64.urlsafe_b64decode(parts[1] + padding)
-                payload = json.loads(payload_bytes)
-                jwt_email = payload.get("email")
-                if jwt_email and isinstance(jwt_email, str):
-                    return jwt_email.strip()
-        except Exception:
-            pass
-
-    # 3. Check local developer override header
     if x_user_email and x_user_email.strip():
         return x_user_email.strip()
 
-    # 4. Fallback default for unauthenticated local developer mode
+    # 3. Fallback default strictly for local developer/test execution
     return settings.DEFAULT_ENTERPRISE_USER_EMAIL
 
 

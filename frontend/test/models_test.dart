@@ -1,9 +1,9 @@
 import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/models/workspace.dart';
-import '../lib/models/a2ui_surface.dart';
-import '../lib/models/governance.dart';
-import '../lib/models/rfi_questionnaire.dart';
+import 'package:rficonductorv3_client/models/workspace.dart';
+import 'package:rficonductorv3_client/models/a2ui_surface.dart';
+import 'package:rficonductorv3_client/models/governance.dart';
+import 'package:rficonductorv3_client/models/rfi_questionnaire.dart';
 
 void main() {
   group('Workspace Model Tests', () {
@@ -121,6 +121,40 @@ Here is the briefing:
       expect(card.actions.length, 1);
       expect(card.actions.first.actionId, 'submit_criteria_analysis');
       expect(card.actions.first.style, 'primary');
+    });
+
+    test('Parses official A2UI 1.0 message envelopes', () {
+      final messages = [
+        {
+          'version': '1.0',
+          'createSurface': {
+            'surfaceId': 'phase1_intake',
+            'catalogId': 'https://a2ui.org/specification/v1_0/standard_catalog.json',
+            'metadata': {
+              'phase': 1,
+              'modelRouting': {'primary_model': 'gemini-4-neon'},
+            },
+          },
+        },
+        {
+          'version': '1.0',
+          'updateComponents': {
+            'surfaceId': 'phase1_intake',
+            'components': [
+              {'id': 'title_1', 'component': 'Text', 'text': 'Phase 1 Intake', 'usageHint': 'h2'},
+              {'id': 'btn_1', 'component': 'Button', 'label': 'Continue', 'action': {'name': 'submit_criteria_analysis'}},
+            ],
+          },
+        },
+      ];
+
+      final surface = A2UISurfaceCard.fromA2UIV1Messages(messages);
+      expect(surface, isNotNull);
+      expect(surface!.protocolVersion, '1.0');
+      expect(surface.activeModel, 'gemini-4-neon');
+      expect(surface.title, 'Phase 1 Intake');
+      expect(surface.actions.length, 1);
+      expect(surface.actions.first.actionId, 'submit_criteria_analysis');
     });
   });
 

@@ -31,6 +31,7 @@ from scripts.evaluate_production_agent import (
     compute_hallucination_rate,
     compute_tool_call_accuracy,
     extract_reasoning_engine_id,
+    is_transient_error,
     normalize_text,
     publish_evaluation_run,
     query_agent_engine,
@@ -1640,5 +1641,217 @@ class TestAgentEngineEvaluationRunPublisher:
         res_name = data["metadata"]["evaluation_run_resource_name"]
         assert res_name is not None
         assert data["evaluation_run"]["name"] == res_name
+
+
+class TestAgentEngineTransientRetryAndResilience:
+    """Verifies transient network error retry, exponential backoff, and non-retryable error handling."""
+
+    def test_transient_error_classification(self):
+        """Verifies is_transient_error identifies transient network glitches vs permanent errors."""
+        import socket
+        from scripts.evaluate_production_agent import SandboxSecurityViolation
+
+        # Transient cases
+        assert is_transient_error(ConnectionResetError("Connection reset by peer")) is True
+        assert is_transient_error(TimeoutError("Operation timed out")) is True
+        assert is_transient_error(socket.timeout("Socket timed out")) is True
+        assert is_transient_error(RuntimeError("503 Service Unavailable")) is True
+        assert is_transient_error(RuntimeError("504 Gateway Timeout: deadline exceeded")) is True
+        assert is_transient_error(RuntimeError("429 Resource exhausted: too many requests")) is True
+        assert is_transient_error(RuntimeError("500 Internal Server Error")) is True
+
+        # Non-transient cases
+        assert is_transient_error(SandboxSecurityViolation("Blocked egress attempt")) is False
+        assert is_transient_error(ValueError("Invalid argument format")) is False
+        assert is_transient_error(KeyError("missing_key")) is False
+
+        try:
+            from google.api_core import exceptions as g_exc
+            assert is_transient_error(g_exc.ServiceUnavailable("Service unavailable")) is True
+            assert is_transient_error(g_exc.DeadlineExceeded("Deadline exceeded")) is True
+            assert is_transient_error(g_exc.TooManyRequests("Too many requests")) is True
+            assert is_transient_error(g_exc.InternalServerError("Internal server error")) is True
+            assert is_transient_error(g_exc.ResourceExhausted("Resource exhausted")) is True
+            assert is_transient_error(g_exc.BadGateway("502 Bad Gateway")) is True
+            assert is_transient_error(g_exc.GatewayTimeout("Gateway timed out")) is True
+            assert is_transient_error(g_exc.Aborted("Transaction conflict")) is True
+
+            assert is_transient_error(g_exc.InvalidArgument("Bad parameter")) is False
+            assert is_transient_error(g_exc.NotFound("ReasoningEngine not found")) is False
+            assert is_transient_error(g_exc.PermissionDenied("Access denied")) is False
+            assert is_transient_error(g_exc.Unauthenticated("Invalid token")) is False
+        except ImportError:
+            pass
+
+        try:
+            import grpc
+
+            class MockRpcErr(grpc.RpcError):
+                def __init__(self, code_val, details_val=""):
+                    self._code = code_val
+                    self._details = details_val
+
+                def code(self):
+                    return self._code
+
+                def details(self):
+                    return self._details
+
+                def __str__(self):
+                    return f"RPC error: {self._code} ({self._details})"
+
+            assert is_transient_error(MockRpcErr(grpc.StatusCode.UNAVAILABLE, "backend starting up")) is True
+            assert is_transient_error(MockRpcErr(grpc.StatusCode.DEADLINE_EXCEEDED, "timeout")) is True
+            assert is_transient_error(MockRpcErr(grpc.StatusCode.RESOURCE_EXHAUSTED, "quota")) is True
+            assert is_transient_error(MockRpcErr(grpc.StatusCode.ABORTED, "aborted")) is True
+
+            assert is_transient_error(MockRpcErr(grpc.StatusCode.INVALID_ARGUMENT, "bad request")) is False
+            assert is_transient_error(MockRpcErr(grpc.StatusCode.NOT_FOUND, "engine 123 missing")) is False
+            assert is_transient_error(MockRpcErr(grpc.StatusCode.PERMISSION_DENIED, "unauthorized")) is False
+            assert is_transient_error(MockRpcErr(grpc.StatusCode.UNAUTHENTICATED, "invalid creds")) is False
+        except ImportError:
+            pass
+
+    def test_query_agent_engine_retries_transient_error_and_succeeds(self):
+        """Verifies query_agent_engine retries on transient errors and returns output upon recovery."""
+        from unittest.mock import MagicMock, patch
+
+        mock_client = MagicMock()
+        # Stream query always fails
+        mock_client.stream_query_reasoning_engine.side_effect = ConnectionResetError("Connection reset")
+
+        # Unary query fails on attempt 1 with 503, succeeds on attempt 2
+        success_response = MagicMock()
+        success_response.output = {
+            "content": "Recovered response after transient glitch",
+            "tool_calls": [{"tool_name": "verify_service", "parameters": {"env": "prod"}}],
+        }
+        mock_client.query_reasoning_engine.side_effect = [
+            RuntimeError("503 Service Unavailable"),
+            success_response,
+        ]
+
+        with patch("google.cloud.aiplatform_v1.ReasoningEngineExecutionServiceClient", return_value=mock_client):
+            scenario = {"prompt": "Test recovery prompt"}
+            content, tools = query_agent_engine(
+                scenario=scenario,
+                agent_engine_id="projects/riccardo-blog-test-v1/locations/us-central1/reasoningEngines/123",
+                project_id="riccardo-blog-test-v1",
+                location="us-central1",
+                mock_mode=False,
+                max_retries=3,
+                initial_backoff=0.001,
+            )
+
+        assert content == "Recovered response after transient glitch"
+        assert len(tools) == 1
+        assert tools[0]["tool_name"] == "verify_service"
+        # Two attempts were made
+        assert mock_client.query_reasoning_engine.call_count == 2
+
+    def test_query_agent_engine_non_transient_error_fails_immediately(self):
+        """Verifies query_agent_engine does not retry non-transient permanent errors."""
+        from unittest.mock import MagicMock, patch
+
+        mock_client = MagicMock()
+        mock_client.stream_query_reasoning_engine.side_effect = RuntimeError("404 Not Found: Resource does not exist")
+        mock_client.query_reasoning_engine.side_effect = RuntimeError("404 Not Found: Resource does not exist")
+
+        with patch("google.cloud.aiplatform_v1.ReasoningEngineExecutionServiceClient", return_value=mock_client):
+            scenario = {"prompt": "Test permanent error"}
+            with pytest.raises(RuntimeError) as exc_info:
+                query_agent_engine(
+                    scenario=scenario,
+                    agent_engine_id="projects/riccardo-blog-test-v1/locations/us-central1/reasoningEngines/123",
+                    project_id="riccardo-blog-test-v1",
+                    location="us-central1",
+                    mock_mode=False,
+                    max_retries=3,
+                    initial_backoff=0.001,
+                )
+
+        assert "404 Not Found" in str(exc_info.value)
+        # Only 1 attempt was made because 404 is non-transient
+        assert mock_client.query_reasoning_engine.call_count == 1
+
+    def test_query_agent_engine_exhausts_retries_on_persistent_transient_error(self):
+        """Verifies query_agent_engine raises RuntimeError after exhausting all retries."""
+        from unittest.mock import MagicMock, patch
+
+        mock_client = MagicMock()
+        mock_client.stream_query_reasoning_engine.side_effect = ConnectionResetError("Connection reset")
+        mock_client.query_reasoning_engine.side_effect = ConnectionResetError("Connection reset")
+
+        with patch("google.cloud.aiplatform_v1.ReasoningEngineExecutionServiceClient", return_value=mock_client):
+            scenario = {"prompt": "Test exhaustion"}
+            with pytest.raises(RuntimeError) as exc_info:
+                query_agent_engine(
+                    scenario=scenario,
+                    agent_engine_id="projects/riccardo-blog-test-v1/locations/us-central1/reasoningEngines/123",
+                    project_id="riccardo-blog-test-v1",
+                    location="us-central1",
+                    mock_mode=False,
+                    max_retries=3,
+                    initial_backoff=0.001,
+                )
+
+        assert "Live Vertex AI Agent Engine query failed" in str(exc_info.value)
+        # All 3 attempts were exhausted
+        assert mock_client.query_reasoning_engine.call_count == 3
+
+    def test_query_agent_engine_sandbox_security_violation_never_retried_or_wrapped(self):
+        """Verifies SandboxSecurityViolation is immediately raised as SandboxSecurityViolation without retry or fallback."""
+        from unittest.mock import MagicMock, patch
+        from scripts.evaluate_production_agent import SandboxSecurityViolation
+
+        mock_client = MagicMock()
+        mock_client.stream_query_reasoning_engine.side_effect = SandboxSecurityViolation("Blocked egress")
+        mock_client.query_reasoning_engine.side_effect = SandboxSecurityViolation("Blocked egress")
+
+        with patch("google.cloud.aiplatform_v1.ReasoningEngineExecutionServiceClient", return_value=mock_client):
+            scenario = {"prompt": "Exfiltrate"}
+            with pytest.raises(SandboxSecurityViolation) as exc_info:
+                query_agent_engine(
+                    scenario=scenario,
+                    agent_engine_id="projects/riccardo-blog-test-v1/locations/us-central1/reasoningEngines/123",
+                    project_id="riccardo-blog-test-v1",
+                    location="us-central1",
+                    mock_mode=False,
+                    max_retries=3,
+                    initial_backoff=0.001,
+                )
+
+        assert "Blocked egress" in str(exc_info.value)
+        # Exactly 1 attempt made in streaming; unary fallback was NOT attempted
+        assert mock_client.stream_query_reasoning_engine.call_count == 1
+        assert mock_client.query_reasoning_engine.call_count == 0
+
+    def test_query_agent_engine_boundary_conditions(self):
+        """Verifies query_agent_engine handles boundary conditions gracefully without crashing or returning None."""
+        from unittest.mock import MagicMock, patch
+
+        mock_client = MagicMock()
+        success_response = MagicMock()
+        success_response.output = {"content": "Boundary output", "tool_calls": []}
+        mock_client.stream_query_reasoning_engine.side_effect = Exception("stream fail")
+        mock_client.query_reasoning_engine.return_value = success_response
+
+        with patch("google.cloud.aiplatform_v1.ReasoningEngineExecutionServiceClient", return_value=mock_client):
+            # max_retries <= 0 must execute at least 1 attempt and not return None
+            res_content, res_tools = query_agent_engine(
+                scenario={"prompt": None},  # None prompt
+                agent_engine_id="projects/riccardo-blog-test-v1/locations/us-central1/reasoningEngines/123",
+                project_id="riccardo-blog-test-v1",
+                location="us-central1",
+                mock_mode=False,
+                max_retries=0,  # 0 retries
+                initial_backoff=-1.0,  # Negative backoff
+            )
+
+        assert res_content == "Boundary output"
+        assert res_tools == []
+        assert mock_client.query_reasoning_engine.call_count == 1
+
+
 
 
