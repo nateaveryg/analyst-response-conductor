@@ -146,7 +146,7 @@ func NewClient(cfg ClientConfig) AgentEngineClient {
 		}
 	}
 	if cfg.ModelName == "" {
-		cfg.ModelName = "gemini-3.8-flash"
+		cfg.ModelName = "gemini-4-hydrogen"
 	}
 	if cfg.Location == "" {
 		cfg.Location = "us-central1"

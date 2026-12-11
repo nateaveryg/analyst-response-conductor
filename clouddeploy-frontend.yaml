@@ -7,19 +7,19 @@ metadata:
 description: Enterprise Dev2Prod Delivery Pipeline for Analyst Response Agent (Conductor v3 - Flutter Web Nginx Alpine)
 serialPipeline:
   stages:
-    - targetId: dev
+    - targetId: fe-dev
       profiles:
         - dev
       strategy:
         standard:
           verify: true
-    - targetId: staging
+    - targetId: fe-staging
       profiles:
         - staging
       strategy:
         standard:
           verify: true
-    - targetId: prod
+    - targetId: fe-prod
       profiles:
         - prod
       strategy:
@@ -36,11 +36,12 @@ serialPipeline:
 apiVersion: deploy.cloud.google.com/v1
 kind: Target
 metadata:
-  name: dev
+  name: fe-dev
   labels:
     env: dev
-    app: conductor-v3
-description: Development Environment (Cloud Run - us-central1)
+    app: conductor-v3-frontend
+    tier: frontend
+description: Frontend Development Environment (Cloud Run - us-central1)
 run:
   location: projects/riccardo-blog-test-v1/locations/us-central1
 executionConfigs:
@@ -56,11 +57,12 @@ executionConfigs:
 apiVersion: deploy.cloud.google.com/v1
 kind: Target
 metadata:
-  name: staging
+  name: fe-staging
   labels:
     env: staging
-    app: conductor-v3
-description: Staging Pre-Production Environment (Cloud Run - us-central1)
+    app: conductor-v3-frontend
+    tier: frontend
+description: Frontend Staging Pre-Production Environment (Cloud Run - us-central1)
 run:
   location: projects/riccardo-blog-test-v1/locations/us-central1
 executionConfigs:
@@ -76,11 +78,12 @@ executionConfigs:
 apiVersion: deploy.cloud.google.com/v1
 kind: Target
 metadata:
-  name: prod
+  name: fe-prod
   labels:
     env: prod
-    app: conductor-v3
-description: Production Environment with Approval Gate and Canary Deployment (Cloud Run - us-central1)
+    app: conductor-v3-frontend
+    tier: frontend
+description: Frontend Production Environment with Approval Gate and Canary Deployment (Cloud Run - us-central1)
 requireApproval: true
 run:
   location: projects/riccardo-blog-test-v1/locations/us-central1
@@ -105,11 +108,11 @@ description: Autonomous Release Promotion from Development to Staging for Conduc
 serviceAccount: 105792947502-compute@developer.gserviceaccount.com
 selector:
   targets:
-    - id: dev
+    - id: fe-dev
 rules:
   - promoteReleaseRule:
       id: promote-dev-to-staging
-      destinationTargetId: staging
+      destinationTargetId: fe-staging
       wait: 0m
 ---
 apiVersion: deploy.cloud.google.com/v1
@@ -123,7 +126,7 @@ description: Autonomous Canary Advancement for Production Rollout after Positive
 serviceAccount: 105792947502-compute@developer.gserviceaccount.com
 selector:
   targets:
-    - id: prod
+    - id: fe-prod
 rules:
   - advanceRolloutRule:
       id: advance-canary-after-verification

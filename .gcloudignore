@@ -30,6 +30,9 @@ frontend/build/web/*
 !frontend/build/web/version.json
 test_artifacts/
 *.png
+!frontend/web/*.png
+!frontend/web/icons/
+!frontend/web/icons/*.png
 *.jpg
 *.jpeg
 

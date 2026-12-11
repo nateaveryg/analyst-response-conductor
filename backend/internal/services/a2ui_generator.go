@@ -192,6 +192,45 @@ func (g *A2UIGenerator) GeneratePhase2RoutingSurface() string {
 				},
 				"actions": []map[string]interface{}{
 					{"action_id": "kickoff_project", "label": "Advance to Phase 3: Stakeholder Kickoff", "primary": true},
+					{"action_id": "invoke_narrative_strategy", "label": "Synthesize Phase 2B Narrative Strategy", "primary": false},
+				},
+			},
+		}),
+	}
+	return g.WrapInA2UITags(surface)
+}
+
+func (g *A2UIGenerator) GeneratePhase2NarrativeStrategySurface(reportName string) string {
+	if reportName == "" {
+		reportName = "DevSecOps Platforms, 2026"
+	}
+	tracker := g.BuildProgressTracker(2)
+
+	surface := map[string]interface{}{
+		"surface_id":       "phase2_narrative_strategy",
+		"card_id":          "card-narrative-strategy",
+		"phase":            2,
+		"progress_percent": 29.0,
+		"title":            "Phase 2B: AR Narrative Strategy & Competitive Positioning",
+		"components": append(tracker, map[string]interface{}{
+			"type": "Card",
+			"properties": map[string]interface{}{
+				"title":       "Phase 2B: AR Narrative Strategy & Competitive Positioning",
+				"subtitle":    "Step 2B: Differentiated Messaging Pillars & Prior-Year Caution Rebuttals",
+				"description": fmt.Sprintf("Competitive narrative strategy synthesized for [%s]. Aligns GA capabilities, measurable customer outcomes, and analyst-specific differentiation pillars.", reportName),
+				"tables": []map[string]interface{}{
+					{
+						"headers": []string{"Pillar", "Core Positioning", "Proof Point"},
+						"rows": [][]string{
+							{"Unified Agentic Delivery", "End-to-end Cloud Build, Cloud Deploy, and Vertex AI Agent Engine governance", "SLSA Level 3 provenance + automated canary evaluation"},
+							{"Zero-Trust Runtime Isolation", "SPIFFE Workload Identity, Binary Authorization, and Model Armor DLP", "100% policy-enforced ingress and egress guardrails"},
+							{"Open Standards & Portability", "Built-in A2UI 1.0, A2A JSON-RPC, MCP, and GKE/Cloud Run multi-runtime", "Single artifact promotion across dev, staging, and prod"},
+						},
+					},
+				},
+				"actions": []map[string]interface{}{
+					{"action_id": "kickoff_project", "label": "Advance to Phase 3: Stakeholder Kickoff", "primary": true},
+					{"action_id": "assign_tasks", "label": "Review Phase 2A SME Routing Matrix", "primary": false},
 				},
 			},
 		}),
@@ -330,7 +369,7 @@ func (g *A2UIGenerator) GeneratePhase6Surface() string {
 				"description": "Executive review dossier generated. Dual-custody Deficit Attestation Waiver approved by Product GM and Legal Counsel for preview features.",
 				"actions": []map[string]interface{}{
 					{"action_id": "download_executive_memo", "label": "Download Executive Waiver Memo (.md)", "primary": false},
-					{"action_id": "open_publication_recognition", "label": "Advance to Phase 7: Master Portal Publication", "primary": true},
+					{"action_id": "open_publication_recognition", "label": "Advance to Phase 7: Primary Portal Publication", "primary": true},
 				},
 			},
 		}),
@@ -346,13 +385,13 @@ func (g *A2UIGenerator) GeneratePhase7Surface() string {
 		"card_id":          "card-publication-recognition",
 		"phase":            7,
 		"progress_percent": 100.0,
-		"title":            "Phase 7: Master Portal Publication & Contributor Recognition Manifesto",
+		"title":            "Phase 7: Primary Portal Publication & Contributor Recognition Manifesto",
 		"components": append(tracker, map[string]interface{}{
 			"type": "Card",
 			"properties": map[string]interface{}{
-				"title":       "Phase 7: Master Portal Publication & Contributor Recognition Manifesto",
+				"title":       "Phase 7: Primary Portal Publication & Contributor Recognition Manifesto",
 				"subtitle":    "Step 7: Portal Upload & Leadership Recognition",
-				"description": "All 7 lifecycle phases 100% complete! Master portal submission package ready for upload.",
+				"description": "All 7 lifecycle phases 100% complete! Primary portal submission package ready for upload.",
 				"actions": []map[string]interface{}{
 					{"action_id": "download_publication_bundle", "label": "Download Final Publication Bundle (.md)", "primary": false},
 				},

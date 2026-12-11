@@ -34,6 +34,7 @@ class A2UIField {
   final String label;
   final String type; // text, textarea, select, file, number
   final dynamic defaultValue;
+  final String? placeholder;
   final List<String>? options;
   final bool required;
 
@@ -42,6 +43,7 @@ class A2UIField {
     required this.label,
     this.type = 'text',
     this.defaultValue,
+    this.placeholder,
     this.options,
     this.required = false,
   });
@@ -52,11 +54,13 @@ class A2UIField {
         ? binding.replaceFirst('/intake/', '').replaceAll('/', '')
         : (json['id'] ?? json['name'] ?? '').toString();
     final fieldType = json['type']?.toString() ?? (json['multiline'] == true ? 'textarea' : 'text');
+    final rawPlaceholder = json['placeholder']?.toString().trim();
     return A2UIField(
       id: normalizedId,
       label: (json['label'] ?? json['name'] ?? '').toString(),
       type: fieldType,
-      defaultValue: json['value'] ?? json['default_value'] ?? json['placeholder'],
+      defaultValue: json['value'] ?? json['default_value'],
+      placeholder: (rawPlaceholder != null && rawPlaceholder.isNotEmpty) ? rawPlaceholder : null,
       options: json['options'] != null ? List<String>.from(json['options']) : null,
       required: json['required'] == true,
     );

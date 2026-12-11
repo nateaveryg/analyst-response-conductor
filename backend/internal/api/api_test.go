@@ -388,7 +388,7 @@ func TestExportEndpoints(t *testing.T) {
 		{"/api/v1/export/demo-playbook?report=devsecops", "60 Minutes Overall Cap"},
 		{"/api/v1/export/demo-playbook?report=cnap", "45 Minutes Overall Cap"},
 		{"/api/v1/export/executive-review-memo", "APPROVED BY EXECUTIVE REVIEW PANEL"},
-		{"/api/v1/export/final-publication-bundle", "Phase 7: Master Portal Publication"},
+		{"/api/v1/export/final-publication-bundle", "Phase 7: Primary Portal Publication"},
 	}
 
 	for _, r := range routes {

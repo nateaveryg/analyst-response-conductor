@@ -153,3 +153,116 @@ func TestCompileLegacyPayloadToA2UIV1NilSafety(t *testing.T) {
 		t.Fatalf("A2UI 1.0 compiled JSON must not contain '<nil>': %s", string(encoded))
 	}
 }
+
+func TestJumpToPhaseAndNarrativeStrategyA2UIV1(t *testing.T) {
+	cfg := config.LoadConfig()
+	router := SetupRouter(&RouterDependencies{Config: cfg})
+
+	// Verify jump_to_phase returns A2UI 1.0 messages and correct phase routing for all 7 phases
+	expectedModels := map[int]string{
+		1: "gemini-4-neon",
+		2: "gemini-4-neon",
+		3: "gemini-4-hydrogen",
+		4: "gemini-4-hydrogen",
+		5: "gemini-4-neon",
+		6: "gemini-4-carbon",
+		7: "gemini-4-hydrogen",
+	}
+	for phase := 1; phase <= 7; phase++ {
+		body, _ := json.Marshal(map[string]interface{}{
+			"version": "1.0",
+			"userAction": map[string]interface{}{
+				"name":      "jump_to_phase",
+				"surfaceId": "journey_stepper",
+				"context":   map[string]interface{}{"target_phase": phase},
+			},
+		})
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/a2ui/v1/action", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		if w.Code != http.StatusOK {
+			t.Fatalf("phase %d: expected 200, got %d (%s)", phase, w.Code, w.Body.String())
+		}
+		var resp map[string]interface{}
+		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("phase %d: invalid json: %v", phase, err)
+		}
+		v1Msgs, _ := resp["a2ui_v1_messages"].([]interface{})
+		if len(v1Msgs) < 2 {
+			t.Fatalf("phase %d: expected >= 2 A2UI 1.0 messages, got %d", phase, len(v1Msgs))
+		}
+		mr, _ := resp["model_routing"].(map[string]interface{})
+		if mr["primary_model"] != expectedModels[phase] {
+			t.Errorf("phase %d: expected model %s, got %v", phase, expectedModels[phase], mr["primary_model"])
+		}
+		if phase == 7 && strings.Contains(strings.ToLower(resp["response_text"].(string)), "master") {
+			t.Errorf("phase 7 response must use inclusive terminology ('Primary'), got: %s", resp["response_text"])
+		}
+	}
+
+	// Out-of-bounds target_phase values must clamp safely to 1..7
+	for _, badPhase := range []interface{}{-5, 99, "invalid"} {
+		body, _ := json.Marshal(map[string]interface{}{
+			"message":      "Jump phase clamp check",
+			"action_id":    "jump_to_phase",
+			"context_data": map[string]interface{}{"target_phase": badPhase},
+		})
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/a2ui/chat", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("badPhase %v: expected 200, got %d", badPhase, w.Code)
+		}
+		var resp map[string]interface{}
+		_ = json.Unmarshal(w.Body.Bytes(), &resp)
+		v1Msgs, _ := resp["a2ui_v1_messages"].([]interface{})
+		if len(v1Msgs) < 2 {
+			t.Fatalf("badPhase %v: expected >= 2 A2UI 1.0 messages, got %d", badPhase, len(v1Msgs))
+		}
+	}
+
+	// invoke_narrative_strategy must return A2UI 1.0 messages including a Table component
+	nsBody, _ := json.Marshal(map[string]interface{}{
+		"version": "1.0",
+		"userAction": map[string]interface{}{
+			"name":      "invoke_narrative_strategy",
+			"surfaceId": "phase2_routing",
+			"context":   map[string]interface{}{"report_name": "Gartner DevSecOps MQ 2026"},
+		},
+	})
+	nsReq := httptest.NewRequest(http.MethodPost, "/api/v1/a2ui/v1/action", bytes.NewReader(nsBody))
+	nsReq.Header.Set("Content-Type", "application/json")
+	nsW := httptest.NewRecorder()
+	router.ServeHTTP(nsW, nsReq)
+	if nsW.Code != http.StatusOK {
+		t.Fatalf("invoke_narrative_strategy: expected 200, got %d", nsW.Code)
+	}
+	var nsResp map[string]interface{}
+	_ = json.Unmarshal(nsW.Body.Bytes(), &nsResp)
+	nsMsgs, _ := nsResp["a2ui_v1_messages"].([]interface{})
+	if len(nsMsgs) < 2 {
+		t.Fatalf("invoke_narrative_strategy: expected >= 2 A2UI 1.0 messages, got %d", len(nsMsgs))
+	}
+	if !strings.Contains(nsW.Body.String(), `"component":"Table"`) {
+		t.Errorf("invoke_narrative_strategy: expected compiled Table component in A2UI 1.0 payload")
+	}
+
+	// Ad-hoc open-ended chat should return substantive AgentEngine synthesis instead of static echo
+	chatBody := []byte(`{"message":"How does Google Cloud enforce SLSA Level 3 attestation in Cloud Build pipelines?"}`)
+	chatReq := httptest.NewRequest(http.MethodPost, "/api/v1/a2ui/chat", bytes.NewReader(chatBody))
+	chatReq.Header.Set("Content-Type", "application/json")
+	chatW := httptest.NewRecorder()
+	router.ServeHTTP(chatW, chatReq)
+	if chatW.Code != http.StatusOK {
+		t.Fatalf("ad-hoc chat: expected 200, got %d", chatW.Code)
+	}
+	if strings.Contains(chatW.Body.String(), "has processed your evaluation query regarding") {
+		t.Errorf("ad-hoc chat returned legacy static echo instead of AgentEngine synthesis: %s", chatW.Body.String())
+	}
+	if !strings.Contains(chatW.Body.String(), "Executive Technical Response") {
+		t.Errorf("ad-hoc chat expected structured technical synthesis from AgentEngine, got: %s", chatW.Body.String())
+	}
+}

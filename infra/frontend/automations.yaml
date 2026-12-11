@@ -9,11 +9,11 @@ description: Autonomous Release Promotion from Development to Staging for Conduc
 serviceAccount: 105792947502-compute@developer.gserviceaccount.com
 selector:
   targets:
-    - id: dev
+    - id: fe-dev
 rules:
   - promoteReleaseRule:
       id: promote-dev-to-staging
-      destinationTargetId: staging
+      destinationTargetId: fe-staging
       wait: 0m
 ---
 apiVersion: deploy.cloud.google.com/v1
@@ -27,7 +27,7 @@ description: Autonomous Canary Advancement for Production Rollout after Positive
 serviceAccount: 105792947502-compute@developer.gserviceaccount.com
 selector:
   targets:
-    - id: prod
+    - id: fe-prod
 rules:
   - advanceRolloutRule:
       id: advance-canary-after-verification

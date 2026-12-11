@@ -4,6 +4,8 @@ import 'package:rficonductorv3_client/models/workspace.dart';
 import 'package:rficonductorv3_client/models/a2ui_surface.dart';
 import 'package:rficonductorv3_client/models/governance.dart';
 import 'package:rficonductorv3_client/models/rfi_questionnaire.dart';
+import 'package:rficonductorv3_client/widgets/journey_stepper.dart';
+import 'package:rficonductorv3_client/widgets/pluto_spreadsheet_view.dart';
 
 void main() {
   group('Workspace Model Tests', () {
@@ -118,6 +120,8 @@ Here is the briefing:
       expect(card.fields.length, 1);
       expect(card.fields.first.id, 'welcome_packet_url');
       expect(card.fields.first.label, 'Welcome Packet URL');
+      expect(card.fields.first.defaultValue, isNull);
+      expect(card.fields.first.placeholder, 'https://docs.google.com/...');
       expect(card.actions.length, 1);
       expect(card.actions.first.actionId, 'submit_criteria_analysis');
       expect(card.actions.first.style, 'primary');
@@ -213,6 +217,22 @@ Here is the briefing:
       expect(q.sectionId, '1.1.1');
       expect(q.groundingConfidenceScore, 98.8);
       expect(q.status, 'Approved');
+    });
+
+    test('Formats PlutoGrid confidence percentages without double-multiplication', () {
+      expect(formatConfidencePercent(98.4), '98.4%');
+      expect(formatConfidencePercent(0.984), '98.4%');
+      expect(formatConfidencePercent(99.1), '99.1%');
+      expect(formatConfidencePercent(100.0), '100.0%');
+      expect(formatConfidencePercent(null), '0.0%');
+    });
+
+    test('JourneyStepper Phase 7 uses inclusive Primary Publication wording', () {
+      expect(JourneyStepper.phases.length, 7);
+      expect(JourneyStepper.phases.last['title'], 'Phase 7: Primary Publication');
+      for (final p in JourneyStepper.phases) {
+        expect(p['title']!.toLowerCase(), isNot(contains('master')));
+      }
     });
   });
 }

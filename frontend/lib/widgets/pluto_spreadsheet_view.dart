@@ -2,6 +2,22 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pluto_grid/pluto_grid.dart';
 import '../models/rfi_questionnaire.dart';
 
+/// Formats a confidence value (either 0..1 ratio or 0..100 percentage) cleanly as `98.4%`.
+String formatConfidencePercent(dynamic rawValue) {
+  double? numeric;
+  if (rawValue is num) {
+    numeric = rawValue.toDouble();
+  } else if (rawValue != null) {
+    numeric = double.tryParse(rawValue.toString().replaceAll('%', '').trim());
+  }
+  if (numeric == null || numeric.isNaN || numeric.isInfinite) {
+    return '0.0%';
+  }
+  final normalized = (numeric > 0 && numeric <= 1.0) ? numeric * 100.0 : numeric;
+  final clamped = normalized.clamp(0.0, 100.0);
+  return '${clamped.toStringAsFixed(1)}%';
+}
+
 class PlutoSpreadsheetView extends StatefulWidget {
   final List<RfiQuestionRow> questions;
   final Function(RfiQuestionRow updatedRow)? onRowUpdated;
@@ -20,7 +36,8 @@ class PlutoSpreadsheetView extends StatefulWidget {
 
 class _PlutoSpreadsheetViewState extends State<PlutoSpreadsheetView> {
   late final List<PlutoColumn> columns;
-  late final List<PlutoRow> rows;
+  late List<PlutoRow> rows;
+  PlutoGridStateManager? _stateManager;
   String selectedTab = 'All Tabs';
 
   @override
@@ -28,6 +45,19 @@ class _PlutoSpreadsheetViewState extends State<PlutoSpreadsheetView> {
     super.initState();
     _buildColumns();
     _buildRows();
+  }
+
+  @override
+  void didUpdateWidget(covariant PlutoSpreadsheetView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.questions != widget.questions) {
+      _buildRows();
+      if (_stateManager != null) {
+        _stateManager!.removeAllRows();
+        _stateManager!.appendRows(rows);
+        _applyTabFilter();
+      }
+    }
   }
 
   void _buildColumns() {
@@ -62,6 +92,11 @@ class _PlutoSpreadsheetViewState extends State<PlutoSpreadsheetView> {
           'ai-sme@google.com',
           'data-sme@google.com',
           'gke-sme@google.com',
+          'davidjacobs@google.com',
+          'nathenharvey@google.com',
+          'sarahmiller@google.com',
+          'enterprise-sales@google.com',
+          'customer-eng@google.com',
         ]),
         width: 200,
         readOnly: widget.isReadOnly,
@@ -69,9 +104,22 @@ class _PlutoSpreadsheetViewState extends State<PlutoSpreadsheetView> {
       PlutoColumn(
         title: 'Confidence',
         field: 'grounding_confidence',
-        type: PlutoColumnType.number(format: '#,###.0%'),
+        type: PlutoColumnType.number(format: '#0.0'),
         width: 110,
         readOnly: true,
+        renderer: (PlutoColumnRendererContext ctx) {
+          return Align(
+            alignment: Alignment.centerRight,
+            child: Text(
+              formatConfidencePercent(ctx.cell.value),
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF137333),
+              ),
+            ),
+          );
+        },
       ),
       PlutoColumn(
         title: 'Offered (Built-in)',
@@ -111,7 +159,7 @@ class _PlutoSpreadsheetViewState extends State<PlutoSpreadsheetView> {
         'worksheet_tab': PlutoCell(value: q.worksheetTab),
         'question_text': PlutoCell(value: q.questionText),
         'assigned_sme': PlutoCell(value: q.assignedSme),
-        'grounding_confidence': PlutoCell(value: q.groundingConfidenceScore / 100.0),
+        'grounding_confidence': PlutoCell(value: q.groundingConfidenceScore),
         'offered_natively': PlutoCell(value: q.offeredNatively),
         'draft_response': PlutoCell(value: q.draftResponse),
         'source_rfi_title': PlutoCell(value: q.sourceRfiTitle),
@@ -120,9 +168,28 @@ class _PlutoSpreadsheetViewState extends State<PlutoSpreadsheetView> {
     }).toList();
   }
 
+  void _applyTabFilter() {
+    final manager = _stateManager;
+    if (manager == null) return;
+    if (selectedTab == 'All Tabs') {
+      manager.setFilter(null);
+    } else {
+      final activeTab = selectedTab;
+      manager.setFilter((PlutoRow row) {
+        return row.cells['worksheet_tab']?.value?.toString() == activeTab;
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final tabs = ['All Tabs', ...widget.questions.map((q) => q.worksheetTab).toSet()];
+    final visibleCount = selectedTab == 'All Tabs'
+        ? widget.questions.length
+        : widget.questions.where((q) => q.worksheetTab == selectedTab).length;
+    final countLabel = selectedTab == 'All Tabs'
+        ? '${widget.questions.length} Questions across ${tabs.length - 1} Tabs'
+        : '$visibleCount of ${widget.questions.length} Questions ($selectedTab)';
 
     return Container(
       decoration: BoxDecoration(
@@ -138,13 +205,16 @@ class _PlutoSpreadsheetViewState extends State<PlutoSpreadsheetView> {
             children: [
               const Icon(Icons.table_chart_outlined, color: Color(0xFF1A73E8)),
               const SizedBox(width: 8),
-              const Text(
-                'Virtualized Multi-Tab Questionnaire Grid (PlutoGrid)',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+              const Expanded(
+                child: Text(
+                  'Virtualized Multi-Tab Questionnaire Grid (PlutoGrid)',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
-              const Spacer(),
+              const SizedBox(width: 8),
               Text(
-                '${widget.questions.length} Questions across ${tabs.length - 1} Tabs',
+                countLabel,
                 style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
               ),
             ],
@@ -162,7 +232,10 @@ class _PlutoSpreadsheetViewState extends State<PlutoSpreadsheetView> {
                     selected: isSelected,
                     selectedColor: const Color(0xFF1A73E8),
                     onSelected: (val) {
-                      if (val) setState(() => selectedTab = tab);
+                      if (val) {
+                        setState(() => selectedTab = tab);
+                        _applyTabFilter();
+                      }
                     },
                   ),
                 );
@@ -170,8 +243,7 @@ class _PlutoSpreadsheetViewState extends State<PlutoSpreadsheetView> {
             ),
           ),
           const SizedBox(height: 12),
-          SizedBox(
-            height: 480,
+          Expanded(
             child: PlutoGrid(
               columns: columns,
               rows: rows,
@@ -183,8 +255,25 @@ class _PlutoSpreadsheetViewState extends State<PlutoSpreadsheetView> {
                   defaultCellPadding: EdgeInsets.symmetric(horizontal: 8),
                 ),
               ),
+              onLoaded: (PlutoGridOnLoadedEvent event) {
+                _stateManager = event.stateManager;
+                _applyTabFilter();
+              },
               onChanged: (PlutoGridOnChangedEvent event) {
-                // Cell edited
+                if (widget.onRowUpdated == null) return;
+                final cells = event.row.cells;
+                final updated = RfiQuestionRow(
+                  sectionId: cells['section_id']?.value?.toString() ?? '',
+                  worksheetTab: cells['worksheet_tab']?.value?.toString() ?? '',
+                  questionText: cells['question_text']?.value?.toString() ?? '',
+                  assignedSme: cells['assigned_sme']?.value?.toString() ?? '',
+                  sourceRfiTitle: cells['source_rfi_title']?.value?.toString() ?? '',
+                  groundingConfidenceScore: (cells['grounding_confidence']?.value as num?)?.toDouble() ?? 0.0,
+                  draftResponse: cells['draft_response']?.value?.toString() ?? '',
+                  offeredNatively: cells['offered_natively']?.value?.toString() ?? '',
+                  status: cells['status']?.value?.toString() ?? 'Draft',
+                );
+                widget.onRowUpdated!(updated);
               },
             ),
           ),
