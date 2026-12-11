@@ -283,16 +283,16 @@ func (h *ExportHandler) ExportFinalPublicationBundle(c *gin.Context) {
 	}
 	nowStr := time.Now().UTC().Format("2006-01-02 15:04 UTC")
 
-	content := fmt.Sprintf(`# 🏆 Phase 7: Master Portal Publication Package & Contributor Recognition Manifesto
+	content := fmt.Sprintf(`# 🏆 Phase 7: Primary Portal Publication Package & Contributor Recognition Manifesto
 **Report Scope:** %s  
 **Timestamp:** %s  
 **Overall Operational Lifecycle Status:** 100%% COMPLETE & APPROVED FOR UPLOAD  
 
-## 1. Master Portal Submission Readiness Checklist
+## 1. Primary Portal Submission Readiness Checklist
 All evaluation materials have been validated:
 * **Section 1: RFI Workbook:** Pre-Populated Technical RFI Questionnaire (.CSV & .MD) -> READY FOR PORTAL UPLOAD
 * **Section 2: TOC Bookmarks:** Timecoded Table of Contents Bookmarks -> READY FOR PORTAL UPLOAD
-* **Section 3: Demo Media:** Master Screencast Demonstration Recordings (720p+ .MP4) -> READY FOR PORTAL UPLOAD
+* **Section 3: Demo Media:** Primary Screencast Demonstration Recordings (720p+ .MP4) -> READY FOR PORTAL UPLOAD
 * **Section 4: Waiver Dossier:** Executive Approval & Deficit Attestation Memo -> READY FOR PORTAL UPLOAD
 
 ---

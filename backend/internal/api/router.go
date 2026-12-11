@@ -293,6 +293,7 @@ func SetupRouter(deps *RouterDependencies) *gin.Engine {
 		modelArmor, provenanceEng, waiverSvc,
 	)
 	a2uiHandler.ConfigureUnification(deps.Config.UnifiedBackendURL, deps.Config.ModelLifecyclePolicy)
+	a2uiHandler.ConfigureAgentEngine(agentEngineClient)
 	workspacesHandler := NewWorkspacesHandler(workspaceSvc)
 	artifactsHandler := NewArtifactsHandler(artifactSvc, workspaceSvc)
 	exportHandler := NewExportHandler(rfiArchitect, demoAgent, execAgent, timelineSvc)

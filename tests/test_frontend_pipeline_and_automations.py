@@ -60,13 +60,13 @@ class TestFrontendPipelineAndAutomations(unittest.TestCase):
         self.assertIn(dev_auto_name, auto_map)
         dev_auto = auto_map[dev_auto_name]
         dev_targets = [t["id"] for t in dev_auto.get("selector", {}).get("targets", [])]
-        self.assertEqual(dev_targets, ["dev"], "Dev automation must select target 'dev'")
+        self.assertEqual(dev_targets, ["fe-dev"], "Dev automation must select namespaced target 'fe-dev'")
 
         dev_rules = dev_auto.get("rules", [])
         self.assertEqual(len(dev_rules), 1)
         promote_rule = dev_rules[0].get("promoteReleaseRule")
         self.assertIsNotNone(promote_rule, "Dev automation must declare promoteReleaseRule")
-        self.assertEqual(promote_rule.get("destinationTargetId"), "staging")
+        self.assertEqual(promote_rule.get("destinationTargetId"), "fe-staging")
         self.assertIn(promote_rule.get("wait"), ["0m", "0s", "0"])
 
         # 2. Prod Canary Auto-Advancement Rule
@@ -74,7 +74,7 @@ class TestFrontendPipelineAndAutomations(unittest.TestCase):
         self.assertIn(canary_auto_name, auto_map)
         canary_auto = auto_map[canary_auto_name]
         prod_targets = [t["id"] for t in canary_auto.get("selector", {}).get("targets", [])]
-        self.assertEqual(prod_targets, ["prod"], "Canary automation must select target 'prod'")
+        self.assertEqual(prod_targets, ["fe-prod"], "Canary automation must select namespaced target 'fe-prod'")
 
         canary_rules = canary_auto.get("rules", [])
         self.assertEqual(len(canary_rules), 1)
@@ -104,20 +104,20 @@ class TestFrontendPipelineAndAutomations(unittest.TestCase):
 
         stages = pipeline["serialPipeline"]["stages"]
         stage_map = {s["targetId"]: s for s in stages}
-        self.assertEqual(list(stage_map.keys()), ["dev", "staging", "prod"])
+        self.assertEqual(list(stage_map.keys()), ["fe-dev", "fe-staging", "fe-prod"])
 
         # Dev and Staging built-in verification
         self.assertTrue(
-            stage_map["dev"].get("strategy", {}).get("standard", {}).get("verify"),
+            stage_map["fe-dev"].get("strategy", {}).get("standard", {}).get("verify"),
             "Dev stage must enable standard verify: true",
         )
         self.assertTrue(
-            stage_map["staging"].get("strategy", {}).get("standard", {}).get("verify"),
+            stage_map["fe-staging"].get("strategy", {}).get("standard", {}).get("verify"),
             "Staging stage must enable standard verify: true",
         )
 
         # Prod Canary strategy and verification
-        prod_strategy = stage_map["prod"].get("strategy", {}).get("canary", {})
+        prod_strategy = stage_map["fe-prod"].get("strategy", {}).get("canary", {})
         self.assertIsNotNone(prod_strategy, "Prod stage must declare canary strategy")
         self.assertTrue(
             prod_strategy.get("runtimeConfig", {}).get("cloudRun", {}).get("automaticTrafficControl"),
@@ -129,13 +129,13 @@ class TestFrontendPipelineAndAutomations(unittest.TestCase):
 
         # Target definitions
         targets = {d["metadata"]["name"]: d for d in docs if d.get("kind") == "Target"}
-        self.assertIn("dev", targets)
-        self.assertIn("staging", targets)
-        self.assertIn("prod", targets)
+        self.assertIn("fe-dev", targets)
+        self.assertIn("fe-staging", targets)
+        self.assertIn("fe-prod", targets)
 
         # Manual approval gate on prod
         self.assertTrue(
-            targets["prod"].get("requireApproval"),
+            targets["fe-prod"].get("requireApproval"),
             "Prod target must enforce requireApproval: true",
         )
 
@@ -190,7 +190,7 @@ class TestFrontendPipelineAndAutomations(unittest.TestCase):
         mock_args_none.phase = None
         mock_args_none.url = None
 
-        with patch.dict(os.environ, {"CLOUD_DEPLOY_TARGET": "prod", "CLOUD_DEPLOY_PHASE": "canary-50"}):
+        with patch.dict(os.environ, {"CLOUD_DEPLOY_TARGET": "fe-prod", "CLOUD_DEPLOY_PHASE": "canary-50"}):
             env, phase, url = vf_mod.resolve_environment(mock_args_none)
             self.assertEqual(env, "prod")
             self.assertEqual(phase, "canary-50")
@@ -224,6 +224,55 @@ class TestFrontendPipelineAndAutomations(unittest.TestCase):
         self.assertEqual(fe_trigger.get("filename"), "cloudbuild-frontend.yaml")
         self.assertIn("frontend/**", fe_trigger.get("includedFiles", []))
         self.assertNotIn("backend/**", fe_trigger.get("includedFiles", []))
+
+    def test_06_disjoint_targets_nginx_coop_coep_and_assets(self):
+        """Prevents Cloud Deploy target collisions and enforces Skwasm COOP/COEP headers, PWA icons, and Gemini 4 model."""
+        be_targets = {
+            d["metadata"]["name"]
+            for d in load_yaml_documents(REPO_ROOT / "clouddeploy-v3.yaml")
+            if d.get("kind") == "Target"
+        }
+        fe_targets = {
+            d["metadata"]["name"]
+            for d in load_yaml_documents(CLOUDDEPLOY_FILE)
+            if d.get("kind") == "Target"
+        }
+        ae_targets = {
+            d["metadata"]["name"]
+            for d in load_yaml_documents(REPO_ROOT / "clouddeploy-agent-engine.yaml")
+            if d.get("kind") == "Target"
+        }
+        self.assertEqual(be_targets & fe_targets, set(), f"Backend and Frontend targets collide: {be_targets & fe_targets}")
+        self.assertEqual(be_targets & ae_targets, set(), f"Backend and Agent Engine targets collide: {be_targets & ae_targets}")
+        self.assertEqual(fe_targets & ae_targets, set(), f"Frontend and Agent Engine targets collide: {fe_targets & ae_targets}")
+
+        # Verify Nginx repeats COOP/COEP headers inside location blocks that define add_header
+        nginx_conf = (REPO_ROOT / "infra" / "frontend" / "nginx.conf.template").read_text(encoding="utf-8")
+        self.assertGreaterEqual(
+            nginx_conf.count('Cross-Origin-Opener-Policy "same-origin" always;'),
+            6,
+            "COOP header must be repeated in static location blocks to avoid Nginx add_header inheritance drop",
+        )
+        self.assertGreaterEqual(
+            nginx_conf.count('Cross-Origin-Embedder-Policy "credentialless" always;'),
+            6,
+            "COEP header must be repeated in static location blocks to avoid Nginx add_header inheritance drop",
+        )
+
+        # Verify favicon and PWA icons exist
+        for rel in [
+            "frontend/web/favicon.ico",
+            "frontend/web/favicon.png",
+            "frontend/web/manifest.json",
+            "frontend/web/icons/Icon-192.png",
+            "frontend/web/icons/Icon-512.png",
+        ]:
+            asset = REPO_ROOT / rel
+            self.assertTrue(asset.exists() and asset.stat().st_size > 0, f"Missing or empty frontend web asset: {rel}")
+
+        # Verify backend Cloud Run template targets Gemini 4 Hydrogen
+        svc_tpl = (REPO_ROOT / "infra" / "cloudrun" / "service-v3.yaml.template").read_text(encoding="utf-8")
+        self.assertIn('value: "gemini-4-hydrogen"', svc_tpl)
 
 
 if __name__ == "__main__":

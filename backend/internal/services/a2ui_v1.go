@@ -239,6 +239,62 @@ func CompileLegacyPayloadToA2UIV1(rawPayload string, phase int, contextData map[
 				})
 				rootChildren = append(rootChildren, id)
 			}
+			if guidelines, ok := props["guidelines"].([]interface{}); ok && len(guidelines) > 0 {
+				items := make([]string, 0, len(guidelines))
+				for _, gItem := range guidelines {
+					if s, ok := gItem.(string); ok && strings.TrimSpace(s) != "" {
+						items = append(items, s)
+					}
+				}
+				if len(items) > 0 {
+					id := fmt.Sprintf("n_sec_%d", nodeSeq)
+					nodeSeq++
+					flatComponents = append(flatComponents, map[string]interface{}{
+						"id":        id,
+						"component": "SectionBox",
+						"header":    "Key Guidelines & Milestones",
+						"items":     items,
+					})
+					rootChildren = append(rootChildren, id)
+				}
+			}
+			if tables, ok := props["tables"].([]interface{}); ok {
+				for _, tItem := range tables {
+					tMap, ok := tItem.(map[string]interface{})
+					if !ok {
+						continue
+					}
+					headers := []string{}
+					if rawHdrs, ok := tMap["headers"].([]interface{}); ok {
+						for _, h := range rawHdrs {
+							headers = append(headers, fmt.Sprintf("%v", h))
+						}
+					}
+					rows := [][]string{}
+					if rawRows, ok := tMap["rows"].([]interface{}); ok {
+						for _, r := range rawRows {
+							if rSlice, ok := r.([]interface{}); ok {
+								rowStrs := make([]string, 0, len(rSlice))
+								for _, cell := range rSlice {
+									rowStrs = append(rowStrs, fmt.Sprintf("%v", cell))
+								}
+								rows = append(rows, rowStrs)
+							}
+						}
+					}
+					if len(headers) > 0 || len(rows) > 0 {
+						id := fmt.Sprintf("n_tbl_%d", nodeSeq)
+						nodeSeq++
+						flatComponents = append(flatComponents, map[string]interface{}{
+							"id":        id,
+							"component": "Table",
+							"headers":   headers,
+							"rows":      rows,
+						})
+						rootChildren = append(rootChildren, id)
+					}
+				}
+			}
 			if fields, ok := props["fields"].([]interface{}); ok {
 				for _, f := range fields {
 					fMap, ok := f.(map[string]interface{})

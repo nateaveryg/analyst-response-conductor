@@ -146,4 +146,58 @@ class ApiService {
     }
     throw Exception('Agent Engine query failed: ${res.statusCode}');
   }
+
+  Uri auditBundleUri(String workspaceId) {
+    final encodedId = Uri.encodeQueryComponent(workspaceId);
+    final rel = '$baseUrl/api/v1/governance/audit-bundle?workspace_id=$encodedId';
+    if (baseUrl.isEmpty) {
+      return Uri.base.resolve(rel);
+    }
+    return Uri.parse(rel);
+  }
+
+  Future<String> fetchAuditBundle(String workspaceId, [String? userEmail]) async {
+    final uri = Uri.parse('$baseUrl/api/v1/governance/audit-bundle?workspace_id=${Uri.encodeQueryComponent(workspaceId)}');
+    final res = await _client.get(uri, headers: _headers(userEmail));
+    if (res.statusCode == 200) {
+      return res.body;
+    }
+    throw Exception('Failed to export audit bundle: ${res.statusCode}');
+  }
+
+  Future<List<Map<String, dynamic>>> listArtifacts({
+    String? workspaceId,
+    String? userEmail,
+  }) async {
+    final query = (workspaceId != null && workspaceId.isNotEmpty)
+        ? '?workspace_id=${Uri.encodeQueryComponent(workspaceId)}'
+        : '';
+    final uri = Uri.parse('$baseUrl/api/v1/artifacts$query');
+    final res = await _client.get(uri, headers: _headers(userEmail));
+    if (res.statusCode == 200) {
+      final raw = jsonDecode(res.body);
+      if (raw is List) {
+        return raw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+      }
+      return [];
+    }
+    throw Exception('Failed to list artifacts: ${res.statusCode}');
+  }
+
+  Future<Map<String, dynamic>> restoreArtifact({
+    required String artifactId,
+    String? workspaceId,
+    String? userEmail,
+  }) async {
+    final uri = Uri.parse('$baseUrl/api/v1/artifacts/restore');
+    final body = jsonEncode({
+      'artifact_id': artifactId,
+      'workspace_id': ?workspaceId,
+    });
+    final res = await _client.post(uri, headers: _headers(userEmail), body: body);
+    if (res.statusCode == 200) {
+      return jsonDecode(res.body) as Map<String, dynamic>;
+    }
+    throw Exception('Failed to restore artifact: ${res.statusCode}');
+  }
 }

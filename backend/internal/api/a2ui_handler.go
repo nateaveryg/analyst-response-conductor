@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/google/rficonductorv2/backend/internal/agentengine"
 	"github.com/google/rficonductorv2/backend/internal/governance"
 	"github.com/google/rficonductorv2/backend/internal/services"
 )
@@ -47,9 +49,97 @@ type A2UIHandler struct {
 	modelArmor        *governance.ModelArmorFilter
 	provenanceEng     *governance.ProvenanceEngine
 	waiverSvc         *governance.WaiverService
+	agentEngine       agentengine.AgentEngineClient
 	unifiedBackendURL string
 	lifecyclePolicy   string
 	httpClient        *http.Client
+}
+
+func (h *A2UIHandler) ConfigureAgentEngine(client agentengine.AgentEngineClient) {
+	h.agentEngine = client
+}
+
+func parseTargetPhase(contextData map[string]interface{}, defaultPhase int) int {
+	if defaultPhase < 1 || defaultPhase > 7 {
+		defaultPhase = 1
+	}
+	if contextData == nil {
+		return defaultPhase
+	}
+	raw, exists := contextData["target_phase"]
+	if !exists || raw == nil {
+		raw, exists = contextData["phase"]
+	}
+	if !exists || raw == nil {
+		return defaultPhase
+	}
+	var parsed int
+	switch v := raw.(type) {
+	case float64:
+		parsed = int(v)
+	case int:
+		parsed = v
+	case int64:
+		parsed = int(v)
+	case json.Number:
+		if n, err := v.Int64(); err == nil {
+			parsed = int(n)
+		} else {
+			return defaultPhase
+		}
+	case string:
+		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
+			parsed = n
+		} else {
+			return defaultPhase
+		}
+	default:
+		return defaultPhase
+	}
+	if parsed < 1 {
+		return 1
+	}
+	if parsed > 7 {
+		return 7
+	}
+	return parsed
+}
+
+func (h *A2UIHandler) buildPhaseSurface(phase int, reportName string) (string, string, string) {
+	switch phase {
+	case 1:
+		return fmt.Sprintf("Opened Phase 1: Universal Analyst Document Intake for [%s].", reportName),
+			h.a2uiGen.GeneratePhase1IntakeSurface(reportName),
+			"Phase 1: Document Intake"
+	case 2:
+		return fmt.Sprintf("Opened Phase 2: SME Task Routing & Narrative Strategy for [%s].", reportName),
+			h.a2uiGen.GeneratePhase2RoutingSurface(),
+			"Phase 2: SME Task Routing"
+	case 3:
+		return fmt.Sprintf("Opened Phase 3: Stakeholder Kickoff Charter & Workback Schedule for [%s].", reportName),
+			h.a2uiGen.GeneratePhase3KickoffSurface(),
+			"Phase 3: Stakeholder Kickoff"
+	case 4:
+		return fmt.Sprintf("Opened Phase 4: Principal TSA RAG Ingestion & Grounded Drafts for [%s].", reportName),
+			h.a2uiGen.GeneratePhase4BSurface(),
+			"Phase 4B: Grounded Drafts Generated"
+	case 5:
+		return fmt.Sprintf("Opened Phase 5: On-Demand Demo Sandboxes & Storyboard Playbook for [%s].", reportName),
+			h.a2uiGen.GeneratePhase5Surface(),
+			"Phase 5: Demo Sandboxes"
+	case 6:
+		return fmt.Sprintf("Opened Phase 6: Executive Review Panel & GA Deficit Attestation Waivers for [%s].", reportName),
+			h.a2uiGen.GeneratePhase6Surface(),
+			"Phase 6: Executive Review"
+	case 7:
+		return fmt.Sprintf("Opened Phase 7: Primary Portal Publication & Contributor Recognition Manifesto for [%s].", reportName),
+			h.a2uiGen.GeneratePhase7Surface(),
+			"Phase 7: Primary Publication"
+	default:
+		return fmt.Sprintf("Opened Phase 1: Universal Analyst Document Intake for [%s].", reportName),
+			h.a2uiGen.GeneratePhase1IntakeSurface(reportName),
+			"Phase 1: Document Intake"
+	}
 }
 
 func (h *A2UIHandler) ConfigureUnification(unifiedBackendURL, lifecyclePolicy string) {
@@ -257,6 +347,28 @@ func (h *A2UIHandler) HandleChat(c *gin.Context) {
 		currentPhase = 2
 		lastStep = "Phase 2: SME Task Routing"
 
+	case "invoke_narrative_strategy", "generate_narrative_strategy_agent":
+		resp.ResponseText = fmt.Sprintf("Phase 2B AR Narrative Strategy synthesized for [%s]. Competitive messaging pillars and analyst caution rebuttals are ready for stakeholder kickoff.", reportName)
+		resp.A2UIPayloads = append(resp.A2UIPayloads, h.a2uiGen.GeneratePhase2NarrativeStrategySurface(reportName))
+		currentPhase = 2
+		lastStep = "Phase 2B: Narrative Strategy"
+
+	case "jump_to_phase", "resume_workspace":
+		defaultPhase := 1
+		if actionID == "resume_workspace" && wsIDStr != "" && h.workspaceSvc != nil {
+			if wsUUID, parseErr := uuid.Parse(wsIDStr); parseErr == nil {
+				if ws, wsErr := h.workspaceSvc.GetWorkspace(c.Request.Context(), wsUUID, c.GetString(CtxUserEmailKey)); wsErr == nil && ws != nil && ws.CurrentPhase >= 1 && ws.CurrentPhase <= 7 {
+					defaultPhase = ws.CurrentPhase
+				}
+			}
+		}
+		targetPhase := parseTargetPhase(contextData, defaultPhase)
+		text, payload, step := h.buildPhaseSurface(targetPhase, reportName)
+		resp.ResponseText = text
+		resp.A2UIPayloads = append(resp.A2UIPayloads, payload)
+		currentPhase = targetPhase
+		lastStep = step
+
 	case "kickoff_project", "generate_timeline", "timeline_action":
 		resp.ResponseText = "Phase 3 Stakeholder Kickoff Charter and Workback Schedule generated. Video recording budget guidelines and calendar freezes committed."
 		resp.A2UIPayloads = append(resp.A2UIPayloads, h.a2uiGen.GeneratePhase3KickoffSurface())
@@ -293,10 +405,10 @@ func (h *A2UIHandler) HandleChat(c *gin.Context) {
 		lastStep = "Phase 6: Executive Review"
 
 	case "open_publication_recognition":
-		resp.ResponseText = "Phase 7 Master Portal Publication & Contributor Recognition Manifesto finalized! 100% complete and approved for upload."
+		resp.ResponseText = "Phase 7 Primary Portal Publication & Contributor Recognition Manifesto finalized! 100% complete and approved for upload."
 		resp.A2UIPayloads = append(resp.A2UIPayloads, h.a2uiGen.GeneratePhase7Surface())
 		currentPhase = 7
-		lastStep = "Phase 7: Final Publication"
+		lastStep = "Phase 7: Primary Publication"
 
 	default:
 		// 2. Natural language phase jumping
@@ -311,10 +423,10 @@ func (h *A2UIHandler) HandleChat(c *gin.Context) {
 			currentPhase = 6
 			lastStep = "Phase 6: Executive Review"
 		} else if strings.Contains(msgLower, "publish") || strings.Contains(msgLower, "recognition") {
-			resp.ResponseText = "Navigating directly to Phase 7: Master Portal Publication & Contributor Recognition Manifesto."
+			resp.ResponseText = "Navigating directly to Phase 7: Primary Portal Publication & Contributor Recognition Manifesto."
 			resp.A2UIPayloads = append(resp.A2UIPayloads, h.a2uiGen.GeneratePhase7Surface())
 			currentPhase = 7
-			lastStep = "Phase 7: Final Publication"
+			lastStep = "Phase 7: Primary Publication"
 		} else if strings.Contains(msgLower, "kickoff") || strings.Contains(msgLower, "charter") {
 			resp.ResponseText = "Navigating directly to Phase 3: Stakeholder Kickoff & OPM/SME Alignment Charter."
 			resp.A2UIPayloads = append(resp.A2UIPayloads, h.a2uiGen.GeneratePhase3KickoffSurface())
@@ -354,8 +466,23 @@ func (h *A2UIHandler) HandleChat(c *gin.Context) {
 				resp.ResponseText = fmt.Sprintf("Under Universal Analyst Evaluation Criteria (Gartner MQ, Forrester Wave, IDC MarketScape), the financial inclusion floor requires >= $25M recognized GAAP annualized revenue from the specific evaluated offering, combined with either >= 40%% YoY revenue growth (CAGR) or >= 50 net-new paying logos during the evaluation period. Standalone CAGR is calculated as: ((Ending Revenue / Beginning Revenue)^(1/Years)) - 1. [Cryptographic Lineage: %s]", prov.SignatureToken[:16])
 			} else if strings.Contains(msgLower, "sovereign") || strings.Contains(msgLower, "region") || strings.Contains(msgLower, "residency") {
 				resp.ResponseText = fmt.Sprintf("Google Cloud supports sovereign cloud and disconnected operations through Sovereign Cloud Regions (e.g. EU-West4 Eemshaven), Assured Workloads policy boundaries, and Google Distributed Cloud (GDC) air-gapped appliances. [Provenance Verified: %s]", prov.SignatureToken[:16])
+			} else if h.agentEngine != nil {
+				engineResp, engineErr := h.agentEngine.Query(c.Request.Context(), agentengine.QueryRequest{
+					Prompt:      sanitizedPrompt,
+					WorkspaceID: wsIDStr,
+				})
+				if engineErr == nil && engineResp != nil && strings.TrimSpace(engineResp.Response) != "" {
+					usedModel := engineResp.Model
+					if usedModel == "" {
+						usedModel = provModel
+					}
+					resp.ResponseText = fmt.Sprintf("%s\n\n[Model: %s | Assigned SME: %s | Provenance: %s]",
+						strings.TrimSpace(engineResp.Response), usedModel, engineResp.AssignedSME, prov.SignatureToken[:16])
+				} else {
+					resp.ResponseText = fmt.Sprintf("The Analyst Response Agent (ARA) analyzed your evaluation query regarding \"%s\" using %s. [Audit Token: %s]", sanitizedPrompt, provModel, prov.SignatureToken[:16])
+				}
 			} else {
-				resp.ResponseText = fmt.Sprintf("The Analyst Response Agent (ARA) has processed your evaluation query regarding \"%s\". All criteria models, portfolio mappings, and workback schedules are actively synchronized with your workspace. [Audit Token: %s]", sanitizedPrompt, prov.SignatureToken[:16])
+				resp.ResponseText = fmt.Sprintf("The Analyst Response Agent (ARA) analyzed your evaluation query regarding \"%s\" using %s. [Audit Token: %s]", sanitizedPrompt, provModel, prov.SignatureToken[:16])
 			}
 		}
 	}

@@ -25,7 +25,7 @@ class _A2UICardRendererState extends State<A2UICardRenderer> {
   void initState() {
     super.initState();
     for (final field in widget.card.fields) {
-      if (field.defaultValue != null) {
+      if (field.defaultValue != null && field.defaultValue.toString().isNotEmpty) {
         _formData[field.id] = field.defaultValue;
       }
     }
@@ -196,7 +196,9 @@ class _A2UICardRendererState extends State<A2UICardRenderer> {
                           readOnly: widget.isReadOnly,
                           decoration: InputDecoration(
                             border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                            hintText: 'Enter ${field.label.toLowerCase()}...',
+                            hintText: (field.placeholder != null && field.placeholder!.isNotEmpty)
+                                ? field.placeholder
+                                : 'Enter ${field.label.toLowerCase()}...',
                             contentPadding: const EdgeInsets.all(12),
                           ),
                           onChanged: (val) => _formData[field.id] = val,
@@ -207,7 +209,9 @@ class _A2UICardRendererState extends State<A2UICardRenderer> {
                           readOnly: widget.isReadOnly,
                           decoration: InputDecoration(
                             border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                            hintText: 'Enter ${field.label.toLowerCase()}...',
+                            hintText: (field.placeholder != null && field.placeholder!.isNotEmpty)
+                                ? field.placeholder
+                                : 'Enter ${field.label.toLowerCase()}...',
                             contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                           ),
                           onChanged: (val) => _formData[field.id] = val,

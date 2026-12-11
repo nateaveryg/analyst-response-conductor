@@ -17,7 +17,7 @@ class JourneyStepper extends StatelessWidget {
     {'title': 'Phase 4: Principal TSA RAG', 'desc': '18-Tab RFI Grounding'},
     {'title': 'Phase 5: Demo Sandboxes', 'desc': 'Storyboard Playbook'},
     {'title': 'Phase 6: VP/GM Governance', 'desc': 'Compliance & Waivers'},
-    {'title': 'Phase 7: Master Publication', 'desc': 'Manifesto & Delivery'},
+    {'title': 'Phase 7: Primary Publication', 'desc': 'Manifesto & Delivery'},
   ];
 
   @override

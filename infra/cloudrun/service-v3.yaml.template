@@ -57,7 +57,7 @@ spec:
             - name: VERTEX_AI_LOCATION
               value: "us-central1"
             - name: VERTEX_AI_MODEL
-              value: "gemini-3.8-flash"
+              value: "gemini-4-hydrogen"
             - name: ENVIRONMENT
               value: "production" # from-param: ${ENVIRONMENT}
             - name: SERVICE_VERSION

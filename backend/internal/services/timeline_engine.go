@@ -65,7 +65,7 @@ func (e *TimelineEngine) GenerateTimeline(targetDeadline time.Time, exclusions [
 		{"Final Video Recording & TOC Bookmark Verification", 8, "5. Deploy On-Demand Demo Environments", "opm-coordinator@ & SMEs"},
 		{"Executive Approval Panel Review & Waiver Requests", 5, "6. Manage Executive Reviews & Address Inaccuracies", "Executive Review Panel"},
 		{"Final QA, Packaging, and Form Submission", 2, "6. Manage Executive Reviews & Address Inaccuracies", "Portal Administrator & Legal"},
-		{"Master Portal Upload, Publication & Recognition", 0, "7. Finalize Publication Strategy & Recognize Contributors", "Portal Administrator"},
+		{"Primary Portal Upload, Publication & Recognition", 0, "7. Finalize Publication Strategy & Recognize Contributors", "Portal Administrator"},
 	}
 
 	var milestones []Milestone

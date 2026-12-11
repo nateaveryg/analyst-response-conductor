@@ -550,5 +550,18 @@ def test_adversarial_flutter_dart_go_toolchain_hygiene():
         assert src.count("(") == src.count(")"), f"Unbalanced parentheses in {dart_file.name}"
         assert src.count("[") == src.count("]"), f"Unbalanced brackets in {dart_file.name}"
 
+    # Verify live-audit regression guards across Flutter client widgets
+    pluto_src = (repo_root / "frontend" / "lib" / "widgets" / "pluto_spreadsheet_view.dart").read_text(encoding="utf-8")
+    assert "formatConfidencePercent(" in pluto_src, "PlutoGrid confidence renderer must prevent 9,840.0% double-percent bug"
+    assert "setFilter(" in pluto_src, "PlutoGrid worksheet tab ChoiceChips must filter rows via PlutoGridStateManager"
+    assert "#,###.0%" not in pluto_src, "Legacy double-multiplying percent format must stay removed"
+
+    surface_src = (repo_root / "frontend" / "lib" / "models" / "a2ui_surface.dart").read_text(encoding="utf-8")
+    assert "final String? placeholder;" in surface_src, "A2UIField must separate placeholder from defaultValue"
+
+    stepper_src = (repo_root / "frontend" / "lib" / "widgets" / "journey_stepper.dart").read_text(encoding="utf-8")
+    assert "Primary Publication" in stepper_src
+    assert "Master Publication" not in stepper_src, "Non-inclusive Phase 7 label must stay replaced"
+
 
 

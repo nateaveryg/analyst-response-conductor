@@ -17,11 +17,14 @@ class GovernanceRadarModal extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final screenWidth = MediaQuery.of(context).size.width;
+    final modalWidth = screenWidth < 880 ? screenWidth - 48 : 800.0;
+
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      insetPadding: const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
       child: Container(
-        width: 800,
+        width: modalWidth,
         constraints: const BoxConstraints(maxHeight: 700),
         padding: const EdgeInsets.all(24.0),
         child: Column(
@@ -39,20 +42,23 @@ class GovernanceRadarModal extends StatelessWidget {
                   child: const Icon(Icons.shield_outlined, color: Color(0xFF137333), size: 24),
                 ),
                 const SizedBox(width: 12),
-                const Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Enterprise AI Governance Radar & Compliance Audit',
-                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                    ),
-                    Text(
-                      'Model Armor DLP • Sovereign Cloud Residency • Dual-Custody Attestation Waivers',
-                      style: TextStyle(fontSize: 12, color: Colors.grey),
-                    ),
-                  ],
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Enterprise AI Governance Radar & Compliance Audit',
+                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      Text(
+                        'Model Armor DLP • Sovereign Cloud Residency • Dual-Custody Attestation Waivers',
+                        style: TextStyle(fontSize: 12, color: Colors.grey),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
                 ),
-                const Spacer(),
                 IconButton(
                   icon: const Icon(Icons.close),
                   onPressed: () => Navigator.of(context).pop(),
@@ -61,38 +67,41 @@ class GovernanceRadarModal extends StatelessWidget {
             ),
             const Divider(height: 32),
 
-            // Top Metric Cards Grid
-            Row(
-              children: [
-                _buildMetricCard(
-                  title: 'Overall Governance Score',
-                  value: '${(report.overallComplianceScore * 100).toInt()}%',
-                  icon: Icons.verified_user,
-                  color: const Color(0xFF137333),
-                ),
-                const SizedBox(width: 12),
-                _buildMetricCard(
-                  title: 'RAG Grounding Fidelity',
-                  value: '${(report.ragGroundingFidelity * 100).toInt()}%',
-                  icon: Icons.model_training,
-                  color: const Color(0xFF1A73E8),
-                ),
-                const SizedBox(width: 12),
-                _buildMetricCard(
-                  title: 'Sovereign Residency',
-                  value: report.sovereignResidencyCompliant ? 'Compliant' : 'Non-Compliant',
-                  subtitle: report.sovereignRegion,
-                  icon: Icons.public,
-                  color: const Color(0xFF8E24AA),
-                ),
-                const SizedBox(width: 12),
-                _buildMetricCard(
-                  title: 'OSS Licenses Cleared',
-                  value: report.ossLicensesCleared ? 'Apache-2.0 / MIT' : 'Blocked',
-                  icon: Icons.gavel,
-                  color: const Color(0xFFE37400),
-                ),
-              ],
+            // Top Metric Cards Grid (uniform card heights via IntrinsicHeight)
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildMetricCard(
+                    title: 'Overall Governance Score',
+                    value: '${(report.overallComplianceScore * 100).toInt()}%',
+                    icon: Icons.verified_user,
+                    color: const Color(0xFF137333),
+                  ),
+                  const SizedBox(width: 12),
+                  _buildMetricCard(
+                    title: 'RAG Grounding Fidelity',
+                    value: '${(report.ragGroundingFidelity * 100).toInt()}%',
+                    icon: Icons.model_training,
+                    color: const Color(0xFF1A73E8),
+                  ),
+                  const SizedBox(width: 12),
+                  _buildMetricCard(
+                    title: 'Sovereign Residency',
+                    value: report.sovereignResidencyCompliant ? 'Compliant' : 'Non-Compliant',
+                    subtitle: report.sovereignRegion,
+                    icon: Icons.public,
+                    color: const Color(0xFF8E24AA),
+                  ),
+                  const SizedBox(width: 12),
+                  _buildMetricCard(
+                    title: 'OSS Licenses Cleared',
+                    value: report.ossLicensesCleared ? 'Apache-2.0 / MIT' : 'Blocked',
+                    icon: Icons.gavel,
+                    color: const Color(0xFFE37400),
+                  ),
+                ],
+              ),
             ),
             const SizedBox(height: 24),
 
