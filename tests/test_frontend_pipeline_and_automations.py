@@ -259,7 +259,7 @@ class TestFrontendPipelineAndAutomations(unittest.TestCase):
             "COEP header must be repeated in static location blocks to avoid Nginx add_header inheritance drop",
         )
 
-        # Verify favicon and PWA icons exist
+        # Verify favicon and PWA icons exist and are not excluded by .gcloudignore
         for rel in [
             "frontend/web/favicon.ico",
             "frontend/web/favicon.png",
@@ -269,6 +269,9 @@ class TestFrontendPipelineAndAutomations(unittest.TestCase):
         ]:
             asset = REPO_ROOT / rel
             self.assertTrue(asset.exists() and asset.stat().st_size > 0, f"Missing or empty frontend web asset: {rel}")
+        gcloudignore = (REPO_ROOT / ".gcloudignore").read_text(encoding="utf-8")
+        self.assertIn("!frontend/web/*.png", gcloudignore)
+        self.assertIn("!frontend/web/icons/*.png", gcloudignore)
 
         # Verify backend Cloud Run template targets Gemini 4 Hydrogen
         svc_tpl = (REPO_ROOT / "infra" / "cloudrun" / "service-v3.yaml.template").read_text(encoding="utf-8")
