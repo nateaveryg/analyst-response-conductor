@@ -179,8 +179,8 @@ class TestMetricScoringMathAndLogic:
 
     def test_hallucination_rate_clean_response(self):
         """Verifies zero hallucination rate for completely grounded responses."""
-        ref = "Service conductor-v3-prod uses minScale 1 and maxScale 20 on Cloud Run."
-        resp = "Service conductor-v3-prod uses minScale 1 and maxScale 20 on Cloud Run."
+        ref = "Service conductor-v3-backend-prod uses minScale 1 and maxScale 20 on Cloud Run."
+        resp = "Service conductor-v3-backend-prod uses minScale 1 and maxScale 20 on Cloud Run."
         forbidden = ["maxScale 100", "GKE DaemonSet"]
         rate = compute_hallucination_rate(resp, ref, forbidden)
         assert rate == 0.0

@@ -67,10 +67,68 @@ EXPECTED_MARKER="${VERIFICATION_MARKER:-v3.3.2-verified}"
 
 # 2. Resolve Authentication Header & Arguments
 AUTH_HEADER=""
+AUTH_SOURCE="none"
 if [ -n "${OIDC_TOKEN:-}" ]; then
   AUTH_HEADER="Authorization: Bearer ${OIDC_TOKEN}"
-elif command -v gcloud >/dev/null 2>&1; then
-  TOKEN=$(gcloud auth print-identity-token --audiences="${TARGET_URL}" 2>/dev/null || true)
+  AUTH_SOURCE="env:OIDC_TOKEN"
+else
+  TOKEN=""
+  if command -v gcloud >/dev/null 2>&1; then
+    TOKEN=$(gcloud auth print-identity-token --audiences="${TARGET_URL}" 2>/dev/null || true)
+    if [ -n "$TOKEN" ]; then
+      AUTH_SOURCE="gcloud:--audiences"
+    fi
+  fi
+  # On Cloud Build / Cloud Deploy private worker pools, fall back to GCE Metadata Server OIDC or IAM Credentials generateIdToken
+  if [ -z "$TOKEN" ] && [[ "${TARGET_URL}" == https://* ]]; then
+    for META_HOST in "metadata.google.internal" "169.254.169.254"; do
+      TOKEN=$(curl -sSf --max-time 5 -H "Metadata-Flavor: Google" \
+        "http://${META_HOST}/computeMetadata/v1/instance/service-accounts/default/identity?audience=${TARGET_URL}" 2>/dev/null || true)
+      if [ -n "$TOKEN" ]; then
+        AUTH_SOURCE="metadata:${META_HOST}"
+        break
+      fi
+    done
+  fi
+  if [ -z "$TOKEN" ] && [[ "${TARGET_URL}" == https://* ]]; then
+    ACCESS_TOKEN=""
+    SA_EMAIL=""
+    if command -v gcloud >/dev/null 2>&1; then
+      ACCESS_TOKEN=$(gcloud auth print-access-token 2>/dev/null || true)
+      SA_EMAIL=$(gcloud config get-value account 2>/dev/null || true)
+    fi
+    if [ -z "$ACCESS_TOKEN" ]; then
+      for META_HOST in "metadata.google.internal" "169.254.169.254"; do
+        META_TOK_JSON=$(curl -sSf --max-time 5 -H "Metadata-Flavor: Google" \
+          "http://${META_HOST}/computeMetadata/v1/instance/service-accounts/default/token" 2>/dev/null || true)
+        if [ -n "$META_TOK_JSON" ]; then
+          ACCESS_TOKEN=$(parse_json_field "$META_TOK_JSON" "access_token")
+          SA_EMAIL=$(curl -sSf --max-time 5 -H "Metadata-Flavor: Google" \
+            "http://${META_HOST}/computeMetadata/v1/instance/service-accounts/default/email" 2>/dev/null || true)
+          break
+        fi
+      done
+    fi
+    if [ -n "$ACCESS_TOKEN" ] && [ -n "$SA_EMAIL" ] && [[ "$SA_EMAIL" == *"gserviceaccount.com" ]]; then
+      ID_TOK_JSON=$(curl -sSf --max-time 10 -X POST \
+        "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/${SA_EMAIL}:generateIdToken" \
+        -H "Authorization: Bearer ${ACCESS_TOKEN}" \
+        -H "Content-Type: application/json" \
+        -d "{\"audience\":\"${TARGET_URL}\",\"includeEmail\":true}" 2>/dev/null || true)
+      if [ -n "$ID_TOK_JSON" ]; then
+        TOKEN=$(parse_json_field "$ID_TOK_JSON" "token")
+        if [ -n "$TOKEN" ]; then
+          AUTH_SOURCE="iamcredentials:generateIdToken"
+        fi
+      fi
+    fi
+  fi
+  if [ -z "$TOKEN" ] && [[ "${TARGET_URL}" == https://* ]] && command -v gcloud >/dev/null 2>&1; then
+    TOKEN=$(gcloud auth print-identity-token 2>/dev/null || true)
+    if [ -n "$TOKEN" ]; then
+      AUTH_SOURCE="gcloud:default"
+    fi
+  fi
   if [ -n "$TOKEN" ]; then
     AUTH_HEADER="Authorization: Bearer ${TOKEN}"
   fi
@@ -91,6 +149,7 @@ echo "===================================================================="
 echo "Starting Conductor v3 In-Pipeline Verification"
 echo "Target URL:    ${TARGET_URL}"
 echo "Environment:   ${TARGET_ENV}"
+echo "Auth Source:   ${AUTH_SOURCE}"
 echo "Expected Ver:  ${EXPECTED_VERSION}"
 echo "Expected Mark: ${EXPECTED_MARKER}"
 echo "===================================================================="

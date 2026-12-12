@@ -1027,7 +1027,7 @@ def build_tab_registry(
             tab_id=4,
             name="Cloud Run Services",
             surface="Surface 3: Enterprise Control Plane",
-            url=f"https://console.cloud.google.com/run/detail/{region}/conductor-v3-prod?project={project_id}",
+            url=f"https://console.cloud.google.com/run/detail/{region}/conductor-v3-backend-prod?project={project_id}",
             scroll_target=180,
             description="Live production agent service with SPIFFE identity",
         ),
@@ -1767,7 +1767,7 @@ class BrowserController:
                     if tab_id in (3, 9):
                         specific_keyword = "conductor-v3-pipeline"
                     elif tab_id == 4:
-                        specific_keyword = "conductor-v3-prod"
+                        specific_keyword = "conductor-v3-backend-prod"
                     elif tab_id == 6:
                         specific_keyword = "conductor-repo"
                     elif tab_id == 7:
@@ -1839,7 +1839,7 @@ class BrowserController:
                             except Exception as ex:
                                 print(f"  [Browser Notice] Tab 2 builds history reset note: {ex}")
                         elif tab_id == 4 and (
-                            "conductor-v3-prod" not in m_url
+                            "conductor-v3-backend-prod" not in m_url
                             or any(k in m_url for k in ("/revisions", "/metrics", "/logs"))
                         ):
                             try:
@@ -3702,7 +3702,7 @@ class DemonstrationAutopilot:
                 f"https://console.cloud.google.com/cloud-build/builds?project={self.project_id}&region={self.region}"
             )
             cloud_run_url = (
-                f"https://console.cloud.google.com/run/detail/{self.region}/conductor-v3-prod?project={self.project_id}"
+                f"https://console.cloud.google.com/run/detail/{self.region}/conductor-v3-backend-prod?project={self.project_id}"
             )
             binauthz_url = (
                 f"https://console.cloud.google.com/security/binary-authorization?project={self.project_id}"
@@ -4936,7 +4936,7 @@ class DemonstrationAutopilot:
         cfg = self.config
         print(f"\n[Workstation Browser IDE Terminal] Submitting {cfg['standard']} query with SPIFFE identity:")
         query_cmd = (
-            "curl -s -i -X POST https://conductor-v3-prod-4izasuhqpq-uc.a.run.app/query \\\n"
+            "curl -s -i -X POST https://conductor-v3-backend-prod-4izasuhqpq-uc.a.run.app/query \\\n"
             '  -H "Content-Type: application/json" \\\n'
             f'  -H "X-Goog-Spiffe-Id: spiffe://{self.project_id}.iam.gserviceaccount.com/conductor-gateway" \\\n'
             f'  -d \'{{"prompt": "{cfg["prompt"]}"}}\''
@@ -4949,7 +4949,7 @@ class DemonstrationAutopilot:
 
         print("\n[Workstation Browser IDE Terminal] Validating service health probe:")
         self.keystroke_engine.type_text(
-            "curl -s -i https://conductor-v3-prod-4izasuhqpq-uc.a.run.app/health",
+            "curl -s -i https://conductor-v3-backend-prod-4izasuhqpq-uc.a.run.app/health",
             inject_browser=True,
         )
         print("HTTP/2 200 OK")
@@ -5010,9 +5010,9 @@ class DemonstrationAutopilot:
         )
         self.keystroke_engine.type_text(apphub_list_cmd, inject_browser=True)
         print("SERVICE_ID            DISPLAY_NAME                     ENV          CRITICALITY")
-        print("conductor-v3-prod     Conductor Production Engine      PRODUCTION   MISSION_CRITICAL")
-        print("conductor-v3-staging  Conductor Staging Engine         STAGING      MEDIUM")
-        print("conductor-v3-dev      Conductor Development Engine     DEVELOPMENT  LOW")
+        print("conductor-v3-backend-prod     Conductor Production Engine      PRODUCTION   MISSION_CRITICAL")
+        print("conductor-v3-backend-staging  Conductor Staging Engine         STAGING      MEDIUM")
+        print("conductor-v3-backend-dev      Conductor Development Engine     DEVELOPMENT  LOW")
         print("conductor-db          Conductor Core Database          PRODUCTION   MISSION_CRITICAL")
         print("conductor-cache       Conductor State Cache            PRODUCTION   HIGH")
         print("conductor-pipeline    Conductor Cloud Deploy Pipeline  PRODUCTION   MISSION_CRITICAL")
@@ -5025,7 +5025,7 @@ class DemonstrationAutopilot:
         )
         self.keystroke_engine.type_text(dci_cmd, inject_browser=True)
         print("state: COMPLETE")
-        print(f"appHubService: //apphub.googleapis.com/projects/{self.project_id}/locations/{self.region}/applications/conductor-app/services/conductor-v3-prod")
+        print(f"appHubService: //apphub.googleapis.com/projects/{self.project_id}/locations/{self.region}/applications/conductor-app/services/conductor-v3-backend-prod")
         print("Key takeaway: Developer Connect Insights bridges runtime deployments directly to App Hub topology and root-cause git commits.")
 
         print("\n[Workstation Browser IDE Terminal] Computing Real-Time DORA Metrics from DCI Deployment Events:")
@@ -5041,7 +5041,7 @@ class DemonstrationAutopilot:
         )
         self.keystroke_engine.type_text(dora_query_cmd, inject_browser=True)
         print("DEPLOY_TIME          SERVICE           REVISION                 COMMIT_SHA")
-        print("2026-09-12 03:44:13  conductor-v3-prod conductor-v3-prod-mtxt12 5460433e")
+        print("2026-09-12 03:44:13  conductor-v3-backend-prod conductor-v3-backend-prod-mtxt12 5460433e")
         print("Key takeaway: DCI deployment telemetry automatically powers all four DORA delivery metrics.")
 
         # Transition smoothly to Pantheon console tabs: Cloud Run (Tab 4) and AppHub (Tab 7)
@@ -5577,7 +5577,7 @@ def run_preflight_check(
     health_ok = False
     try:
         cr_res = subprocess.run(
-            ["gcloud", "run", "services", "describe", "conductor-v3-prod", f"--region={region}", f"--project={project_id}", "--format=json"],
+            ["gcloud", "run", "services", "describe", "conductor-v3-backend-prod", f"--region={region}", f"--project={project_id}", "--format=json"],
             capture_output=True,
             text=True,
             check=False,
@@ -5588,9 +5588,23 @@ def run_preflight_check(
         pass
 
     try:
+        headers = {"User-Agent": "Nokia-EBC-Preflight-Check/1.0"}
+        try:
+            tok_res = subprocess.run(
+                ["gcloud", "auth", "print-identity-token"],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=min(timeout_seconds, 10),
+            )
+            token = tok_res.stdout.strip()
+            if tok_res.returncode == 0 and token:
+                headers["Authorization"] = f"Bearer {token}"
+        except (subprocess.TimeoutExpired, OSError, Exception):
+            pass
         req = urllib.request.Request(
-            "https://conductor-v3-prod-4izasuhqpq-uc.a.run.app/health",
-            headers={"User-Agent": "Nokia-EBC-Preflight-Check/1.0"},
+            "https://conductor-v3-backend-prod-4izasuhqpq-uc.a.run.app/health",
+            headers=headers,
         )
         with urllib.request.urlopen(req, timeout=timeout_seconds) as resp:
             if resp.status == 200:
@@ -5601,7 +5615,7 @@ def run_preflight_check(
     if run_ok and health_ok:
         results["surface_5_cloud_run"] = {
             "status": "PASS",
-            "message": "Cloud Run service 'conductor-v3-prod' healthy (v3.3.2, functional_type=agent).",
+            "message": "Cloud Run service 'conductor-v3-backend-prod' healthy (v3.3.2, functional_type=agent).",
         }
     else:
         critical_failures += 1

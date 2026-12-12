@@ -1,6 +1,6 @@
 """
 Empirical Challenger Verification Script for Conductor v3 Iteration 3
-Target: https://conductor-v3-prod-4izasuhqpq-uc.a.run.app
+Target: https://conductor-v3-backend-prod-4izasuhqpq-uc.a.run.app
 
 Audits:
 1. Root URL (/) loads Flutter Web application (index.html, flutter_bootstrap.js, main.dart.wasm / main.dart.js) with HTTP 200.
@@ -18,7 +18,7 @@ import json
 import urllib.request
 from playwright.sync_api import sync_playwright
 
-PROD_URL = "https://conductor-v3-prod-4izasuhqpq-uc.a.run.app"
+PROD_URL = "https://conductor-v3-backend-prod-4izasuhqpq-uc.a.run.app"
 ARTIFACTS_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "test_artifacts", "v3_3_empirical"))
 
 def run_empirical_verification():

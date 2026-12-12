@@ -131,9 +131,10 @@ server {
         add_header Cross-Origin-Opener-Policy "same-origin" always;
     }
 
-    # Reverse Proxy to Agent Platform Agent Gateway (Failsafe Same-Origin Mode)
+    # Reverse Proxy to IAM-Authenticated Conductor v3 Backend (Zero-Trust OIDC X-Serverless-Authorization)
     location /api/ {
         set $agent_gateway_url "${AGENT_GATEWAY_URL}";
+        include /tmp/backend_auth.inc;
         proxy_pass $agent_gateway_url;
         proxy_ssl_server_name on;
         proxy_ssl_protocols TLSv1.2 TLSv1.3;

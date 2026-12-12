@@ -105,7 +105,7 @@ class TestDemoAutopilot:
         # Tab 4: Cloud Run
         assert tabs[4].name == "Cloud Run Services"
         assert "test-proj-123" in tabs[4].url
-        assert "conductor-v3-prod" in tabs[4].url
+        assert "conductor-v3-backend-prod" in tabs[4].url
 
         # Tab 5: Binary Authorization
         assert tabs[5].name == "Binary Authorization Platform Policy"
@@ -6648,7 +6648,7 @@ class TestDemoAutopilot:
         page_cd.url = "https://console.cloud.google.com/deploy/delivery-pipelines/us-central1/conductor-v3-pipeline?project=test-p"
 
         page_cr = MagicMock()
-        page_cr.url = "https://console.cloud.google.com/run/detail/us-central1/conductor-v3-prod?project=test-p"
+        page_cr.url = "https://console.cloud.google.com/run/detail/us-central1/conductor-v3-backend-prod?project=test-p"
 
         page_ba = MagicMock()
         page_ba.url = "https://console.cloud.google.com/security/binary-authorization?project=test-p"
@@ -6767,7 +6767,7 @@ class TestDemoAutopilot:
         page_cd.url = "https://console.cloud.google.com/deploy/delivery-pipelines/us-central1/conductor-v3-pipeline?project=test-p"
 
         page_cr = MagicMock()
-        page_cr.url = "https://console.cloud.google.com/run/detail/us-central1/conductor-v3-prod?project=test-p"
+        page_cr.url = "https://console.cloud.google.com/run/detail/us-central1/conductor-v3-backend-prod?project=test-p"
 
         page_ba = MagicMock()
         page_ba.url = "https://console.cloud.google.com/security/binary-authorization?project=test-p"
@@ -7087,9 +7087,9 @@ class TestDemoAutopilot:
         assert "targetId: prod" in out
         assert "Key takeaway: Cloud Deploy orchestrates declarative multi-stage rollouts across dev, staging, and prod targets." in out
 
-        assert "conductor-v3-prod" in out
-        assert "conductor-v3-staging" in out
-        assert "conductor-v3-dev" in out
+        assert "conductor-v3-backend-prod" in out
+        assert "conductor-v3-backend-staging" in out
+        assert "conductor-v3-backend-dev" in out
         assert "conductor-db" in out
         assert "conductor-cache" in out
         assert "conductor-pipeline" in out
@@ -7240,7 +7240,7 @@ class TestDemoAutopilot:
 
         # Tab 4 page
         page_cr = MagicMock()
-        page_cr.url = "https://console.cloud.google.com/run/detail/us-central1/conductor-v3-prod?project=test-p"
+        page_cr.url = "https://console.cloud.google.com/run/detail/us-central1/conductor-v3-backend-prod?project=test-p"
 
         # Tab 5 page
         page_ba = MagicMock()
@@ -7304,7 +7304,7 @@ class TestDemoAutopilot:
         page_cd_rollout.url = "https://console.cloud.google.com/deploy/delivery-pipelines/us-central1/conductor-v3-pipeline/rollouts/release-v3-to-prod-0001?project=test-p"
 
         page_cr_revisions = MagicMock()
-        page_cr_revisions.url = "https://console.cloud.google.com/run/detail/us-central1/conductor-v3-prod/revisions?project=test-p"
+        page_cr_revisions.url = "https://console.cloud.google.com/run/detail/us-central1/conductor-v3-backend-prod/revisions?project=test-p"
 
         page_ba_edit = MagicMock()
         page_ba_edit.url = "https://console.cloud.google.com/security/binary-authorization/policies/edit?project=test-p"
@@ -7363,7 +7363,7 @@ class TestDemoAutopilot:
         page_cd.url = "https://console.cloud.google.com/deploy/delivery-pipelines/us-central1/conductor-v3-pipeline?project=test-p"
 
         page_cr = MagicMock()
-        page_cr.url = "https://console.cloud.google.com/run/detail/us-central1/conductor-v3-prod?project=test-p"
+        page_cr.url = "https://console.cloud.google.com/run/detail/us-central1/conductor-v3-backend-prod?project=test-p"
 
         page_ba = MagicMock()
         page_ba.url = "https://console.cloud.google.com/security/binary-authorization?project=test-p"
@@ -7418,7 +7418,7 @@ class TestDemoAutopilot:
             assert expected_tab in nav_tabs, f"Expected tab {expected_tab} to be reset in revert_state"
 
         # Verify Tab 4 Cloud Run URL
-        expected_cr_url = f"https://console.cloud.google.com/run/detail/{auto.region}/conductor-v3-prod?project={auto.project_id}"
+        expected_cr_url = f"https://console.cloud.google.com/run/detail/{auto.region}/conductor-v3-backend-prod?project={auto.project_id}"
         assert auto.tabs[4].url == expected_cr_url
         assert ((4, expected_cr_url),) in nav_calls
 
@@ -7526,7 +7526,7 @@ class TestDemoAutopilot:
         page_cd.url = "https://console.cloud.google.com/deploy/delivery-pipelines/us-central1/conductor-v3-pipeline?project=test-p"
 
         page_cr = MagicMock()
-        page_cr.url = "https://console.cloud.google.com/run/detail/us-central1/conductor-v3-prod?project=test-p"
+        page_cr.url = "https://console.cloud.google.com/run/detail/us-central1/conductor-v3-backend-prod?project=test-p"
 
         page_ba = MagicMock()
         page_ba.url = "https://console.cloud.google.com/security/binary-authorization?project=test-p"
@@ -7583,7 +7583,7 @@ class TestDemoAutopilot:
         page_cd.url = "https://console.cloud.google.com/deploy/delivery-pipelines/us-central1/conductor-v3-pipeline?project=test-p"
 
         page_cr = MagicMock()
-        page_cr.url = "https://console.cloud.google.com/run/detail/us-central1/conductor-v3-prod?project=test-p"
+        page_cr.url = "https://console.cloud.google.com/run/detail/us-central1/conductor-v3-backend-prod?project=test-p"
 
         page_ba = MagicMock()
         page_ba.url = "https://console.cloud.google.com/security/binary-authorization?project=test-p"

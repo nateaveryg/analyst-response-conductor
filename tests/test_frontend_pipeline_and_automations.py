@@ -277,6 +277,34 @@ class TestFrontendPipelineAndAutomations(unittest.TestCase):
         svc_tpl = (REPO_ROOT / "infra" / "cloudrun" / "service-v3.yaml.template").read_text(encoding="utf-8")
         self.assertIn('value: "gemini-4-hydrogen"', svc_tpl)
 
+    def test_07_zero_trust_oidc_backend_rename_wiring(self):
+        """Verifies frontend Nginx injects OIDC X-Serverless-Authorization and targets conductor-v3-backend-*."""
+        oidc_script = REPO_ROOT / "infra" / "frontend" / "40-refresh-oidc-token.sh"
+        self.assertTrue(oidc_script.exists(), "Missing 40-refresh-oidc-token.sh")
+        script_text = oidc_script.read_text(encoding="utf-8")
+        self.assertIn("X-Serverless-Authorization", script_text)
+        self.assertIn("metadata.google.internal", script_text)
+        self.assertIn("Metadata-Flavor: Google", script_text)
+
+        nginx_conf = (REPO_ROOT / "infra" / "frontend" / "nginx.conf.template").read_text(encoding="utf-8")
+        self.assertIn("include /tmp/backend_auth.inc;", nginx_conf)
+
+        dockerfile_fe = (REPO_ROOT / "Dockerfile.frontend").read_text(encoding="utf-8")
+        self.assertIn("40-refresh-oidc-token.sh", dockerfile_fe)
+        self.assertIn("https://conductor-v3-backend-prod-4izasuhqpq-uc.a.run.app", dockerfile_fe)
+
+        for env_name in ("dev", "staging", "prod"):
+            svc = load_yaml_documents(REPO_ROOT / "infra" / "cloudrun" / f"service-frontend-{env_name}.yaml")[0]
+            envs = {
+                e["name"]: e.get("value")
+                for e in svc["spec"]["template"]["spec"]["containers"][0].get("env", [])
+            }
+            self.assertEqual(
+                envs.get("AGENT_GATEWAY_URL"),
+                f"https://conductor-v3-backend-{env_name}-4izasuhqpq-uc.a.run.app",
+                f"Frontend {env_name} must point AGENT_GATEWAY_URL to conductor-v3-backend-{env_name}",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

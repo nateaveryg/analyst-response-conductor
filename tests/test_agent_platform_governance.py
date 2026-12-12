@@ -75,14 +75,13 @@ class TestDeclarativeManifestGovernance:
         valid, errors = AgentPlatformAdmissionController.validate_service_manifest(svc)
         assert valid, f"Service template admission validation failed: {errors}"
 
-        # Check metadata
+        # Check Service-level metadata (Cloud Run enforces identity-type and identity-certificate-enabled on Revision template only)
         meta = svc.get("metadata", {})
         labels = meta.get("labels", {})
         annotations = meta.get("annotations", {})
         assert labels.get("functional-type") == "agent"
-        assert annotations.get("run.googleapis.com/functional-type") == "agent"
-        assert annotations.get("run.googleapis.com/identity-type") == "agent-identity"
-        assert annotations.get("run.googleapis.com/identity-certificate-enabled") == "true"
+        assert annotations.get("apphub.cloud.google.com/functional-type") == "agent"
+        assert "run.googleapis.com/identity-certificate-enabled" not in annotations
 
         # Check revision template
         tpl_meta = svc.get("spec", {}).get("template", {}).get("metadata", {})
@@ -229,19 +228,20 @@ class TestManifestTemplateCompilation:
         assert valid, f"Compiled manifest for '{env}' failed admission validation: {errors}"
 
         # Verify environment-specific parameter substitution
-        assert parsed["metadata"]["name"] == f"conductor-v3-{env}"
+        assert parsed["metadata"]["name"] == f"conductor-v3-backend-{env}"
         assert parsed["metadata"]["labels"]["env"] == env
         assert parsed["spec"]["template"]["metadata"]["labels"]["env"] == env
 
-        # Verify agent identity annotations are preserved after compilation
-        assert parsed["metadata"]["annotations"]["run.googleapis.com/functional-type"] == "agent"
-        assert parsed["metadata"]["annotations"]["run.googleapis.com/identity-type"] == "agent-identity"
-        assert parsed["metadata"]["annotations"]["run.googleapis.com/identity-certificate-enabled"] == "true"
+        # Verify agent identity annotations are preserved on Revision template (and Service declares App Hub functional-type)
+        assert parsed["metadata"]["annotations"]["apphub.cloud.google.com/functional-type"] == "agent"
+        assert "run.googleapis.com/identity-certificate-enabled" not in parsed["metadata"]["annotations"]
         assert parsed["spec"]["template"]["metadata"]["annotations"]["run.googleapis.com/functional-type"] == "agent"
+        assert parsed["spec"]["template"]["metadata"]["annotations"]["run.googleapis.com/identity-type"] == "agent-identity"
+        assert parsed["spec"]["template"]["metadata"]["annotations"]["run.googleapis.com/identity-certificate-enabled"] == "true"
 
     def test_compile_manifest_missing_parameter_raises_keyerror(self, template_content: str):
         """Verifies compile_manifest_template raises KeyError when required directive is missing."""
-        incomplete_params = {"SERVICE_NAME": "conductor-v3-dev"}
+        incomplete_params = {"SERVICE_NAME": "conductor-v3-backend-dev"}
         with pytest.raises(KeyError) as exc_info:
             compile_manifest_template(template_content, incomplete_params)
         assert "Missing required deployment parameter" in str(exc_info.value)

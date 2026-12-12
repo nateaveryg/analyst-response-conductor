@@ -139,7 +139,7 @@ class TestDemoEnablement:
         assert "X-Goog-Spiffe-Id" in s5
         assert "ISO 42001" in s5
         assert "sub-40ms" in s5
-        assert "conductor-v3-prod-4izasuhqpq-uc.a.run.app" in s5
+        assert "conductor-v3-backend-prod-4izasuhqpq-uc.a.run.app" in s5
 
     def test_dual_environment_clarity(self):
         """Validates explicit environment designations for all stages."""
@@ -514,7 +514,7 @@ class TestDemoEnablement:
             import urllib.request
             import urllib.error
             req = urllib.request.Request(
-                "https://conductor-v3-prod-4izasuhqpq-uc.a.run.app/query",
+                "https://conductor-v3-backend-prod-4izasuhqpq-uc.a.run.app/query",
                 data=payload_raw.encode("utf-8"),
                 headers={
                     "Content-Type": "application/json",
@@ -531,7 +531,7 @@ class TestDemoEnablement:
 
             # Verify that payload missing required prompt returns HTTP 422 on live Cloud Run
             invalid_req = urllib.request.Request(
-                "https://conductor-v3-prod-4izasuhqpq-uc.a.run.app/query",
+                "https://conductor-v3-backend-prod-4izasuhqpq-uc.a.run.app/query",
                 data=b"{}",
                 headers={
                     "Content-Type": "application/json",
@@ -586,7 +586,7 @@ class TestDemoEnablement:
         """Validates live Cloud Workstations and Cloud Run URLs, project, and region identifiers."""
         content = RUNBOOK_FILE.read_text(encoding="utf-8")
         assert "nokia-ebc-demo.cluster-d5k7c4kx5zhhyx4wywsbmhwqvm.cloudworkstations.dev" in content
-        assert "conductor-v3-prod-4izasuhqpq-uc.a.run.app" in content
+        assert "conductor-v3-backend-prod-4izasuhqpq-uc.a.run.app" in content
         assert "riccardo-blog-test-v1" in content
         assert "us-central1" in content
 

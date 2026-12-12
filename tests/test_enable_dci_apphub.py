@@ -33,7 +33,7 @@ def test_script_declares_target_configuration():
     assert 'PROJECT_ID="riccardo-blog-test-v1"' in content
     assert 'REGION="us-central1"' in content
     assert 'APP_ID="conductor-app"' in content
-    assert 'SERVICE_NAME="conductor-v3-prod"' in content
+    assert 'SERVICE_NAME="conductor-v3-backend-prod"' in content
     assert 'INSIGHTS_CONFIG_ID="conductor-insights"' in content
 
 

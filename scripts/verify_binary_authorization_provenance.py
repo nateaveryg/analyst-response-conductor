@@ -605,7 +605,7 @@ def run_verification(project_id: str, region: str, live: bool = False) -> Dict[s
 
     # 3. Check Compliant Container Admission
     req_compliant = DeploymentRequest(
-        service_name="conductor-v3-prod",
+        service_name="conductor-v3-backend-prod",
         image_url=f"{region}-docker.pkg.dev/{project_id}/conductor-repo/conductor-v3",
         image_digest=compliant_digest,
         annotations={"run.googleapis.com/binary-authorization": "default"},
@@ -631,7 +631,7 @@ def run_verification(project_id: str, region: str, live: bool = False) -> Dict[s
 
     # 4. Check Adversarial Unauthorized Container Rejection
     req_unauth = DeploymentRequest(
-        service_name="conductor-v3-prod",
+        service_name="conductor-v3-backend-prod",
         image_url="docker.io/library/nginx",
         image_digest="sha256:bd43d3d8fdbbe597c36fea489886796466a9ea5b662e8c50897d53e190c88a3d",
         annotations={"run.googleapis.com/binary-authorization": "default"},
@@ -680,7 +680,7 @@ def run_verification(project_id: str, region: str, live: bool = False) -> Dict[s
 
     # 5. Check Emergency Breakglass Workflow
     req_bg = DeploymentRequest(
-        service_name="conductor-v3-prod",
+        service_name="conductor-v3-backend-prod",
         image_url=f"{region}-docker.pkg.dev/{project_id}/conductor-repo/conductor-v3",
         image_digest="sha256:emergency_hotfix_unverified_digest_11223344",
         annotations={
@@ -711,7 +711,7 @@ def run_verification(project_id: str, region: str, live: bool = False) -> Dict[s
 
     # 6. Check Invalid / Empty Breakglass Rejection
     req_empty_bg = DeploymentRequest(
-        service_name="conductor-v3-prod",
+        service_name="conductor-v3-backend-prod",
         image_url=f"{region}-docker.pkg.dev/{project_id}/conductor-repo/conductor-v3",
         image_digest="sha256:malicious_empty_breakglass_attempt_11111111",
         annotations={
@@ -748,7 +748,7 @@ def run_verification(project_id: str, region: str, live: bool = False) -> Dict[s
         image_digest="sha256:sidecar_unverified_digest_9988776655443322",
     )
     req_multicontainer = DeploymentRequest(
-        service_name="conductor-v3-prod",
+        service_name="conductor-v3-backend-prod",
         containers=[c_primary, c_sidecar_unauth],
         annotations={"run.googleapis.com/binary-authorization": "default"},
     )

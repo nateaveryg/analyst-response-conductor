@@ -46,10 +46,10 @@ requireApproval: true
 run:
   location: projects/riccardo-blog-test-v1/locations/us-central1
 deployParameters:
-  name: conductor-v3-prod
+  name: conductor-v3-backend-prod
   labels.env: prod
   maxScale: "20"
-  apphub-display-name: "The Conductor v3 - Production"
+  apphub-display-name: "The Conductor v3 - Backend (Production)"
   apphub-description: "Production environment for Go serverless multi-agent platform"
   ENVIRONMENT: "production"
   AGENT_DISPLAY_NAME: "The Conductor v3 (Production)"

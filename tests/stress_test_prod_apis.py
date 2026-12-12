@@ -1,6 +1,6 @@
 """
 Production Contract & Boundary Stress-Testing Harness for Conductor v3 APIs
-Target: https://conductor-v3-prod-4izasuhqpq-uc.a.run.app
+Target: https://conductor-v3-backend-prod-4izasuhqpq-uc.a.run.app
 """
 
 import urllib.request
@@ -9,7 +9,7 @@ import json
 import time
 import uuid
 
-BASE_URL = "https://conductor-v3-prod-4izasuhqpq-uc.a.run.app"
+BASE_URL = "https://conductor-v3-backend-prod-4izasuhqpq-uc.a.run.app"
 
 def test_api_endpoints():
     tests = [
