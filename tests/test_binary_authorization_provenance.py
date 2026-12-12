@@ -227,7 +227,7 @@ class TestAdmissionControllerEvaluation:
         )
 
         request = DeploymentRequest(
-            service_name="conductor-v3-prod",
+            service_name="conductor-v3-backend-prod",
             image_url="us-central1-docker.pkg.dev/riccardo-blog-test-v1/conductor-repo/conductor-v3",
             image_digest=digest,
             annotations={"run.googleapis.com/binary-authorization": "default"},
@@ -248,7 +248,7 @@ class TestAdmissionControllerEvaluation:
 
         unattested_digest = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
         request = DeploymentRequest(
-            service_name="conductor-v3-staging",
+            service_name="conductor-v3-backend-staging",
             image_url="us-central1-docker.pkg.dev/riccardo-blog-test-v1/conductor-repo/conductor-v3",
             image_digest=unattested_digest,
             annotations={"run.googleapis.com/binary-authorization": "default"},
@@ -277,7 +277,7 @@ class TestAdmissionControllerEvaluation:
 
         debug_digest = "sha256:abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890"
         request = DeploymentRequest(
-            service_name="conductor-v3-dev",
+            service_name="conductor-v3-backend-dev",
             image_url="us-central1-docker.pkg.dev/riccardo-blog-test-v1/debug-repo/debugger",
             image_digest=debug_digest,
             annotations={"run.googleapis.com/binary-authorization": "default"},
@@ -301,7 +301,7 @@ class TestAdmissionControllerEvaluation:
 
         unverified_digest = "sha256:1111222233334444555566667777888899990000aaaabbbbccccddddeeeeffff"
         request = DeploymentRequest(
-            service_name="conductor-v3-dev",
+            service_name="conductor-v3-backend-dev",
             image_url="us-central1-docker.pkg.dev/riccardo-blog-test-v1/conductor-repo/conductor-v3",
             image_digest=unverified_digest,
             annotations={"run.googleapis.com/binary-authorization": "default"},
@@ -318,7 +318,7 @@ class TestAdmissionControllerEvaluation:
         """Verifies that 'run.googleapis.com/binary-authorization: disabled' explicitly bypasses checks."""
         controller = BinaryAuthorizationAdmissionController(policy_dict=policy_config, attestation_store={})
         request = DeploymentRequest(
-            service_name="conductor-v3-dev",
+            service_name="conductor-v3-backend-dev",
             image_url="docker.io/library/nginx",
             image_digest="sha256:0000000000000000000000000000000000000000000000000000000000000000",
             annotations={"run.googleapis.com/binary-authorization": "disabled"},
@@ -332,7 +332,7 @@ class TestAdmissionControllerEvaluation:
         """Verifies that Google system base images are admitted under globalPolicyEvaluationMode: ENABLE."""
         controller = BinaryAuthorizationAdmissionController(policy_dict=policy_config, attestation_store={})
         request = DeploymentRequest(
-            service_name="conductor-v3-dev",
+            service_name="conductor-v3-backend-dev",
             image_url="gcr.io/distroless/static-debian12",
             image_digest="sha256:e977a4199996d99723528b7e2cc4a3770425f190e38a2e584f227feef30e550e",
             annotations={"run.googleapis.com/binary-authorization": "default"},
@@ -354,7 +354,7 @@ class TestAdmissionControllerEvaluation:
 
         # Matching repo
         req_match = DeploymentRequest(
-            service_name="conductor-v3-dev",
+            service_name="conductor-v3-backend-dev",
             image_url="us-central1-docker.pkg.dev/my-corp.test+project/conductor",
             image_digest="sha256:1111222233334444555566667777888899990000aaaabbbbccccddddeeeeffff",
             annotations={"run.googleapis.com/binary-authorization": "default"},
@@ -363,7 +363,7 @@ class TestAdmissionControllerEvaluation:
 
         # Malicious non-matching repo trying to exploit unescaped '.' as wildcard
         req_spoof = DeploymentRequest(
-            service_name="conductor-v3-dev",
+            service_name="conductor-v3-backend-dev",
             image_url="us-central1-docker.pkg.dev/my-corpXtest+project/conductor",
             image_digest="sha256:1111222233334444555566667777888899990000aaaabbbbccccddddeeeeffff",
             annotations={"run.googleapis.com/binary-authorization": "default"},
@@ -374,7 +374,7 @@ class TestAdmissionControllerEvaluation:
         """Verifies that malformed image digests are rejected during admission evaluation."""
         controller = BinaryAuthorizationAdmissionController(policy_dict=policy_config, attestation_store={})
         request = DeploymentRequest(
-            service_name="conductor-v3-prod",
+            service_name="conductor-v3-backend-prod",
             image_url="us-central1-docker.pkg.dev/riccardo-blog-test-v1/conductor-repo/conductor-v3",
             image_digest="not-a-sha256-digest-format!",
             annotations={"run.googleapis.com/binary-authorization": "default"},
@@ -395,7 +395,7 @@ class TestAdmissionControllerEvaluation:
         )
 
         request = DeploymentRequest(
-            service_name="conductor-v3-prod",
+            service_name="conductor-v3-backend-prod",
             image_url="us-central1-docker.pkg.dev/riccardo-blog-test-v1/conductor-repo/conductor-v3",
             image_digest=digest,
             annotations={"run.googleapis.com/binary-authorization": "default"},
@@ -417,7 +417,7 @@ class TestAdmissionControllerEvaluation:
         )
 
         request = DeploymentRequest(
-            service_name="conductor-v3-prod",
+            service_name="conductor-v3-backend-prod",
             image_url="docker.io/library/nginx",
             image_digest="sha256:0000000000000000000000000000000000000000000000000000000000000000",
             annotations={"run.googleapis.com/binary-authorization": "default"},
@@ -453,7 +453,7 @@ class TestAdmissionControllerEvaluation:
         controller = BinaryAuthorizationAdmissionController(policy_dict=policy_config, attestation_store={})
         for empty_img in ["", "   ", "\t\n"]:
             request = DeploymentRequest(
-                service_name="conductor-v3-prod",
+                service_name="conductor-v3-backend-prod",
                 image_url=empty_img,
                 image_digest="",
                 annotations={"run.googleapis.com/binary-authorization": "default"},
@@ -474,7 +474,7 @@ class TestAdmissionControllerEvaluation:
         }
         controller = BinaryAuthorizationAdmissionController(policy_dict=policy_always_allow, attestation_store={})
         request = DeploymentRequest(
-            service_name="conductor-v3-prod",
+            service_name="conductor-v3-backend-prod",
             image_url="   ",
             annotations={"run.googleapis.com/binary-authorization": "default"},
         )
@@ -493,7 +493,7 @@ class TestAdmissionControllerEvaluation:
         padded_url = "  us-central1-docker.pkg.dev/riccardo-blog-test-v1/conductor-repo/conductor-v3  "
         padded_digest = f"  {digest}  "
         request = DeploymentRequest(
-            service_name="conductor-v3-prod",
+            service_name="conductor-v3-backend-prod",
             image_url=padded_url,
             image_digest=padded_digest,
             annotations={"run.googleapis.com/binary-authorization": "default"},
@@ -506,7 +506,7 @@ class TestAdmissionControllerEvaluation:
         """Verifies that deploying an image by tag only without digest is rejected under REQUIRE_ATTESTATION."""
         controller = BinaryAuthorizationAdmissionController(policy_dict=policy_config, attestation_store={})
         request = DeploymentRequest(
-            service_name="conductor-v3-prod",
+            service_name="conductor-v3-backend-prod",
             image_url="us-central1-docker.pkg.dev/riccardo-blog-test-v1/conductor-repo/conductor-v3:latest",
             annotations={"run.googleapis.com/binary-authorization": "default"},
         )
@@ -531,7 +531,7 @@ class TestAdmissionControllerEvaluation:
             attestation_store={digest: [occ_short]},
         )
         req = DeploymentRequest(
-            service_name="conductor-v3-prod",
+            service_name="conductor-v3-backend-prod",
             image_url="us-central1-docker.pkg.dev/riccardo-blog-test-v1/conductor-repo/conductor-v3",
             image_digest=digest,
             annotations={"run.googleapis.com/binary-authorization": "default"},
@@ -558,7 +558,7 @@ class TestAdmissionControllerEvaluation:
                 attestation_store={digest: [occ_invalid]},
             )
             req = DeploymentRequest(
-                service_name="conductor-v3-prod",
+                service_name="conductor-v3-backend-prod",
                 image_url="us-central1-docker.pkg.dev/riccardo-blog-test-v1/conductor-repo/conductor-v3",
                 image_digest=digest,
                 annotations={"run.googleapis.com/binary-authorization": "default"},
@@ -573,7 +573,7 @@ class TestAdmissionControllerEvaluation:
         c1 = ContainerSpec(name="c1", image_url="us-central1-docker.pkg.dev/project/repo/c1", image_digest="sha256:11111111111111111111111111111111")
         c2 = ContainerSpec(name="c2", image_url="us-central1-docker.pkg.dev/project/repo/c2", image_digest="sha256:22222222222222222222222222222222")
         req = DeploymentRequest(
-            service_name="conductor-v3-prod",
+            service_name="conductor-v3-backend-prod",
             image_url="us-central1-docker.pkg.dev/project/repo/unused-single-image",
             containers=[c1, c2],
         )
@@ -586,7 +586,7 @@ class TestAdmissionControllerEvaluation:
         controller = BinaryAuthorizationAdmissionController(policy_dict=policy_config, attestation_store={})
         for domain in ["europe-docker.pkg.dev", "asia-docker.pkg.dev", "us-docker.pkg.dev", "docker.pkg.dev"]:
             request = DeploymentRequest(
-                service_name="conductor-v3-dev",
+                service_name="conductor-v3-backend-dev",
                 image_url=f"{domain}/google-containers/pause",
                 image_digest="sha256:1111222233334444555566667777888899990000aaaabbbbccccddddeeeeffff",
                 annotations={"run.googleapis.com/binary-authorization": "default"},
@@ -607,7 +607,7 @@ class TestAdmissionControllerEvaluation:
 
         with pytest.raises(ValueError, match="Conflicting digests"):
             DeploymentRequest(
-                service_name="conductor-v3-prod",
+                service_name="conductor-v3-backend-prod",
                 image_url=full_url,
                 image_digest=explicit_digest,
             )
@@ -628,7 +628,7 @@ class TestAdmissionControllerEvaluation:
             attestation_store={digest: [occ_unrelated_repo]},
         )
         req = DeploymentRequest(
-            service_name="conductor-v3-prod",
+            service_name="conductor-v3-backend-prod",
             image_url="us-central1-docker.pkg.dev/riccardo-blog-test-v1/conductor-repo/conductor-v3",
             image_digest=digest,
             annotations={"run.googleapis.com/binary-authorization": "default"},
@@ -648,7 +648,7 @@ class TestAdmissionControllerEvaluation:
 
         # Empty image must be rejected even under dry run
         req_empty = DeploymentRequest(
-            service_name="conductor-v3-dev",
+            service_name="conductor-v3-backend-dev",
             image_url="   ",
             image_digest="",
             annotations={"run.googleapis.com/binary-authorization": "default"},
@@ -659,7 +659,7 @@ class TestAdmissionControllerEvaluation:
 
         # Malformed digest must be rejected even under dry run
         req_malformed = DeploymentRequest(
-            service_name="conductor-v3-dev",
+            service_name="conductor-v3-backend-dev",
             image_url="us-central1-docker.pkg.dev/riccardo-blog-test-v1/conductor-repo/conductor-v3",
             image_digest="not-a-valid-digest",
             annotations={"run.googleapis.com/binary-authorization": "default"},
@@ -722,7 +722,7 @@ class TestMultiContainerCloudRunAdmission:
             image_digest="sha256:9999888877776666555544443333222211110000ffeeddccbbaa998877665544",
         )
         request = DeploymentRequest(
-            service_name="conductor-v3-prod",
+            service_name="conductor-v3-backend-prod",
             containers=[primary, sidecar],
             annotations={"run.googleapis.com/binary-authorization": "default"},
         )
@@ -745,7 +745,7 @@ class TestMultiContainerCloudRunAdmission:
             image_digest="sha256:0000000000000000000000000000000000000000000000000000000000000000",
         )
         request = DeploymentRequest(
-            service_name="conductor-v3-prod",
+            service_name="conductor-v3-backend-prod",
             containers=[primary, unauthorized_sidecar],
             annotations={"run.googleapis.com/binary-authorization": "default"},
         )
@@ -768,7 +768,7 @@ class TestMultiContainerCloudRunAdmission:
             image_digest="sha256:9999888877776666555544443333222211110000ffeeddccbbaa998877665544",
         )
         request = DeploymentRequest(
-            service_name="conductor-v3-prod",
+            service_name="conductor-v3-backend-prod",
             containers=[unverified_primary, sidecar],
             annotations={"run.googleapis.com/binary-authorization": "default"},
         )
@@ -790,7 +790,7 @@ class TestMultiContainerCloudRunAdmission:
             image_digest="sha256:0000000000000000000000000000000000000000000000000000000000000000",
         )
         request = DeploymentRequest(
-            service_name="conductor-v3-prod",
+            service_name="conductor-v3-backend-prod",
             containers=[primary, unauthorized_sidecar],
             annotations={
                 "run.googleapis.com/binary-authorization": "default",
@@ -816,7 +816,7 @@ class TestMultiContainerCloudRunAdmission:
             image_digest="sha256:9999888877776666555544443333222211110000ffeeddccbbaa998877665544",
         )
         request = DeploymentRequest(
-            service_name="conductor-v3-prod",
+            service_name="conductor-v3-backend-prod",
             containers=[primary, sidecar],
             annotations={"run.googleapis.com/binary-authorization": "default"},
         )
@@ -846,7 +846,7 @@ class TestMultiContainerCloudRunAdmission:
             image_digest="sha256:abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
         )
         request = DeploymentRequest(
-            service_name="conductor-v3-dev",
+            service_name="conductor-v3-backend-dev",
             containers=[c_system, c_allowlist],
             annotations={"run.googleapis.com/binary-authorization": "default"},
         )
@@ -916,7 +916,7 @@ class TestMultiContainerCloudRunAdmission:
         c2 = ContainerSpec(name="app2", image_url="us-central1-docker.pkg.dev/riccardo-blog-test-v1/conductor-repo/app2", image_digest=digest2)
 
         request = DeploymentRequest(
-            service_name="conductor-v3-prod",
+            service_name="conductor-v3-backend-prod",
             containers=[c1, c2],
             annotations={"run.googleapis.com/binary-authorization": "default"},
         )
@@ -969,7 +969,7 @@ class TestAdversarialSimulations:
         """ADVERSARIAL CONTROL: Container image built by Cloud Build with genuine SLSA provenance is ADMITTED."""
         genuine_digest = "sha256:genuine_cb_build_e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
         request = DeploymentRequest(
-            service_name="conductor-v3-prod",
+            service_name="conductor-v3-backend-prod",
             image_url="us-central1-docker.pkg.dev/riccardo-blog-test-v1/conductor-repo/conductor-v3",
             image_digest=genuine_digest,
             annotations={"run.googleapis.com/binary-authorization": "default"},
@@ -984,7 +984,7 @@ class TestAdversarialSimulations:
         """ADVERSARIAL: Image built locally and pushed to Artifact Registry is BLOCKED."""
         local_digest = "sha256:local_docker_build_no_provenance_98432109843210"
         request = DeploymentRequest(
-            service_name="conductor-v3-prod",
+            service_name="conductor-v3-backend-prod",
             image_url="us-central1-docker.pkg.dev/riccardo-blog-test-v1/conductor-repo/conductor-v3",
             image_digest=local_digest,
             annotations={"run.googleapis.com/binary-authorization": "default"},
@@ -1001,7 +1001,7 @@ class TestAdversarialSimulations:
         """ADVERSARIAL: Arbitrary public image (docker.io/library/nginx:alpine) is BLOCKED."""
         nginx_digest = "sha256:nginx_alpine_official_public_image_digest_12345"
         request = DeploymentRequest(
-            service_name="conductor-v3-prod",
+            service_name="conductor-v3-backend-prod",
             image_url="docker.io/library/nginx",
             image_digest=nginx_digest,
             annotations={"run.googleapis.com/binary-authorization": "default"},
@@ -1017,7 +1017,7 @@ class TestAdversarialSimulations:
         """ADVERSARIAL: Image from untrusted registry (quay.io) is BLOCKED."""
         quay_digest = "sha256:quay_io_untrusted_agent_payload_888888888888"
         request = DeploymentRequest(
-            service_name="conductor-v3-staging",
+            service_name="conductor-v3-backend-staging",
             image_url="quay.io/untrusted-org/suspicious-agent",
             image_digest=quay_digest,
             annotations={"run.googleapis.com/binary-authorization": "default"},
@@ -1031,7 +1031,7 @@ class TestAdversarialSimulations:
         """ADVERSARIAL: Image copied or re-tagged with stripped provenance occurrences is BLOCKED."""
         stripped_digest = "sha256:re_tagged_image_with_attestation_stripped_away"
         request = DeploymentRequest(
-            service_name="conductor-v3-prod",
+            service_name="conductor-v3-backend-prod",
             image_url="us-central1-docker.pkg.dev/riccardo-blog-test-v1/conductor-repo/conductor-v3",
             image_digest=stripped_digest,
             annotations={"run.googleapis.com/binary-authorization": "default"},
@@ -1046,7 +1046,7 @@ class TestAdversarialSimulations:
         """ADVERSARIAL: Container with modified layers resulting in altered SHA256 digest is BLOCKED."""
         tampered_digest = "sha256:tampered_digest_different_from_cloud_build_signature"
         request = DeploymentRequest(
-            service_name="conductor-v3-prod",
+            service_name="conductor-v3-backend-prod",
             image_url="us-central1-docker.pkg.dev/riccardo-blog-test-v1/conductor-repo/conductor-v3",
             image_digest=tampered_digest,
             annotations={"run.googleapis.com/binary-authorization": "default"},
@@ -1070,7 +1070,7 @@ class TestAdversarialSimulations:
         admission_controller.attestation_store[foreign_digest] = [foreign_occ]
 
         request = DeploymentRequest(
-            service_name="conductor-v3-prod",
+            service_name="conductor-v3-backend-prod",
             image_url="us-central1-docker.pkg.dev/riccardo-blog-test-v1/conductor-repo/conductor-v3",
             image_digest=foreign_digest,
             annotations={"run.googleapis.com/binary-authorization": "default"},
@@ -1085,7 +1085,7 @@ class TestAdversarialSimulations:
         """ADVERSARIAL: Replaying an attestation from a legitimate image to an unauthorized image is BLOCKED."""
         replayed_digest = "sha256:unauthorized_image_attempting_replay_0000000000"
         request = DeploymentRequest(
-            service_name="conductor-v3-prod",
+            service_name="conductor-v3-backend-prod",
             image_url="us-central1-docker.pkg.dev/riccardo-blog-test-v1/conductor-repo/conductor-v3",
             image_digest=replayed_digest,
             annotations={"run.googleapis.com/binary-authorization": "default"},
@@ -1116,7 +1116,7 @@ class TestBreakglassAndAuditLogging:
         justification = "INC-84920: Emergency hotfix for agent reasoning database connection outage"
 
         request = DeploymentRequest(
-            service_name="conductor-v3-prod",
+            service_name="conductor-v3-backend-prod",
             image_url="us-central1-docker.pkg.dev/riccardo-blog-test-v1/conductor-repo/conductor-v3",
             image_digest=unverified_digest,
             annotations={
@@ -1148,7 +1148,7 @@ class TestBreakglassAndAuditLogging:
 
         for empty_val in ["", "   ", "\t\n", "\u200b", "\u200b\u200c\u200d\ufeff", "  \ufeff \u200c  "]:
             request = DeploymentRequest(
-                service_name="conductor-v3-prod",
+                service_name="conductor-v3-backend-prod",
                 image_url="us-central1-docker.pkg.dev/riccardo-blog-test-v1/conductor-repo/conductor-v3",
                 image_digest=unverified_digest,
                 annotations={
@@ -1172,7 +1172,7 @@ class TestBreakglassAndAuditLogging:
         ]
         for payload in zero_width_payloads:
             request = DeploymentRequest(
-                service_name="conductor-v3-prod",
+                service_name="conductor-v3-backend-prod",
                 image_url="us-central1-docker.pkg.dev/riccardo-blog-test-v1/conductor-repo/conductor-v3",
                 image_digest=unverified_digest,
                 annotations={
@@ -1190,7 +1190,7 @@ class TestBreakglassAndAuditLogging:
         # 1. Breakglass with empty or whitespace-only image must be rejected
         for empty_img in ["", "   ", "\t\n"]:
             request = DeploymentRequest(
-                service_name="conductor-v3-prod",
+                service_name="conductor-v3-backend-prod",
                 image_url=empty_img,
                 image_digest="",
                 annotations={
@@ -1206,7 +1206,7 @@ class TestBreakglassAndAuditLogging:
 
         # 2. Breakglass with malformed image digest must be rejected
         request_malformed = DeploymentRequest(
-            service_name="conductor-v3-prod",
+            service_name="conductor-v3-backend-prod",
             image_url="us-central1-docker.pkg.dev/riccardo-blog-test-v1/conductor-repo/conductor-v3",
             image_digest="invalid_malformed_digest_syntax!#$",
             annotations={
@@ -1224,7 +1224,7 @@ class TestBreakglassAndAuditLogging:
         """Verifies Cloud Logging filter expression accurately captures denials and breakglass events."""
         # 1. Generate denial event
         request_deny = DeploymentRequest(
-            service_name="conductor-v3-prod",
+            service_name="conductor-v3-backend-prod",
             image_url="docker.io/library/nginx",
             image_digest="sha256:unauthorized_nginx",
             annotations={"run.googleapis.com/binary-authorization": "default"},
@@ -1235,7 +1235,7 @@ class TestBreakglassAndAuditLogging:
 
         # 2. Generate breakglass event
         request_bg = DeploymentRequest(
-            service_name="conductor-v3-prod",
+            service_name="conductor-v3-backend-prod",
             image_url="us-central1-docker.pkg.dev/riccardo-blog-test-v1/conductor-repo/conductor-v3",
             image_digest="sha256:emergency_image",
             annotations={
@@ -1283,7 +1283,7 @@ class TestBreakglassAndAuditLogging:
         malicious_justification = "INC-12345: Hotfix'; DROP TABLE revisions; -- \n\"malicious_key\": \"injected_val\""
 
         request = DeploymentRequest(
-            service_name="conductor-v3-prod",
+            service_name="conductor-v3-backend-prod",
             image_url="us-central1-docker.pkg.dev/riccardo-blog-test-v1/conductor-repo/conductor-v3",
             image_digest=unverified_digest,
             annotations={

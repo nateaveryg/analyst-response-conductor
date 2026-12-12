@@ -16,7 +16,7 @@ import time
 import json
 from playwright.sync_api import sync_playwright
 
-PROD_URL = "https://conductor-v3-prod-105792947502.us-central1.run.app"
+PROD_URL = "https://conductor-v3-backend-prod-105792947502.us-central1.run.app"
 ARTIFACTS_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "test_artifacts", "r4_empirical"))
 
 def run_empirical_challenge():

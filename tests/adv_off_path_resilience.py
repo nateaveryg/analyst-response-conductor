@@ -18,7 +18,7 @@ from typing import Any, Dict, List, Tuple
 BASE_URL = (
     os.getenv("CLOUD_RUN_SERVICE_URL")
     or os.getenv("TARGET_URL")
-    or "https://conductor-v3-prod-105792947502.us-central1.run.app"
+    or "https://conductor-v3-backend-prod-105792947502.us-central1.run.app"
 ).rstrip("/")
 
 TIMEOUT = 30

@@ -10,7 +10,7 @@ PROJECT_ID="${PROJECT_ID:-riccardo-blog-test-v1}"
 REGION="${REGION:-us-central1}"
 CLUSTER_NAME="${CLUSTER_NAME:-conductor-v3-workstation-cluster}"
 CONFIG_NAME="${CONFIG_NAME:-conductor-v3-dev-workstation}"
-LIVE_ENDPOINT="${LIVE_ENDPOINT:-https://conductor-v3-prod-4izasuhqpq-uc.a.run.app}"
+LIVE_ENDPOINT="${LIVE_ENDPOINT:-https://conductor-v3-backend-prod-4izasuhqpq-uc.a.run.app}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"

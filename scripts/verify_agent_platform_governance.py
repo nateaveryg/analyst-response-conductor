@@ -126,9 +126,7 @@ def run_verification(
                 c1["details"].extend(errors)
             else:
                 c1["details"].append("Verified metadata.labels['functional-type'] == 'agent'")
-                c1["details"].append("Verified metadata.annotations['run.googleapis.com/functional-type'] == 'agent'")
-                c1["details"].append("Verified metadata.annotations['run.googleapis.com/identity-type'] == 'agent-identity'")
-                c1["details"].append("Verified metadata.annotations['run.googleapis.com/identity-certificate-enabled'] == 'true'")
+                c1["details"].append("Verified metadata.annotations['apphub.cloud.google.com/functional-type'] == 'agent'")
                 c1["details"].append("Verified template metadata annotations declare agent identity and SPIFFE certificate")
                 c1["details"].append("Verified container env declares AGENT_FUNCTIONAL_TYPE and AGENT_IDENTITY_TYPE")
 
@@ -584,7 +582,7 @@ def run_verification(
             "details": [],
         }
         retcode, stdout, stderr = run_gcloud_cmd([
-            "beta", "run", "services", "describe", "conductor-v3-dev",
+            "beta", "run", "services", "describe", "conductor-v3-backend-dev",
             f"--region={region}",
             f"--project={project_id}",
             "--format=json",
@@ -602,7 +600,7 @@ def run_verification(
                     c9["actual"] = "FAIL"
                     c9["details"].extend(errors)
                 else:
-                    c9["details"].append("Discovered active Cloud Run service 'conductor-v3-dev'")
+                    c9["details"].append("Discovered active Cloud Run service 'conductor-v3-backend-dev'")
                     c9["details"].append(f"Verified functional-type label: {live_svc.get('metadata', {}).get('labels', {}).get('functional-type')}")
                     tpl_annot = live_svc.get("spec", {}).get("template", {}).get("metadata", {}).get("annotations", {})
                     c9["details"].append(f"Verified identity-type: {tpl_annot.get('run.googleapis.com/identity-type')}")

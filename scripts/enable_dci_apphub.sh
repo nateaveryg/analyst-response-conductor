@@ -10,7 +10,7 @@ PROJECT_ID="riccardo-blog-test-v1"
 REGION="us-central1"
 APP_ID="conductor-app"
 APP_DISPLAY_NAME="Conductor Autonomous Agent Platform"
-SERVICE_NAME="conductor-v3-prod"
+SERVICE_NAME="conductor-v3-backend-prod"
 INSIGHTS_CONFIG_ID="conductor-insights"
 
 echo "=== [1/6] Verifying project and credentials ==="
@@ -63,10 +63,10 @@ fi
 if gcloud apphub applications services describe "${SERVICE_NAME}" --application="${APP_ID}" --location="${REGION}" &>/dev/null; then
   echo "Service ${SERVICE_NAME} already registered in ${APP_ID}."
 else
-  # Locate discovered service ID for conductor-v3-prod
+  # Locate discovered service ID for conductor-v3-backend-prod
   DISCOVERED_SERVICE_ID=$(gcloud apphub discovered-services list \
     --location="${REGION}" \
-    --filter="conductor-v3-prod" \
+    --filter="conductor-v3-backend-prod" \
     --format="value(name)" | head -n 1)
 
   if [ -n "${DISCOVERED_SERVICE_ID}" ]; then
@@ -80,7 +80,7 @@ else
       --criticality-type=MISSION_CRITICAL \
       --environment-type=PRODUCTION
   else
-    echo "WARNING: Discovered service for conductor-v3-prod not found and not registered."
+    echo "WARNING: Discovered service for conductor-v3-backend-prod not found and not registered."
   fi
 fi
 

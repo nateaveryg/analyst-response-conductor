@@ -3,7 +3,7 @@ import time
 from playwright.sync_api import sync_playwright
 
 def test_pluto_grid():
-    target_url = "https://conductor-v3-prod-105792947502.us-central1.run.app"
+    target_url = "https://conductor-v3-backend-prod-105792947502.us-central1.run.app"
     os.makedirs("test_artifacts", exist_ok=True)
 
     with sync_playwright() as p:

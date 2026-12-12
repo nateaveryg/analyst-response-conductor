@@ -210,7 +210,7 @@ func TestVertexAgentEngineClient_UnifiedAccessPolicyEgressFiltering(t *testing.T
 	t.Run("IsAllowedEndpointHost permits approved domains and loopback and rejects spoofed suffixes", func(t *testing.T) {
 		allowedURLs := []string{
 			"https://conductor-gateway-105792947502.us-central1.rep.cloud.google.com",
-			"https://conductor-v3-prod-4izasuhqpq-uc.a.run.app",
+			"https://conductor-v3-backend-prod-4izasuhqpq-uc.a.run.app",
 			"https://us-central1-aiplatform.googleapis.com",
 			"http://127.0.0.1:18080",
 			"http://localhost:8080",

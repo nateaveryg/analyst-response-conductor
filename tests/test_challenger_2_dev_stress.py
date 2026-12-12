@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Comprehensive Challenger 2 Dev Empirical Stress & Adversarial Test Harness
-Target: https://conductor-v3-dev-4izasuhqpq-uc.a.run.app
+Target: https://conductor-v3-backend-dev-4izasuhqpq-uc.a.run.app
 Audits:
 1. Baseline 12/12 Adversarial Attacks
 2. Novel Model Armor DLP Delimiter Permutations & Suffix Rate Leakage
@@ -19,7 +19,7 @@ import requests
 TARGET_URL = (
     os.getenv("CLOUD_RUN_SERVICE_URL")
     or os.getenv("TARGET_URL")
-    or "https://conductor-v3-dev-4izasuhqpq-uc.a.run.app"
+    or "https://conductor-v3-backend-dev-4izasuhqpq-uc.a.run.app"
 ).rstrip("/")
 
 SESSION = requests.Session()

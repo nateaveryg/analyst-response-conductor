@@ -54,7 +54,7 @@ spec:
             - name: VERIFICATION_MARKER
               value: "v3.3.1-verified"
             - name: AGENT_GATEWAY_URL
-              value: "https://conductor-v3-dev-4izasuhqpq-uc.a.run.app"
+              value: "https://conductor-v3-backend-dev-4izasuhqpq-uc.a.run.app"
           startupProbe:
             httpGet:
               path: /healthz

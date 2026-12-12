@@ -60,7 +60,7 @@ A comprehensive, executive-grade Senior Outbound Product Manager (OPM) strategic
 
 ### Runtime & CI/CD Topology (`riccardo-blog-test-v1`, `us-central1`)
 1. **Track 1A – Cloud Run Frontend (`conductor-v3-frontend-pipeline`)**:
-   - Serves Flutter `3.50.2` / Dart `3.14.2` WASM UI on Nginx 1.27 Alpine (`18.66 MB` compressed, `< 20 MB` gate) and proxies `/api/` traffic to `conductor-v3`.
+   - Serves Flutter `3.50.2` / Dart `3.14.2` WASM UI on Nginx 1.27 Alpine (`18.70 MB` / `19,610,971` bytes compressed, `< 20 MB` gate, per-location COOP/COEP headers) across disjoint targets `fe-dev`/`fe-staging`/`fe-prod` and proxies `/api/` traffic to `conductor-v3`.
 2. **Track 1B – Cloud Run Backend (`conductor-v3-pipeline`)**:
    - Runs Go `1.27.5` (`Distroless` non-root, `v3.3.2`) serving Cloud SQL (`pgvector`) CRUD, A2UI 1.0, model-router telemetry, and RAG routes (`/api/v1/workspaces`, `/api/v1/artifacts`, `/api/v1/export`, `/api/v1/a2ui/v1/*`, `/api/v1/model-router`) directly.
    - Routes agent reasoning requests (`/query`, `/streamQuery`, `/getAgentCard`, `/api/v1/agent-engine/*`) outbound through the Agent Platform Agent Gateway (`AGENT_ENGINE_ENDPOINT_URL`: `https://conductor-gateway-105792947502.us-central1.rep.cloud.google.com`) with `.cloud.google.com` egress allowlisting, `X-Governed-By` loop prevention, and embedded fallback resilience.
@@ -99,7 +99,7 @@ Two executive widescreen (`1440.0 x 810.0 PT` / 16:9) Google Slides presentation
    - Updates `End-to-End Critical User Journey (CUJ) Map` (`slide_1790873605654071107_52`), `Unified Agentic SDLC Synthesis` (`v4_slide_unified_synthesis`), and `Enterprise Adoption & 2027 Strategic Roadmap` (`v4_slide_roadmap`) to 4-card layouts covering all 4 CAB segments and the 4 2027 Strategic Roadmap pillars.
    - Integrates all 22 verified 2026/2027 telemetry proof points across slides and speaker notes, and exports 64 PNG thumbnails (`/tmp/v5_narrative_slide_0.png` .. `/tmp/v5_narrative_slide_63.png`).
 2. **Deliverable 2 – Standalone 11-Slide CAB Opening Keynote Presentation (`scripts/build_cab_opening_keynote.py`, 11 slides `00..10`)**:
-   - Clones `1T3X65fNWK5k1M80sKseVBKnreyt2ZXdzvQnecUZ-eso` to preserve the `1440.0 x 810.0 PT` Cloudstyle master and Title Slide (`h57c6b61f997b5f7c_1_243`), removes non-keynote source slides, and builds 10 Cloudstyle content slides (`cab_slide_02_why_gcp` through `cab_slide_11_closing_priorities`) for Michael Bachman, Ines Envid, and Vikas Anand.
+   - Clones `1T3X65fNWK5k1M80sKseVBKnreyt2ZXdzvQnecUZ-eso` to preserve the `1440.0 x 810.0 PT` Cloudstyle base template and Title Slide (`h57c6b61f997b5f7c_1_243`), removes non-keynote source slides, and builds 10 Cloudstyle content slides (`cab_slide_02_why_gcp` through `cab_slide_11_closing_priorities`) for Michael Bachman, Ines Envid, and Vikas Anand.
    - Exports 11 PNG thumbnails (`/tmp/cab_opening_slide_0.png` .. `/tmp/cab_opening_slide_10.png`).
 3. **Deliverable 3 – Expanded Adversarial Test Suite (`tests/test_slides_adversarial_review.py`)**:
    - Verifies untouched preservation of all 11 protected baseline presentations (`1T3X65fNWK5k1M80sKseVBKnreyt2ZXdzvQnecUZ-eso` at 57 slides, `1HpW37FS4hYRJNx0LwjG3fPqZNGa9dZ3QBKlX-9D-FZY`, `1cFMKyBPhNqbDHP4MecweYfAx21SSOqkKAB3BjEJmTlA`, `1oiVrEk7NzAqd893NjJc5Mfk882BLGvN5RbXHkPT8OvE`, and the 7 prior baseline decks).
@@ -213,10 +213,10 @@ Unifies Conductor v2 (Python FastAPI + HTML portal) and Conductor v3 (Go `1.27.5
 
 ### Components and data flow
 1. **Centralized Gemini 4 model router and `google-genai` adapter (`app/core/model_router.py`, `app/core/genai_client.py`, `backend/internal/services/a2ui_v1.go`, `backend/internal/rag/embedding.go`)**:
-   - Routes all 15 sub-agent roles across Phases 1 through 7 to tailored Gemini 4 models (`gemini-4-hydrogen`, `gemini-4-neon`, `gemini-4-carbon`, `gemini-3.5-flash-lite`, `gemini-decision-1`, `gemini-embedding-2`, and `deterministic`), with `MODEL_LIFECYCLE_POLICY=long_ga_only` switching frontier roles to `gemini-4-argon` and high-volume roles to `gemini-3.5-flash-lite` (12-month Long-Term GA and 0-day ZDR).
-   - Provides `VertexGenAIProvider` (with live structured `evaluate_decisions()`), `MockGenAIProvider`, and mirrored 768-d semantic unit vectors in Python and Go.
+   - Routes all 15 sub-agent roles across Phases 1 through 7 to tailored Gemini 4 models (`gemini-4-hydrogen`, `gemini-4-neon`, `gemini-4-carbon`, `gemini-3.5-flash-lite`, `gemini-decision-1`, `gemini-embedding-2`, and `deterministic`), with `MODEL_LIFECYCLE_POLICY=long_ga_only` switching frontier roles to `gemini-4-argon` and high-volume roles to `gemini-3.5-flash-lite`.
+   - Provides `VertexGenAIProvider` (with structured `evaluate_decisions()`), `MockGenAIProvider`, and mirrored 768-d semantic unit vectors in Python and Go.
 2. **Unified A2UI 1.0 and A2A protocol layer (`app/services/a2ui_v1.py`, `backend/internal/services/a2ui_v1.go`, `app/main.py`, `backend/internal/api/a2ui_handler.go`, `app/static/index.html`, `frontend/lib/`)**:
-   - Compiles surfaces to A2UI 1.0 envelopes (`createSurface`, `updateComponents`, `updateDataModel`, `userAction`) under catalog `a2ui.org:standard_catalog_1_0_0`, exposing `/api/v1/a2ui/v1/action`, `/api/v1/a2ui/v1/catalog`, `/api/v1/model-router`, and `/api/v1/a2a` (JSON-RPC 2.0).
+   - Compiles surfaces to A2UI 1.0 envelopes (`createSurface`, `updateComponents`, `updateDataModel`, `userAction`) under catalog `https://a2ui.org/specification/v1_0/standard_catalog.json`, exposing `/api/v1/a2ui/v1/action`, `/api/v1/a2ui/v1/catalog`, `/api/v1/model-router`, and `/api/v1/a2a` (JSON-RPC 2.0).
    - Hardens security: cryptographic Cloud IAP JWT verification on `/api/v1/workspaces` and `/api/v1/a2a`, fail-closed production guardrails rejecting default `SECURITY_SECRET_KEY` and silent `GENAI_MOCK_MODE`, full-payload HMAC-SHA256 Phase 6 attestations, Go BFF `10 MiB` `io.LimitReader` + `4xx` denial propagation + Model Armor output handling + `safeMapString`, and Web `Row` cycle/depth guards.
 3. **Toolchain modernization, production rollout, and Playwright audit (`Dockerfile.v3`, `Dockerfile.frontend`, `cloudbuild-*.yaml`, `skaffold-v3.yaml`, `infra/cloudrun/service-frontend-*.yaml`, `.gcloudignore`)**:
    - Upgrades Go to **`1.27.5`** across backend, Agent Engine ADK v2, CI, and workstations, and upgrades Flutter to **`3.50.2`** / Dart **`3.14.2`** via SHA-256-verified official archive on `debian:bookworm-slim` (`18.66 MB` compressed Nginx image `< 20 MB`, `material_ui: ^1.13.0` compatibility bridge, `flutter_markdown_plus: ^1.1.0`, `flutter_riverpod: ^3.5.0`, `pluto_grid: ^8.1.0`, `flutter_lints: ^6.0.0`).
@@ -258,11 +258,62 @@ Unifies Conductor v2 (Python FastAPI + HTML portal) and Conductor v3 (Go `1.27.5
 
 ---
 
+# Project (r9): Live production audit remediation (all 9 P0–P2 fixes), disjoint Cloud Deploy targets, and `42/42` verification
+
+## Architecture
+
+Remediates every P0, P1, and P2 finding surfaced during the December 10 live production Playwright audit across the Go BFF, Flutter `3.50.2` WASM frontend, Nginx configuration, Cloud Deploy manifests, and `.gcloudignore`, lands via PR #2 (`5c8608a`), promotes both decoupled pipelines concurrently to `100%` production traffic, and passes `42/42` live production checks (`25/25` API, `17/17` browser) with zero console or HTTP errors.
+
+### Feature inventory (r9)
+
+| # | Feature | Description | Milestone | Source |
+| :--- | :--- | :--- | :---: | :--- |
+| 1 | Go BFF phase routing and Narrative Strategy | Added `jump_to_phase` (`1–7` clamped), `resume_workspace`, `invoke_narrative_strategy` with A2UI 1.0 `Table` and `SectionBox` compilation, and `AgentEngine` ad-hoc chat synthesis | M1 | `8d09e10` |
+| 2 | Flutter `PlutoGrid` precision and tab filtering | Added `formatConfidencePercent` (fixing `9,840.0%` -> `98.4%`) and wired worksheet `ChoiceChip` tabs to `PlutoGridStateManager.setFilter` | M1 | `8d09e10` |
+| 3 | Form hints, wired toolbar dialogs, and responsive UI | Separated `A2UIField.placeholder` from `defaultValue`; wired **Create New Workspace**, **Saved Artifacts**, and **Export Cryptographic Audit Bundle**; made `WorkspaceHeader` responsive at `768px` and equalized Governance Radar KPI card heights | M1 | `8d09e10` |
+| 4 | Disjoint Cloud Deploy targets | Namespaced frontend targets to `fe-dev`/`fe-staging`/`fe-prod` in `clouddeploy-frontend.yaml` and `infra/frontend/automations.yaml` with disjoint-target regression test | M1 | `8d09e10` |
+| 5 | Multi-threaded Skwasm, PWA icons, and inclusive copy | Repeated COOP/COEP headers across static Nginx `location` blocks (`crossOriginIsolated: true`); added `favicon.ico`, `favicon.png`, `manifest.json`, and PWA icons (un-ignored in `.gcloudignore`); renamed Phase 7 to `Primary Publication`; updated `VERTEX_AI_MODEL` to `gemini-4-hydrogen` | M1 | `8d09e10`, `92a0b19` |
+| 6 | Live production rollout and `42/42` Playwright audit | Promoted `release-v3-cb12ee6f` (`2m 36s`) and `release-fe-d10a6e9e` (`5m 14s`, `18.70 MB`) concurrently to `100%` production (`SUCCEEDED`); verified `25/25` API and `17/17` browser checks (`TTFB 30 ms`, `WASM boot 2.00 s`, `0` errors) and merged PR #2 (`5c8608a`) | M2 | `5c8608a` |
+
+## Interface contracts (r9)
+
+* **Production Frontend URL (`100%` `mxjgw7wb`):** `https://conductor-v3-frontend-prod-4izasuhqpq-uc.a.run.app` (`conductor-v3-frontend:92a0b19`, `19,610,971` bytes / `18.70 MB`, `crossOriginIsolated: true`)
+* **Production Backend BFF URL (`100%` `mxjfywx8`):** `https://conductor-v3-prod-4izasuhqpq-uc.a.run.app` (`conductor-v3:8d09e10`, Go `1.27.5`, `v3.3.2`, `VERTEX_AI_MODEL=gemini-4-hydrogen`)
+* **Disjoint Cloud Deploy Targets:** Backend (`dev`, `staging`, `prod`), Frontend (`fe-dev`, `fe-staging`, `fe-prod`), Agent Engine (`agent-engine-dev`, `agent-engine-staging`, `agent-engine-prod`)
+* **Offline & Live Verification:** `968` Pytest (`13/13` adversarial UI), `5/5` Go backend + Agent Engine, `8/8` Flutter (`0` analyze issues), `42/42` live Playwright and API checks (`0` console errors, `0` failed requests)
+
+---
+
+# Project (r10): Symmetrical `conductor-v3-backend-*` rename and Zero-Trust IAM OIDC cutover
+
+## Architecture
+
+Renames the three Go Cloud Run backend services from `conductor-v3-{dev,staging,prod}` to `conductor-v3-backend-{dev,staging,prod}` with zero production downtime, removes unsupported Revision-only annotations from top-level `kind: Service` metadata, enforces Zero-Trust IAM (`0` `allUsers` bindings on backend services) via automatic Nginx OIDC `X-Serverless-Authorization` token injection and `iamcredentials:generateIdToken` in Cloud Deploy verification, updates App Hub `conductor-app`, retires the old services, and passes `43/43` post-retirement live checks.
+
+### Feature inventory (r10)
+
+| # | Feature | Description | Milestone | Source |
+| :--- | :--- | :--- | :---: | :--- |
+| 1 | Symmetrical backend service rename | Updated `clouddeploy-v3.yaml`, `infra/cloudrun/service-v3*.yaml*`, `infra/clouddeploy/verify-agent-eval.yaml`, scripts, evaluation dataset, Go test, and 21 Python test files to `conductor-v3-backend-{dev,staging,prod}` | M1 | `refactor/backend-service-names` |
+| 2 | Cloud Run `POST /services` annotation compliance | Moved Revision-only `run.googleapis.com/identity-*` annotations exclusively to `spec.template.metadata.annotations` while retaining `apphub.cloud.google.com/functional-type: agent` on `Service` | M1 | `refactor/backend-service-names` |
+| 3 | Zero-Trust IAM and OIDC proxy | Replicated 12 per-service Agent Identity IAM bindings (Secret Manager, Cloud SQL, Vertex AI); granted scoped `roles/run.invoker` (`0` `allUsers`); added `infra/frontend/40-refresh-oidc-token.sh` (`X-Serverless-Authorization`, `18.71 MB` `< 20 MB`) and `iamcredentials:generateIdToken` fallback in `verify_cloudrun_v3.sh` + `demo_autopilot.py` | M1 | `refactor/backend-service-names` |
+| 4 | Zero-downtime cutover, retirement, and `43/43` audit | Deployed `release-v3-52350312-r5` (`mxjn19nv`) and `release-fe-36f34d45` (`mxjnsjgp`) to `100%` production; updated App Hub `conductor-app`; deleted `conductor-v3-{dev,staging,prod}`; verified `43/43` live checks (`26/26` API including `HTTP 403` unauthenticated backend rejection, `17/17` browser, `TTFB 28 ms`, `WASM boot 1.81 s`) | M2 | Live verification |
+
+## Interface contracts (r10)
+
+* **Production Frontend URL (`100%` `mxjnsjgp`):** `https://conductor-v3-frontend-prod-4izasuhqpq-uc.a.run.app` (`conductor-v3-frontend:5c8608a-fe-oidc-r2`, `19,619,520` bytes / `18.71 MB`, `crossOriginIsolated: true`, OIDC `X-Serverless-Authorization` proxy)
+* **Production Backend BFF URL (`100%` `mxjn19nv`):** `https://conductor-v3-backend-prod-4izasuhqpq-uc.a.run.app` (`conductor-v3:5c8608a-backend-rename`, Go `1.27.5`, `v3.3.2`, Zero-Trust IAM `0` `allUsers`)
+* **Active `conductor-v3-*` Cloud Run Services (`us-central1`):** `conductor-v3-backend-{dev,staging,prod}` and `conductor-v3-frontend-{dev,staging,prod}` (old `conductor-v3-{dev,staging,prod}` deleted)
+
+---
+
 ## Appendix: Change log
 
 | Date | Release / commit | Summary of changes |
 | :--- | :--- | :--- |
-| **2026-12-10** | `r8` (`9f27282`..`0c2d45a` + docs) | Unified v2 and v3 on A2UI 1.0 and A2A JSON-RPC; introduced 15-role Gemini 4 `ModelRouter` and `google-genai` adapter; hardened Cloud IAP JWT, HMAC-SHA256 attestations, and proxy bounds; upgraded Go to `1.27.5`, Flutter to `3.50.2`, and Dart to `3.14.2`; promoted `release-v3-0c2d45a-r2` and `release-fe-0c2d45a` to 100% production; pushed PR branch `feat/a2ui-v1-gemini4-toolchains` via Developer Connect; completed live Playwright audit and updated canonical docs + ADR-13. |
+| **2026-12-11** | `r10` (`refactor/backend-service-names`) | Renamed backend Cloud Run services to `conductor-v3-backend-{dev,staging,prod}` with zero downtime; fixed Cloud Run Revision-only service annotations; enforced Zero-Trust IAM (`0` `allUsers` on backend) with `40-refresh-oidc-token.sh` (`X-Serverless-Authorization` in Nginx, `18.71 MB`) and `iamcredentials:generateIdToken` in `verify_cloudrun_v3.sh`; promoted `release-v3-52350312-r5` and `release-fe-36f34d45` to `100%` production; updated App Hub `conductor-app`, retired `conductor-v3-{dev,staging,prod}`, and passed `43/43` post-retirement live checks. |
+| **2026-12-11** | `r9` (`5c8608a`, PR #2) | Resolved all 9 live Playwright P0–P2 findings across Go BFF (`jump_to_phase`, `invoke_narrative_strategy`, `AgentEngine` ad-hoc chat), Flutter (`PlutoGrid` `98.4%` formatting and tab filtering, `hintText` separation, workspace/artifacts/audit-bundle dialogs, `768px` responsive header, uniform Governance Radar KPI cards, inclusive `Primary Publication` copy), Nginx COOP/COEP multi-threaded Skwasm (`crossOriginIsolated: true`), PWA icons + `.gcloudignore` un-ignore, `gemini-4-hydrogen` Cloud Run template, and disjoint `fe-*` Cloud Deploy targets; promoted `release-v3-cb12ee6f` and `release-fe-d10a6e9e` to `100%` production (`42/42` live checks passing); merged PR #2 and audited canonical docs for strict evidence grounding. |
+| **2026-12-10** | `r8` (`fde1402`, PR #1) | Unified v2 and v3 on A2UI 1.0 and A2A JSON-RPC; introduced 15-role Gemini 4 `ModelRouter` and `google-genai` adapter; hardened Cloud IAP JWT, HMAC-SHA256 attestations, and proxy bounds; upgraded Go to `1.27.5`, Flutter to `3.50.2`, and Dart to `3.14.2`; promoted `release-v3-0c2d45a-r2` and `release-fe-0c2d45a` to `100%` production; merged PR #1 via Developer Connect. |
 | **2026-10-26** | `r7` (`eb58ee3`) | Completed 3-cycle intent audit, upgraded runtime models to `gemini-3.8-flash`, wired Phase 1 through 4 sub-agents, added interactive 7-phase journey bar and one-click session resumption, and enforced `READ_ONLY_EXECUTIVE` workspace RBAC. |
 | **2026-10-05** | `r6` | Delivered 64-slide Cloudstyle v5 presentation, 11-slide CAB Opening Keynote, Optimize CUJ 7 diagram, and adversarial slide verification suite. |
 | **2026-09-17 – 2026-10-01** | v3 Option A & ASDLC brief | Documented Option A Backend-to-Agent Gateway runtime wiring (`conductor-v3-frontend-pipeline`, `conductor-v3-pipeline`, `conductor-agent-engine-pipeline`) and published the Senior OPM ASDLC Software Deployment Differentiation brief. |

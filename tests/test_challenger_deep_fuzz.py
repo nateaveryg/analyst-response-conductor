@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Deep Adversarial Stress and Differential Fuzzing Suite
-Target: https://conductor-v3-dev-4izasuhqpq-uc.a.run.app
+Target: https://conductor-v3-backend-dev-4izasuhqpq-uc.a.run.app
 Author: challenger_remediation_dev
 """
 
@@ -15,7 +15,7 @@ import requests
 TARGET_URL = (
     os.getenv("CLOUD_RUN_SERVICE_URL")
     or os.getenv("TARGET_URL")
-    or "https://conductor-v3-dev-4izasuhqpq-uc.a.run.app"
+    or "https://conductor-v3-backend-dev-4izasuhqpq-uc.a.run.app"
 ).rstrip("/")
 
 SESSION = requests.Session()

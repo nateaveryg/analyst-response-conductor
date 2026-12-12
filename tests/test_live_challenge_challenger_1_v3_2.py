@@ -3,7 +3,7 @@
 Live Browser Automation and PlutoGrid Rendering Empirical Challenge.
 Targeting Conductor v3 deployments on Google Cloud Run:
 - Frontend: https://conductor-v3-frontend-prod-4izasuhqpq-uc.a.run.app
-- Fullstack Prod: https://conductor-v3-prod-4izasuhqpq-uc.a.run.app
+- Fullstack Prod: https://conductor-v3-backend-prod-4izasuhqpq-uc.a.run.app
 
 Asserts:
 1. Active <flt-glass-pane> / flutter-view canvas mounted in live DOM.
@@ -23,7 +23,7 @@ from playwright.sync_api import sync_playwright
 ARTIFACTS_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "test_artifacts", "challenger_1_v3_2"))
 TARGET_ENDPOINTS = [
     ("frontend-prod", "https://conductor-v3-frontend-prod-4izasuhqpq-uc.a.run.app"),
-    ("backend-prod", "https://conductor-v3-prod-4izasuhqpq-uc.a.run.app"),
+    ("backend-prod", "https://conductor-v3-backend-prod-4izasuhqpq-uc.a.run.app"),
 ]
 
 def audit_target_endpoint(name, target_url, browser_context):

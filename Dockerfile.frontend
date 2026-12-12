@@ -37,12 +37,14 @@ RUN rm -rf /usr/share/nginx/html/* /etc/nginx/conf.d/*
 # Copy compiled Flutter Web assets into /usr/share/nginx/html/ (preserving 755 file modes)
 COPY --from=flutter-builder /app/build/web/ /usr/share/nginx/html/
 
-# Copy Nginx template into /etc/nginx/templates/default.conf.template
+# Copy Nginx template and Zero-Trust OIDC token refresher into entrypoint
 COPY infra/frontend/nginx.conf.template /etc/nginx/templates/default.conf.template
+COPY infra/frontend/40-refresh-oidc-token.sh /docker-entrypoint.d/40-refresh-oidc-token.sh
+RUN chmod 755 /docker-entrypoint.d/40-refresh-oidc-token.sh && /bin/sh -n /docker-entrypoint.d/40-refresh-oidc-token.sh
 
 # Default Cloud Run dynamic port and gateway environment configuration
 ENV PORT=8080
-ENV AGENT_GATEWAY_URL="https://conductor-v3-prod-4izasuhqpq-uc.a.run.app"
+ENV AGENT_GATEWAY_URL="https://conductor-v3-backend-prod-4izasuhqpq-uc.a.run.app"
 ENV SERVICE_VERSION=3.3.1
 ENV VERIFICATION_MARKER=v3.3.1-verified
 

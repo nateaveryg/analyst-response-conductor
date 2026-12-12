@@ -4,7 +4,7 @@ import time
 from playwright.sync_api import sync_playwright
 
 def test_live_cloud_run():
-    target_url = "https://conductor-v3-prod-105792947502.us-central1.run.app"
+    target_url = "https://conductor-v3-backend-prod-105792947502.us-central1.run.app"
     print(f"Testing live Cloud Run at {target_url}")
     
     console_logs = []
