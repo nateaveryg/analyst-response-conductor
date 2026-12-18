@@ -28,11 +28,13 @@ RUN flutter pub get && flutter analyze && flutter test && flutter build web --wa
 # Preserve canonical release version.json contract with verification_marker
 COPY frontend/build/web/version.json /app/build/web/version.json
 
-# Stage 2: Minimal Nginx Alpine runtime (<20MB compressed)
-FROM nginx:1.27-alpine-slim
+# Stage 2: Minimal Nginx Alpine runtime with patched OpenSSL (>= 3.5.10-r0 for CVE-2025-15467)
+FROM nginx:1.30-alpine-slim AS runtime-base
 
-# Remove default nginx html and configuration
-RUN rm -rf /usr/share/nginx/html/* /etc/nginx/conf.d/*
+# Upgrade Alpine OS packages (openssl, zlib, busybox), strip default nginx files & unused debug binary
+RUN apk upgrade --no-cache \
+    && apk list --installed libcrypto3 libssl3 busybox zlib nginx \
+    && rm -rf /var/cache/apk/* /usr/share/nginx/html/* /etc/nginx/conf.d/* /usr/sbin/nginx-debug
 
 # Copy compiled Flutter Web assets into /usr/share/nginx/html/ (preserving 755 file modes)
 COPY --from=flutter-builder /app/build/web/ /usr/share/nginx/html/
@@ -42,7 +44,14 @@ COPY infra/frontend/nginx.conf.template /etc/nginx/templates/default.conf.templa
 COPY infra/frontend/40-refresh-oidc-token.sh /docker-entrypoint.d/40-refresh-oidc-token.sh
 RUN chmod 755 /docker-entrypoint.d/40-refresh-oidc-token.sh && /bin/sh -n /docker-entrypoint.d/40-refresh-oidc-token.sh
 
+# Stage 3: Flattened minimal runtime (<20MB compressed)
+# Deduplicates upgraded OpenSSL/Alpine layers while preserving /lib/apk/db/installed for SBOM & Artifact Analysis
+FROM scratch
+COPY --from=runtime-base / /
+
 # Default Cloud Run dynamic port and gateway environment configuration
+ENV PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+ENV NGINX_VERSION=1.30.9
 ENV PORT=8080
 ENV AGENT_GATEWAY_URL="https://conductor-v3-backend-prod-4izasuhqpq-uc.a.run.app"
 ENV SERVICE_VERSION=3.3.1
@@ -52,4 +61,5 @@ EXPOSE 8080
 
 STOPSIGNAL SIGQUIT
 
+ENTRYPOINT ["/docker-entrypoint.sh"]
 CMD ["nginx", "-g", "daemon off;"]

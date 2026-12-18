@@ -11,7 +11,7 @@ steps:
           docker pull debian:bookworm-slim && break || sleep 5
         done
         for i in 1 2 3; do
-          docker pull nginx:1.27-alpine-slim && break || sleep 5
+          docker pull nginx:1.30-alpine-slim && break || sleep 5
         done
 
   # Step 2: Build Nginx Alpine Frontend Container Image

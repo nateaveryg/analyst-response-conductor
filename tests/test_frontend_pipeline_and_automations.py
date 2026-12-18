@@ -214,7 +214,9 @@ class TestFrontendPipelineAndAutomations(unittest.TestCase):
         self.assertNotIn("ghcr.io/cirruslabs/flutter", dockerfile_fe)
         self.assertIn("flutter build web --wasm --release", dockerfile_fe)
         self.assertIn("COPY --from=flutter-builder /app/build/web/ /usr/share/nginx/html/", dockerfile_fe)
-        self.assertIn("FROM nginx:1.27-alpine-slim", dockerfile_fe)
+        self.assertIn("FROM nginx:1.30-alpine-slim", dockerfile_fe)
+        self.assertIn("apk upgrade --no-cache", dockerfile_fe)
+        self.assertNotIn("nginx:1.27-alpine-slim", dockerfile_fe)
 
         # Frontend CI Trigger must exist and isolate frontend changes
         fe_trigger_path = REPO_ROOT / "infra" / "triggers" / "conductor-v3-frontend-ci-trigger.yaml"
