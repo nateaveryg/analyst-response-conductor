@@ -124,7 +124,7 @@ Defined in `infra/triggers/conductor-v3-frontend-ci-trigger.yaml`, `cloudbuild-f
 * **Deployment products used**: Cloud Build compiles multi-stage containers (`Dockerfile.frontend`) using Flutter 3.50.2 and Nginx 1.30 Alpine. Anchore Syft (v1.18.1) generates SPDX 2.3 SBOMs registered into Google Artifact Analysis (`0` CVEs). Images publish to Artifact Registry (`conductor-repo`). They deploy to Cloud Run with built-in IAP, Binary Authorization, and App Hub.
 * **Path-isolated CI trigger**: Fires only on changes to `frontend/**`, `infra/frontend/**`, or frontend pipeline manifests.
 * **Hermetic build and size gate**: Compiles Flutter 3.50.2 WASM onto flattened `nginx:1.30-alpine-slim` (`18.36 MB`, `< 20 MB`). Emits COOP/COEP headers for Skwasm and injects OIDC `X-Serverless-Authorization` headers on `/api/` proxy calls.
-* **Built-in IAP and canary automations**: Enables `run.googleapis.com/iap-enabled: "true"` with zero `allUsers` bindings across `fe-dev`, `fe-staging`, and `fe-prod`. Auto-promotes `fe-dev` to `fe-staging` and requires approval before `fe-prod` canary progression (`25% -> 50% -> 100%`).
+* **Built-in IAP and canary automations**: Enables `run.googleapis.com/iap-enabled: "true"` with zero `allUsers` bindings across `fe-dev`, `fe-staging`, and `fe-prod`. Grants interactive `@google.com` access via External Custom OAuth and `domain:google.com` IAP bindings. Auto-promotes `fe-dev` to `fe-staging` and requires approval before `fe-prod` canary progression (`25% -> 50% -> 100%`).
 * **6-point synthetic verification gate**: Gates every stage using `infra/frontend/verify_frontend.py`. Probes test WASM, MIME, gzip, SPA routing, proxy, and headers.
 
 ### Track 1B – Cloud Run Backend (`conductor-v3-backend`)
@@ -214,7 +214,7 @@ To forbid ungrounded claims, this section flags verified components. It highligh
 The following pipeline components and products possess complete declarative definitions and passing automated test suites in the repository:
 
 * **Hermetic 0-CVE container builds**: `Dockerfile.frontend` (`< 20 MB`) and `Dockerfile.v3` report `0` CVEs in Artifact Analysis.
-* **Built-in Cloud Run IAP and Go BFF auth**: All 9 unauthenticated frontend probes return `302` redirects. Live backend probes confirm ES256/RS256 IAP JWT checks, 6-origin CORS, and `CanEdit` RBAC under `go test -race`.
+* **Built-in Cloud Run IAP and Go BFF auth**: Frontend probes redirect (`302`) to External Custom OAuth. Live backend probes confirm ES256/RS256 IAP JWT checks, 6-origin CORS, and `*@google.com` `CanEdit` RBAC.
 * **Legacy retirement and `adk-deployer:latest` refresh**: Live `conductor-v2` and `conductor-v2-pipeline` return `NOT_FOUND`. `adk-deployer:latest` rebuilt on Go 1.27.5 (`release-ae-5d9b86ad`) with `0` Go CRITICAL CVEs.
 * **Supply chain SBOM generation**: Syft SPDX 2.3 SBOM generation and Artifact Analysis upload steps pass in `test_cloudbuild_sbom_conformance.py`.
 * **Binary Authorization admission gating**: Platform policy `conductor-built-by-cloud-build` and HTTP 412 admission rejection pass 53 test cases in `test_binary_authorization_provenance.py`.
@@ -225,7 +225,7 @@ The following pipeline components and products possess complete declarative defi
 
 The following operational aspects lack live production verification evidence and must not be claimed as fully operational in production:
 
-* **Cross-organization IAP login and upstream base CVEs**: Out-of-organization `@google.com` interactive logins require External OAuth client setup in `averyn.joonix.net`. Two upstream Debian 13 `perl` CVEs remain in `cloud-sdk:slim` inside `adk-deployer:latest`.
+* **Upstream base CVEs in `adk-deployer:latest`**: Two upstream Debian 13 `perl` CVEs remain in `cloud-sdk:slim`. No upstream Debian patch is published yet.
 * **Developer Connect Insights live console telemetry**: `scripts/enable_dci_apphub.sh` passes bash syntax inspection in `test_enable_dci_apphub.py`. However, live telemetry ingestion to Cloud Console DORA dashboards lacks active project verification logs.
 * **Live P1 emergency breakglass invocation**: Breakglass alerting policies in `alerting-policy.yaml` were verified with simulated audit logs. Zero live P1 operational incidents have tested the emergency bypass pipeline end-to-end.
 * **AutoCloud live metrics collection**: `scripts/evaluate_autocloud_rollout.py` executes successfully using simulated metric inputs. Live metric polling via Cloud Monitoring API requires active production revision traffic descriptors.
