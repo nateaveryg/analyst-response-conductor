@@ -3,6 +3,7 @@ package api
 import (
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -49,7 +50,11 @@ func (h *ArtifactsHandler) ListArtifacts(c *gin.Context) {
 }
 
 func (h *ArtifactsHandler) CreateArtifact(c *gin.Context) {
-	userEmail := c.GetString(CtxUserEmailKey)
+	userEmail := strings.TrimSpace(c.GetString(CtxUserEmailKey))
+	if userEmail == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"detail": "Authentication required"})
+		return
+	}
 	var raw map[string]interface{}
 	if err := c.ShouldBindJSON(&raw); err != nil {
 		c.JSON(http.StatusUnprocessableEntity, gin.H{
@@ -91,9 +96,18 @@ func (h *ArtifactsHandler) CreateArtifact(c *gin.Context) {
 	if wsStr, ok := raw["workspace_id"].(string); ok && wsStr != "" {
 		if u, err := uuid.Parse(wsStr); err == nil {
 			wsUUID = &u
-			// Check read-only policy
-			ws, _ := h.workspaceSvc.GetWorkspace(c.Request.Context(), u, userEmail)
-			if ws != nil && !ws.CanEdit {
+			ws, wsErr := h.workspaceSvc.GetWorkspace(c.Request.Context(), u, userEmail)
+			if wsErr != nil {
+				c.JSON(http.StatusInternalServerError, gin.H{"detail": wsErr.Error()})
+				return
+			}
+			if ws == nil {
+				c.JSON(http.StatusNotFound, gin.H{
+					"detail": fmt.Sprintf("Workspace [%s] not found", wsStr),
+				})
+				return
+			}
+			if !ws.CanEdit {
 				c.JSON(http.StatusForbidden, gin.H{
 					"detail": "Enterprise Read-Only Policy: You cannot save session artifacts to a read-only workspace.",
 				})
@@ -103,6 +117,7 @@ func (h *ArtifactsHandler) CreateArtifact(c *gin.Context) {
 	}
 
 	art := &db.SavedArtifact{
+		OwnerEmail:   userEmail,
 		Title:        title,
 		ArtifactType: artType,
 		Summary:      summary,
@@ -146,6 +161,12 @@ func (h *ArtifactsHandler) GetArtifact(c *gin.Context) {
 }
 
 func (h *ArtifactsHandler) UpdateArtifact(c *gin.Context) {
+	userEmail := strings.TrimSpace(c.GetString(CtxUserEmailKey))
+	if userEmail == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"detail": "Authentication required"})
+		return
+	}
+
 	idStr := c.Param("artifact_id")
 	artID, err := uuid.Parse(idStr)
 	if err != nil {
@@ -163,6 +184,38 @@ func (h *ArtifactsHandler) UpdateArtifact(c *gin.Context) {
 		return
 	}
 
+	art, err := h.svc.GetArtifact(c.Request.Context(), artID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"detail": err.Error()})
+		return
+	}
+	if art == nil {
+		c.JSON(http.StatusNotFound, gin.H{"detail": fmt.Sprintf("Artifact [%s] not found", idStr)})
+		return
+	}
+
+	if art.WorkspaceID != nil {
+		ws, wsErr := h.workspaceSvc.GetWorkspace(c.Request.Context(), *art.WorkspaceID, userEmail)
+		if wsErr != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"detail": wsErr.Error()})
+			return
+		}
+		if ws == nil || !ws.CanEdit {
+			c.JSON(http.StatusForbidden, gin.H{
+				"detail": "Enterprise Read-Only Policy: You cannot modify session artifacts in a read-only workspace.",
+			})
+			return
+		}
+	} else {
+		owner := strings.TrimSpace(art.OwnerEmail)
+		if owner == "" || !strings.EqualFold(owner, userEmail) {
+			c.JSON(http.StatusForbidden, gin.H{
+				"detail": "Enterprise Read-Only Policy: You cannot modify session artifacts owned by another user.",
+			})
+			return
+		}
+	}
+
 	updated, err := h.svc.UpdateArtifact(c.Request.Context(), artID, updates)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"detail": fmt.Sprintf("Artifact [%s] not found", idStr)})
@@ -172,6 +225,12 @@ func (h *ArtifactsHandler) UpdateArtifact(c *gin.Context) {
 }
 
 func (h *ArtifactsHandler) DeleteArtifact(c *gin.Context) {
+	userEmail := strings.TrimSpace(c.GetString(CtxUserEmailKey))
+	if userEmail == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"detail": "Authentication required"})
+		return
+	}
+
 	idStr := c.Param("artifact_id")
 	artID, err := uuid.Parse(idStr)
 	if err != nil {
@@ -181,6 +240,40 @@ func (h *ArtifactsHandler) DeleteArtifact(c *gin.Context) {
 			},
 		})
 		return
+	}
+
+	art, err := h.svc.GetArtifact(c.Request.Context(), artID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"detail": err.Error()})
+		return
+	}
+	if art == nil {
+		c.JSON(http.StatusNotFound, gin.H{
+			"detail": fmt.Sprintf("Artifact [%s] not found", idStr),
+		})
+		return
+	}
+
+	if art.WorkspaceID != nil {
+		ws, wsErr := h.workspaceSvc.GetWorkspace(c.Request.Context(), *art.WorkspaceID, userEmail)
+		if wsErr != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"detail": wsErr.Error()})
+			return
+		}
+		if ws == nil || !ws.CanEdit {
+			c.JSON(http.StatusForbidden, gin.H{
+				"detail": "Enterprise Read-Only Policy: You cannot delete session artifacts from a read-only workspace.",
+			})
+			return
+		}
+	} else {
+		owner := strings.TrimSpace(art.OwnerEmail)
+		if owner == "" || !strings.EqualFold(owner, userEmail) {
+			c.JSON(http.StatusForbidden, gin.H{
+				"detail": "Enterprise Read-Only Policy: You cannot delete session artifacts owned by another user.",
+			})
+			return
+		}
 	}
 
 	success := h.svc.DeleteArtifact(c.Request.Context(), artID)

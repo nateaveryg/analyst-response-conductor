@@ -262,9 +262,6 @@ func (h *A2UIHandler) HandleChat(c *gin.Context) {
 		req, reqErr := http.NewRequestWithContext(c.Request.Context(), http.MethodPost, h.unifiedBackendURL+"/api/v1/a2ui/chat", bytes.NewReader(fwdBytes))
 		if reqErr == nil {
 			req.Header.Set("Content-Type", "application/json")
-			if emailHdr := c.GetHeader("X-Goog-Authenticated-User-Email"); emailHdr != "" {
-				req.Header.Set("X-Goog-Authenticated-User-Email", emailHdr)
-			}
 			if iapHdr := c.GetHeader("x-goog-iap-jwt-assertion"); iapHdr != "" {
 				req.Header.Set("x-goog-iap-jwt-assertion", iapHdr)
 			}
@@ -510,17 +507,20 @@ func (h *A2UIHandler) HandleChat(c *gin.Context) {
 	resp.ResponseText = sanitizedOutput
 	resp.Response = resp.ResponseText
 
-	// Update workspace state if workspace_id provided
-	if wsIDStr != "" {
+	// Update workspace state if workspace_id provided and caller has edit permission
+	if wsIDStr != "" && h.workspaceSvc != nil {
 		if wsUUID, err := uuid.Parse(wsIDStr); err == nil {
-			ctxJSON, _ := json.Marshal(contextData)
-			ctxJSONStr := string(ctxJSON)
-			_, _ = h.workspaceSvc.UpdateWorkspace(c.Request.Context(), wsUUID, map[string]interface{}{
-				"current_phase":       currentPhase,
-				"last_completed_step": lastStep,
-				"last_action_id":      actionID,
-				"context_data_json":   ctxJSONStr,
-			})
+			userEmail := strings.TrimSpace(c.GetString(CtxUserEmailKey))
+			if ws, wsErr := h.workspaceSvc.GetWorkspace(c.Request.Context(), wsUUID, userEmail); wsErr == nil && ws != nil && ws.CanEdit {
+				ctxJSON, _ := json.Marshal(contextData)
+				ctxJSONStr := string(ctxJSON)
+				_, _ = h.workspaceSvc.UpdateWorkspace(c.Request.Context(), wsUUID, map[string]interface{}{
+					"current_phase":       currentPhase,
+					"last_completed_step": lastStep,
+					"last_action_id":      actionID,
+					"context_data_json":   ctxJSONStr,
+				})
+			}
 		}
 	}
 

@@ -3,6 +3,7 @@ package api
 import (
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -41,7 +42,11 @@ func (h *WorkspacesHandler) ListWorkspaces(c *gin.Context) {
 }
 
 func (h *WorkspacesHandler) CreateWorkspace(c *gin.Context) {
-	userEmail := c.GetString(CtxUserEmailKey)
+	userEmail := strings.TrimSpace(c.GetString(CtxUserEmailKey))
+	if userEmail == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"detail": "Authentication required"})
+		return
+	}
 	var req WorkspaceCreateRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusUnprocessableEntity, gin.H{
@@ -100,6 +105,12 @@ func (h *WorkspacesHandler) GetWorkspace(c *gin.Context) {
 }
 
 func (h *WorkspacesHandler) UpdateWorkspace(c *gin.Context) {
+	userEmail := strings.TrimSpace(c.GetString(CtxUserEmailKey))
+	if userEmail == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"detail": "Authentication required"})
+		return
+	}
+
 	idStr := c.Param("workspace_id")
 	wsID, err := uuid.Parse(idStr)
 	if err != nil {
@@ -121,10 +132,31 @@ func (h *WorkspacesHandler) UpdateWorkspace(c *gin.Context) {
 		return
 	}
 
+	ws, err := h.svc.GetWorkspace(c.Request.Context(), wsID, userEmail)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"detail": err.Error()})
+		return
+	}
+	if ws == nil {
+		c.JSON(http.StatusNotFound, gin.H{
+			"detail": fmt.Sprintf("Workspace [%s] not found", idStr),
+		})
+		return
+	}
+	if !ws.CanEdit {
+		c.JSON(http.StatusForbidden, gin.H{
+			"detail": "Enterprise Read-Only Policy: Only workspace creators and designated co-editor groups can modify this workspace.",
+		})
+		return
+	}
+
 	updated, err := h.svc.UpdateWorkspace(c.Request.Context(), wsID, updates)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"detail": err.Error()})
 		return
+	}
+	if refreshed, getErr := h.svc.GetWorkspace(c.Request.Context(), wsID, userEmail); getErr == nil && refreshed != nil {
+		updated = refreshed
 	}
 	c.JSON(http.StatusOK, updated)
 }

@@ -15,6 +15,7 @@ import os
 import re
 import socket
 import subprocess
+import tempfile
 import time
 import sys
 import unittest
@@ -25,8 +26,10 @@ REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 import infra.frontend.verify_frontend as vf
+from tests.iap_test_helpers import HermeticIAPServer
+
 BACKEND_DIR = os.path.join(REPO_ROOT, "backend")
-BINARY_PATH = os.path.join(BACKEND_DIR, "conductor-server")
+TEST_IAP_AUDIENCE = "/projects/105792947502/locations/us-central1/services/conductor-v3-frontend-dev"
 
 
 def find_free_port():
@@ -40,70 +43,104 @@ class TestConductorV3EndToEndIntegration(unittest.TestCase):
     """E2E integration test suite for Conductor v3 Go Backend & Flutter Client contracts."""
 
     server_process = None
+    iap_server = None
+    temp_dir = None
+    binary_path = None
     port = None
     base_url = None
 
     @classmethod
     def setUpClass(cls):
-        """Builds and launches the Go backend server in background."""
-        # 1. Compile the binary if needed
-        build_cmd = ["go", "build", "-o", BINARY_PATH, "./cmd/server"]
-        build_res = subprocess.run(build_cmd, cwd=BACKEND_DIR, capture_output=True, text=True)
-        if build_res.returncode != 0:
-            raise RuntimeError(f"Failed to build Go backend: {build_res.stderr}")
+        """Builds and launches the Go backend server in background with hermetic IAP JWKS."""
+        cls.temp_dir = tempfile.TemporaryDirectory(prefix="conductor-v3-e2e-")
+        cls.binary_path = os.path.join(cls.temp_dir.name, "conductor-server")
 
-        cls.port = find_free_port()
-        cls.base_url = f"http://127.0.0.1:{cls.port}"
+        try:
+            # 1. Compile the binary into an isolated temporary directory using vendored deps
+            build_cmd = ["go", "build", "-mod=vendor", "-o", cls.binary_path, "./cmd/server"]
+            build_res = subprocess.run(build_cmd, cwd=BACKEND_DIR, capture_output=True, text=True)
+            if build_res.returncode != 0:
+                raise RuntimeError(f"Failed to build Go backend: {build_res.stderr}")
 
-        # 2. Launch Go server
-        env = os.environ.copy()
-        env["PORT"] = str(cls.port)
-        env["ENVIRONMENT"] = "test"
-        env["VERTEX_AI_PROJECT"] = "riccardo-blog-test-v1"
-        env["VERTEX_AI_LOCATION"] = "us-central1"
-        env["VERTEX_AI_MODEL"] = "gemini-3.8-flash"
-        env["SECURITY_SECRET_KEY"] = "conductor-v3-e2e-test-secret-key-32bytes!!"
+            # 2. Start hermetic ECDSA P-256 JWKS server for cryptographic IAP JWT verification
+            cls.iap_server = HermeticIAPServer(audience=TEST_IAP_AUDIENCE).start()
 
-        cls.server_process = subprocess.Popen(
-            [BINARY_PATH],
-            cwd=BACKEND_DIR,
-            env=env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
+            cls.port = find_free_port()
+            cls.base_url = f"http://127.0.0.1:{cls.port}"
 
-        # 3. Wait for /health
-        ready = False
-        health_url = f"{cls.base_url}/health"
-        for _ in range(30):
-            try:
-                with urllib.request.urlopen(health_url, timeout=1.0) as resp:
-                    if resp.status == 200:
-                        ready = True
-                        break
-            except Exception:
-                time.sleep(0.1)
+            # 3. Launch Go server
+            env = os.environ.copy()
+            env["PORT"] = str(cls.port)
+            env["ENVIRONMENT"] = "test"
+            env["IAP_JWKS_URL"] = cls.iap_server.jwks_url
+            env["IAP_AUDIENCE"] = TEST_IAP_AUDIENCE
+            env["VERTEX_AI_PROJECT"] = "riccardo-blog-test-v1"
+            env["VERTEX_AI_LOCATION"] = "us-central1"
+            env["VERTEX_AI_MODEL"] = "gemini-3.8-flash"
+            env["SECURITY_SECRET_KEY"] = "conductor-v3-e2e-test-secret-key-32bytes!!"
 
-        if not ready:
+            cls.server_process = subprocess.Popen(
+                [cls.binary_path],
+                cwd=BACKEND_DIR,
+                env=env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+
+            # 4. Wait for /health
+            ready = False
+            health_url = f"{cls.base_url}/health"
+            for _ in range(30):
+                try:
+                    with urllib.request.urlopen(health_url, timeout=1.0) as resp:
+                        if resp.status == 200:
+                            ready = True
+                            break
+                except Exception:
+                    time.sleep(0.1)
+
+            if not ready:
+                raise RuntimeError("Go backend failed to respond on /health within timeout")
+        except Exception:
             cls.tearDownClass()
-            raise RuntimeError("Go backend failed to respond on /health within timeout")
+            raise
 
     @classmethod
     def tearDownClass(cls):
-        """Terminates the Go backend server."""
+        """Terminates the Go backend server, shuts down JWKS server, and cleans temp binary."""
         if cls.server_process:
             cls.server_process.terminate()
             try:
                 cls.server_process.wait(timeout=3.0)
             except subprocess.TimeoutExpired:
                 cls.server_process.kill()
+            cls.server_process = None
+        if cls.iap_server:
+            cls.iap_server.close()
+            cls.iap_server = None
+        if cls.temp_dir:
+            cls.temp_dir.cleanup()
+            cls.temp_dir = None
 
-    def _http_get(self, path, headers=None):
+    def _with_iap_headers(self, path, headers=None, auth=True):
+        """Attaches a signed ES256 IAP JWT assertion to protected /api/v1/* routes."""
+        req_headers = dict(headers) if headers else {}
+        if (
+            auth
+            and path.startswith("/api/v1/")
+            and not path.startswith("/api/v1/agent-card")
+            and not any(k.lower() == "x-goog-iap-jwt-assertion" for k in req_headers)
+        ):
+            req_headers["x-goog-iap-jwt-assertion"] = self.iap_server.sign_token(
+                email="averyn@google.com"
+            )
+        return req_headers
+
+    def _http_get(self, path, headers=None, auth=True):
         """Helper for HTTP GET."""
         req_headers = {"Accept": "*/*"}
-        if headers:
-            req_headers.update(headers)
+        req_headers.update(self._with_iap_headers(path, headers=headers, auth=auth))
         req = urllib.request.Request(f"{self.base_url}{path}", headers=req_headers, method="GET")
         with urllib.request.urlopen(req) as resp:
             data = resp.read().decode("utf-8")
@@ -112,25 +149,42 @@ class TestConductorV3EndToEndIntegration(unittest.TestCase):
                 return resp.status, json.loads(data) if data else {}
             return resp.status, data
 
-    def _http_post(self, path, payload, headers=None):
+    def _http_post(self, path, payload, headers=None, auth=True):
         """Helper for HTTP POST."""
         req_headers = {"Content-Type": "application/json", "Accept": "application/json"}
-        if headers:
-            req_headers.update(headers)
+        req_headers.update(self._with_iap_headers(path, headers=headers, auth=auth))
         body = json.dumps(payload).encode("utf-8")
         req = urllib.request.Request(f"{self.base_url}{path}", data=body, headers=req_headers, method="POST")
         with urllib.request.urlopen(req) as resp:
             data = resp.read().decode("utf-8")
             return resp.status, json.loads(data) if data else {}
 
-    def _http_head(self, path, headers=None):
+    def _http_head(self, path, headers=None, auth=True):
         """Helper for HTTP HEAD."""
         req_headers = {"Accept": "*/*"}
-        if headers:
-            req_headers.update(headers)
+        req_headers.update(self._with_iap_headers(path, headers=headers, auth=auth))
         req = urllib.request.Request(f"{self.base_url}{path}", headers=req_headers, method="HEAD")
         with urllib.request.urlopen(req) as resp:
             return resp.status, resp.headers
+
+    def _http_raw(self, method, path, headers=None, payload=None):
+        """Performs an unauthenticated/custom HTTP request and returns (status, headers, body)."""
+        req_headers = dict(headers) if headers else {}
+        body = None
+        if payload is not None:
+            req_headers.setdefault("Content-Type", "application/json")
+            body = json.dumps(payload).encode("utf-8")
+        req = urllib.request.Request(
+            f"{self.base_url}{path}",
+            data=body,
+            headers=req_headers,
+            method=method,
+        )
+        try:
+            with urllib.request.urlopen(req) as resp:
+                return resp.status, dict(resp.headers.items()), resp.read().decode("utf-8", errors="replace")
+        except urllib.error.HTTPError as err:
+            return err.code, dict(err.headers.items()), err.read().decode("utf-8", errors="replace")
 
     def _parse_a2ui(self, text):
         """Extracts and parses <a2ui-json> block from agent response text."""
@@ -215,7 +269,7 @@ class TestConductorV3EndToEndIntegration(unittest.TestCase):
         self.assertIn("name", default_ws)
         self.assertIn("current_phase", default_ws)
 
-        # Create new workspace
+        # Create new workspace: verified IAP JWT must control owner_email and ignore spoofed headers
         new_ws_payload = {
             "name": "Forrester Wave Q3 2026 - Public Cloud Platforms",
             "report_type": "Public Cloud Platforms",
@@ -224,7 +278,11 @@ class TestConductorV3EndToEndIntegration(unittest.TestCase):
         status, created_ws = self._http_post(
             "/api/v1/workspaces",
             new_ws_payload,
-            headers={"X-Goog-Authenticated-User-Email": "averyn@google.com"},
+            headers={
+                "x-goog-iap-jwt-assertion": self.iap_server.sign_token(email="averyn@google.com"),
+                "X-Goog-Authenticated-User-Email": "accounts.google.com:spoofed-header@evil.example.com",
+                "X-User-Email": "spoofed-header@evil.example.com",
+            },
         )
         self.assertEqual(status, 201)
         self.assertEqual(created_ws["name"], new_ws_payload["name"])
@@ -426,7 +484,7 @@ class TestConductorV3EndToEndIntegration(unittest.TestCase):
         env["SECURITY_SECRET_KEY"] = "conductor-v3-e2e-override-key-32b!!"
 
         proc = subprocess.Popen(
-            [BINARY_PATH],
+            [self.binary_path],
             cwd=BACKEND_DIR,
             env=env,
             stdout=subprocess.PIPE,
@@ -498,6 +556,64 @@ class TestConductorV3EndToEndIntegration(unittest.TestCase):
             timeout=10,
         )
         self.assertTrue(success, "Post-deployment verify_frontend prober failed against live Go server")
+
+    def test_11_iap_auth_and_cors_security_enforcement(self):
+        """Verifies /api/v1/* rejects unauthenticated, spoofed-header, and invalid IAP JWT requests with 401 and enforces strict CORS."""
+        # 1. Missing IAP JWT on protected /api/v1/* endpoints -> 401
+        for method, path, body in [
+            ("GET", "/api/v1/workspaces", None),
+            ("GET", "/api/v1/artifacts", None),
+            ("POST", "/api/v1/a2ui/chat", {"message": "Hello", "action_id": "open_intake"}),
+        ]:
+            status, _, _ = self._http_raw(method, path, payload=body)
+            self.assertEqual(status, 401, f"Expected HTTP 401 without IAP JWT on {method} {path}, got {status}")
+
+        # 2. Spoofed raw email headers without IAP JWT -> 401
+        spoofed_headers = {
+            "X-User-Email": "enterprise-analyst@google.com",
+            "X-Goog-Authenticated-User-Email": "accounts.google.com:averyn@google.com",
+        }
+        status, _, _ = self._http_raw("GET", "/api/v1/workspaces", headers=spoofed_headers)
+        self.assertEqual(status, 401, f"Expected HTTP 401 for spoofed raw email headers, got {status}")
+
+        # 3. Cryptographically invalid / expired / wrong-aud / unsigned IAP JWTs -> 401
+        bad_tokens = {
+            "expired": self.iap_server.sign_expired_token(),
+            "future_nbf": self.iap_server.sign_future_nbf_token(),
+            "wrong_audience": self.iap_server.sign_wrong_audience_token(),
+            "wrong_issuer": self.iap_server.sign_wrong_issuer_token(),
+            "tampered": self.iap_server.sign_tampered_token(),
+            "untrusted_key": self.iap_server.sign_untrusted_key_token(),
+            "unsigned_alg_none": self.iap_server.make_unsigned_token(),
+        }
+        for label, bad_token in bad_tokens.items():
+            status, _, _ = self._http_raw(
+                "GET",
+                "/api/v1/workspaces",
+                headers={"x-goog-iap-jwt-assertion": bad_token},
+            )
+            self.assertEqual(status, 401, f"Expected HTTP 401 for invalid IAP JWT ({label}), got {status}")
+
+        # 4. Strict CORS allowlist enforcement
+        allowed_origin = "https://conductor-v3-frontend-prod-4izasuhqpq-uc.a.run.app"
+        opt_ok_status, opt_ok_headers, _ = self._http_raw(
+            "OPTIONS",
+            "/api/v1/workspaces",
+            headers={"Origin": allowed_origin},
+        )
+        lower_ok_headers = {k.lower(): v for k, v in opt_ok_headers.items()}
+        self.assertEqual(opt_ok_status, 204)
+        self.assertEqual(lower_ok_headers.get("access-control-allow-origin"), allowed_origin)
+        self.assertIn("Origin", lower_ok_headers.get("vary", ""))
+
+        opt_bad_status, opt_bad_headers, _ = self._http_raw(
+            "OPTIONS",
+            "/api/v1/workspaces",
+            headers={"Origin": "https://evil.example.com"},
+        )
+        lower_bad_headers = {k.lower(): v for k, v in opt_bad_headers.items()}
+        self.assertEqual(opt_bad_status, 403)
+        self.assertNotIn("access-control-allow-origin", lower_bad_headers)
 
 
 if __name__ == "__main__":

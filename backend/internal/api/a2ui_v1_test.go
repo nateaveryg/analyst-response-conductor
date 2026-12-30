@@ -13,11 +13,15 @@ import (
 )
 
 func TestA2UIV1EndpointsAndModelRouter(t *testing.T) {
+	fixture := newTestIAPFixture(t)
 	cfg := config.LoadConfig()
-	router := SetupRouter(&RouterDependencies{Config: cfg})
+	cfg.IAPAudiences = []string{fixture.audience}
+	router := SetupRouter(&RouterDependencies{Config: cfg, IAPVerifier: fixture.verifier})
+	token := fixture.signIAPToken(t, "analyst@google.com")
 
 	// 1. GET /api/v1/model-router (standard vs long_ga_only)
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/model-router", nil)
+	req.Header.Set("x-goog-iap-jwt-assertion", token)
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, req)
 	if w.Code != http.StatusOK {
@@ -32,6 +36,7 @@ func TestA2UIV1EndpointsAndModelRouter(t *testing.T) {
 	}
 
 	reqLGA := httptest.NewRequest(http.MethodGet, "/api/v1/model-router?policy=long_ga_only", nil)
+	reqLGA.Header.Set("x-goog-iap-jwt-assertion", token)
 	wLGA := httptest.NewRecorder()
 	router.ServeHTTP(wLGA, reqLGA)
 	if wLGA.Code != http.StatusOK {
@@ -47,6 +52,7 @@ func TestA2UIV1EndpointsAndModelRouter(t *testing.T) {
 
 	// 2. GET /api/v1/a2ui/v1/catalog
 	catReq := httptest.NewRequest(http.MethodGet, "/api/v1/a2ui/v1/catalog", nil)
+	catReq.Header.Set("x-goog-iap-jwt-assertion", token)
 	catW := httptest.NewRecorder()
 	router.ServeHTTP(catW, catReq)
 	if catW.Code != http.StatusOK {
@@ -66,6 +72,7 @@ func TestA2UIV1EndpointsAndModelRouter(t *testing.T) {
 	rawBytes, _ := json.Marshal(actionBody)
 	actReq := httptest.NewRequest(http.MethodPost, "/api/v1/a2ui/v1/action", bytes.NewReader(rawBytes))
 	actReq.Header.Set("Content-Type", "application/json")
+	actReq.Header.Set("x-goog-iap-jwt-assertion", token)
 	actW := httptest.NewRecorder()
 	router.ServeHTTP(actW, actReq)
 	if actW.Code != http.StatusOK {
@@ -83,29 +90,44 @@ func TestA2UIV1EndpointsAndModelRouter(t *testing.T) {
 }
 
 func TestUnifiedBackendProxyDelegation(t *testing.T) {
+	var forwardedEmailHeader string
+	var forwardedIAPHeader string
 	// Mock upstream unified Python A2UI 1.0 backend
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/a2ui/chat" {
 			http.NotFound(w, r)
 			return
 		}
+		forwardedEmailHeader = r.Header.Get("X-Goog-Authenticated-User-Email")
+		forwardedIAPHeader = r.Header.Get("x-goog-iap-jwt-assertion")
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"protocol_version":"1.0","agent_name":"Unified Python ARA","response_text":"Delegated to unified Python backend","a2ui_v1_messages":[{"version":"1.0","createSurface":{"surfaceId":"unified_s1","catalogId":"https://a2ui.org/specification/v1_0/standard_catalog.json"}}],"a2ui_payloads":[],"model_routing":{"primary_model":"gemini-4-neon"}}`))
 	}))
 	defer upstream.Close()
 
+	fixture := newTestIAPFixture(t)
 	cfg := config.LoadConfig()
 	cfg.UnifiedBackendURL = upstream.URL
-	router := SetupRouter(&RouterDependencies{Config: cfg})
+	cfg.IAPAudiences = []string{fixture.audience}
+	router := SetupRouter(&RouterDependencies{Config: cfg, IAPVerifier: fixture.verifier})
+	token := fixture.signIAPToken(t, "analyst@google.com")
 
 	reqBody := []byte(`{"message":"Hello unified backend","action_id":"open_intake"}`)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/a2ui/chat", bytes.NewReader(reqBody))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("x-goog-iap-jwt-assertion", token)
+	req.Header.Set("X-Goog-Authenticated-User-Email", "accounts.google.com:spoofed@evil.com")
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, req)
 
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200 from unified proxy, got %d", w.Code)
+	}
+	if forwardedIAPHeader != token {
+		t.Errorf("expected verified x-goog-iap-jwt-assertion to be propagated upstream")
+	}
+	if forwardedEmailHeader != "" {
+		t.Errorf("expected X-Goog-Authenticated-User-Email NOT to be forwarded upstream, got %q", forwardedEmailHeader)
 	}
 	var resp map[string]interface{}
 	_ = json.Unmarshal(w.Body.Bytes(), &resp)
@@ -123,13 +145,17 @@ func TestUnifiedBackendProxyPropagates4xxAuthDenials(t *testing.T) {
 	}))
 	defer upstream.Close()
 
+	fixture := newTestIAPFixture(t)
 	cfg := config.LoadConfig()
 	cfg.UnifiedBackendURL = upstream.URL
-	router := SetupRouter(&RouterDependencies{Config: cfg})
+	cfg.IAPAudiences = []string{fixture.audience}
+	router := SetupRouter(&RouterDependencies{Config: cfg, IAPVerifier: fixture.verifier})
+	token := fixture.signIAPToken(t, "analyst@google.com")
 
 	reqBody := []byte(`{"message":"Attempt unauthenticated fallback","action_id":"open_intake"}`)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/a2ui/chat", bytes.NewReader(reqBody))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("x-goog-iap-jwt-assertion", token)
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, req)
 
@@ -155,8 +181,11 @@ func TestCompileLegacyPayloadToA2UIV1NilSafety(t *testing.T) {
 }
 
 func TestJumpToPhaseAndNarrativeStrategyA2UIV1(t *testing.T) {
+	fixture := newTestIAPFixture(t)
 	cfg := config.LoadConfig()
-	router := SetupRouter(&RouterDependencies{Config: cfg})
+	cfg.IAPAudiences = []string{fixture.audience}
+	router := SetupRouter(&RouterDependencies{Config: cfg, IAPVerifier: fixture.verifier})
+	token := fixture.signIAPToken(t, "analyst@google.com")
 
 	// Verify jump_to_phase returns A2UI 1.0 messages and correct phase routing for all 7 phases
 	expectedModels := map[int]string{
@@ -179,6 +208,7 @@ func TestJumpToPhaseAndNarrativeStrategyA2UIV1(t *testing.T) {
 		})
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/a2ui/v1/action", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("x-goog-iap-jwt-assertion", token)
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, req)
 
@@ -211,6 +241,7 @@ func TestJumpToPhaseAndNarrativeStrategyA2UIV1(t *testing.T) {
 		})
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/a2ui/chat", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("x-goog-iap-jwt-assertion", token)
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, req)
 		if w.Code != http.StatusOK {
@@ -235,6 +266,7 @@ func TestJumpToPhaseAndNarrativeStrategyA2UIV1(t *testing.T) {
 	})
 	nsReq := httptest.NewRequest(http.MethodPost, "/api/v1/a2ui/v1/action", bytes.NewReader(nsBody))
 	nsReq.Header.Set("Content-Type", "application/json")
+	nsReq.Header.Set("x-goog-iap-jwt-assertion", token)
 	nsW := httptest.NewRecorder()
 	router.ServeHTTP(nsW, nsReq)
 	if nsW.Code != http.StatusOK {
@@ -254,6 +286,7 @@ func TestJumpToPhaseAndNarrativeStrategyA2UIV1(t *testing.T) {
 	chatBody := []byte(`{"message":"How does Google Cloud enforce SLSA Level 3 attestation in Cloud Build pipelines?"}`)
 	chatReq := httptest.NewRequest(http.MethodPost, "/api/v1/a2ui/chat", bytes.NewReader(chatBody))
 	chatReq.Header.Set("Content-Type", "application/json")
+	chatReq.Header.Set("x-goog-iap-jwt-assertion", token)
 	chatW := httptest.NewRecorder()
 	router.ServeHTTP(chatW, chatReq)
 	if chatW.Code != http.StatusOK {
