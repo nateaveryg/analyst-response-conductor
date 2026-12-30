@@ -44,7 +44,7 @@ func (r *Repository) seedInitialData() {
 		ReportType:        "DevSecOps Platforms, 2026",
 		Description:       ptr("Primary enterprise evaluation workspace for DevSecOps & CNAP MQs"),
 		OwnerEmail:        "enterprise-analyst@google.com",
-		CoEditorsJSON:     `["pm-lead@google.com", "devops-lead@google.com"]`,
+		CoEditorsJSON:     `["*@google.com", "pm-lead@google.com", "devops-lead@google.com"]`,
 		IsDefault:         true,
 		CurrentPhase:      1,
 		LastCompletedStep: "Phase 1: Document Intake",
