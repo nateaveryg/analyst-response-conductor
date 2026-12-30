@@ -1066,4 +1066,43 @@ func TestRBAC_CanEditEnforcementAcrossHandlers(t *testing.T) {
 			t.Errorf("expected coeditor HandleChat to advance workspace CurrentPhase to 4, got %d", afterEdit.CurrentPhase)
 		}
 	})
+
+	t.Run("Default Enterprise Workspace grants CanEdit to *@google.com and blocks external/spoofed callers", func(t *testing.T) {
+		defaultWSID := "11111111-1111-1111-1111-111111111111"
+		for _, googler := range []string{"averyn@google.com", "analyst@google.com"} {
+			wGet := doAuthJSON(http.MethodGet, "/api/v1/workspaces/"+defaultWSID, googler, nil)
+			if wGet.Code != http.StatusOK {
+				t.Fatalf("GET default workspace as %s: expected 200, got %d", googler, wGet.Code)
+			}
+			var ws db.Workspace
+			_ = json.Unmarshal(wGet.Body.Bytes(), &ws)
+			if !ws.CanEdit {
+				t.Errorf("expected CanEdit=true on Default Enterprise Workspace for %s", googler)
+			}
+			wPut := doAuthJSON(http.MethodPut, "/api/v1/workspaces/"+defaultWSID, googler, map[string]interface{}{
+				"description": "Updated by " + googler,
+			})
+			if wPut.Code != http.StatusOK {
+				t.Errorf("PUT default workspace as %s: expected 200, got %d (%s)", googler, wPut.Code, wPut.Body.String())
+			}
+		}
+
+		for _, nonGoogler := range []string{"external@partner.com", "nate@averyn.joonix.net", "evil@notgoogle.com", "attacker@evil.com@google.com"} {
+			wGet := doAuthJSON(http.MethodGet, "/api/v1/workspaces/"+defaultWSID, nonGoogler, nil)
+			if wGet.Code != http.StatusOK {
+				t.Fatalf("GET default workspace as %s: expected 200, got %d", nonGoogler, wGet.Code)
+			}
+			var ws db.Workspace
+			_ = json.Unmarshal(wGet.Body.Bytes(), &ws)
+			if ws.CanEdit {
+				t.Errorf("expected CanEdit=false on Default Enterprise Workspace for %s", nonGoogler)
+			}
+			wPut := doAuthJSON(http.MethodPut, "/api/v1/workspaces/"+defaultWSID, nonGoogler, map[string]interface{}{
+				"description": "Unauthorized edit",
+			})
+			if wPut.Code != http.StatusForbidden {
+				t.Errorf("PUT default workspace as %s: expected 403, got %d", nonGoogler, wPut.Code)
+			}
+		}
+	})
 }
