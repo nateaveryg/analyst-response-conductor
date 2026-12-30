@@ -74,6 +74,7 @@ type Workspace struct {
 type SavedArtifact struct {
 	ID           uuid.UUID  `json:"id"`
 	WorkspaceID  *uuid.UUID `json:"workspace_id"`
+	OwnerEmail   string     `json:"owner_email,omitempty"`
 	Title        string     `json:"title"`
 	ArtifactType string     `json:"artifact_type"`
 	Summary      string     `json:"summary"`

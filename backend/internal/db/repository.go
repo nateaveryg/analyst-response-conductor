@@ -98,11 +98,11 @@ func (r *Repository) CreateWorkspace(ctx context.Context, ws *Workspace, ownerEm
 	now := time.Now().UTC()
 	ws.CreatedAt = now
 	ws.UpdatedAt = now
-	ws.OwnerEmail = ownerEmail
-	ws.CanEdit = true
+	ws.OwnerEmail = strings.TrimSpace(ownerEmail)
 	if ws.CoEditorsJSON == "" {
 		ws.CoEditorsJSON = "[]"
 	}
+	ws.CanEdit = r.evaluateCanEdit(ws, ws.OwnerEmail)
 	if ws.CurrentPhase == 0 {
 		ws.CurrentPhase = 1
 	}
@@ -174,16 +174,28 @@ func (r *Repository) UpdateWorkspace(ctx context.Context, id uuid.UUID, updates 
 }
 
 func (r *Repository) evaluateCanEdit(ws *Workspace, userEmail string) bool {
-	if userEmail == "" || userEmail == "enterprise-analyst@google.com" {
-		return true
+	emailClean := strings.TrimSpace(userEmail)
+	if emailClean == "" {
+		return false
 	}
-	if strings.EqualFold(ws.OwnerEmail, userEmail) {
+	if strings.EqualFold(strings.TrimSpace(ws.OwnerEmail), emailClean) {
 		return true
 	}
 	var coEditors []string
 	if err := json.Unmarshal([]byte(ws.CoEditorsJSON), &coEditors); err == nil {
+		emailLower := strings.ToLower(emailClean)
 		for _, editor := range coEditors {
-			if strings.EqualFold(editor, userEmail) {
+			editorClean := strings.TrimSpace(editor)
+			if editorClean == "" {
+				continue
+			}
+			if strings.EqualFold(editorClean, emailClean) {
+				return true
+			}
+			if strings.EqualFold(editorClean, "*@google.com") &&
+				strings.Count(emailLower, "@") == 1 &&
+				strings.HasSuffix(emailLower, "@google.com") &&
+				len(emailLower) > len("@google.com") {
 				return true
 			}
 		}

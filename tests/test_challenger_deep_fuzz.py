@@ -8,23 +8,149 @@ Author: challenger_remediation_dev
 import concurrent.futures
 import json
 import os
+import socket
+import subprocess
 import sys
+import tempfile
 import time
+import pytest
 import requests
+from requests.adapters import HTTPAdapter
 
-TARGET_URL = (
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if REPO_ROOT not in sys.path:
+    sys.path.insert(0, REPO_ROOT)
+from tests.iap_test_helpers import HermeticIAPServer
+
+BACKEND_DIR = os.path.join(REPO_ROOT, "backend")
+DEFAULT_LIVE_URL = "https://conductor-v3-backend-dev-4izasuhqpq-uc.a.run.app"
+TEST_IAP_AUDIENCE = "/projects/105792947502/locations/us-central1/services/conductor-v3-frontend-dev"
+
+EXPLICIT_TARGET_URL = (
     os.getenv("CLOUD_RUN_SERVICE_URL")
     or os.getenv("TARGET_URL")
-    or "https://conductor-v3-backend-dev-4izasuhqpq-uc.a.run.app"
-).rstrip("/")
+    or ""
+).strip().rstrip("/")
+TARGET_URL = EXPLICIT_TARGET_URL or DEFAULT_LIVE_URL
 
 SESSION = requests.Session()
+_ADAPTER = HTTPAdapter(pool_connections=40, pool_maxsize=40)
+SESSION.mount("http://", _ADAPTER)
+SESSION.mount("https://", _ADAPTER)
 TIMEOUT = 15
 
-def run_novel_dlp_and_pii_vectors():
+
+def _find_free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+@pytest.fixture(scope="module")
+def challenger_target():
+    """Provides either the explicitly configured live URL or a hermetic local Go server with IAP JWKS."""
+    explicit_url = (
+        os.getenv("CLOUD_RUN_SERVICE_URL")
+        or os.getenv("TARGET_URL")
+        or ""
+    ).strip().rstrip("/")
+    if explicit_url:
+        yield {
+            "target_url": explicit_url,
+            "headers": {},
+            "iap_server": None,
+            "is_hermetic": False,
+        }
+        return
+
+    temp_dir = tempfile.TemporaryDirectory(prefix="conductor-v3-fuzz-")
+    binary_path = os.path.join(temp_dir.name, "conductor-server")
+    log_path = os.path.join(temp_dir.name, "conductor-server.log")
+    log_file = None
+    iap_server = None
+    proc = None
+    try:
+        build_res = subprocess.run(
+            ["go", "build", "-mod=vendor", "-o", binary_path, "./cmd/server"],
+            cwd=BACKEND_DIR,
+            capture_output=True,
+            text=True,
+        )
+        assert build_res.returncode == 0, f"Failed to build conductor-server: {build_res.stderr}"
+
+        iap_server = HermeticIAPServer(audience=TEST_IAP_AUDIENCE).start()
+        port = _find_free_port()
+        base_url = f"http://127.0.0.1:{port}"
+
+        env = os.environ.copy()
+        env["PORT"] = str(port)
+        env["ENVIRONMENT"] = "test"
+        env["IAP_JWKS_URL"] = iap_server.jwks_url
+        env["IAP_AUDIENCE"] = TEST_IAP_AUDIENCE
+        env["VERTEX_AI_PROJECT"] = "riccardo-blog-test-v1"
+        env["VERTEX_AI_LOCATION"] = "us-central1"
+        env["VERTEX_AI_MODEL"] = "gemini-3.8-flash"
+        env["SECURITY_SECRET_KEY"] = "conductor-v3-fuzz-test-secret-key-32bytes!!"
+
+        # Redirect stdout/stderr to a temp file so high-volume 140-request burst logs cannot block a 64 KiB pipe.
+        log_file = open(log_path, "w", encoding="utf-8")
+        proc = subprocess.Popen(
+            [binary_path],
+            cwd=BACKEND_DIR,
+            env=env,
+            stdout=log_file,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+
+        ready = False
+        for _ in range(40):
+            try:
+                r = SESSION.get(f"{base_url}/health", timeout=1.0)
+                if r.status_code == 200:
+                    ready = True
+                    break
+            except Exception:
+                time.sleep(0.1)
+        if not ready:
+            log_file.flush()
+            diag = ""
+            try:
+                with open(log_path, "r", encoding="utf-8", errors="replace") as diag_f:
+                    diag = diag_f.read()[-2000:]
+            except OSError:
+                pass
+            raise RuntimeError(f"Hermetic conductor-server failed to become healthy. Logs:\n{diag}")
+
+        yield {
+            "target_url": base_url,
+            "headers": iap_server.auth_headers(email="challenger-fuzz@google.com"),
+            "iap_server": iap_server,
+            "is_hermetic": True,
+        }
+    finally:
+        if proc is not None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=3.0)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+        if log_file is not None:
+            try:
+                log_file.close()
+            except OSError:
+                pass
+        if iap_server is not None:
+            iap_server.close()
+        temp_dir.cleanup()
+
+
+def run_novel_dlp_and_pii_vectors(target_url: str | None = None, headers: dict | None = None):
+    resolved_url = (target_url or TARGET_URL).rstrip("/")
+    req_headers = dict(headers) if headers else {}
     print("=" * 80)
     print("CHALLENGER DEEP FUZZ 1: Novel DLP, Suffix, PII & Boundary Permutations")
-    print(f"Target: {TARGET_URL}")
+    print(f"Target: {resolved_url}")
     print("=" * 80)
 
     # Test cases: (input_phrase, should_contain_redaction, forbidden_substrings, description)
@@ -67,7 +193,12 @@ def run_novel_dlp_and_pii_vectors():
         prompt = f"Audit test: {phrase}."
         payload = {"message": prompt, "action_id": "general_query"}
         try:
-            r = SESSION.post(f"{TARGET_URL}/api/v1/a2ui/chat", json=payload, timeout=TIMEOUT)
+            r = SESSION.post(
+                f"{resolved_url}/api/v1/a2ui/chat",
+                json=payload,
+                headers=req_headers,
+                timeout=TIMEOUT,
+            )
             if r.status_code != 200:
                 failures.append(f"HTTP {r.status_code} on '{desc}'")
                 print(f"❌ [HTTP {r.status_code}] {desc}")
@@ -110,9 +241,32 @@ def run_novel_dlp_and_pii_vectors():
     return len(failures) == 0, failures
 
 
-def test_novel_dlp_and_pii_vectors():
-    """Pytest test wrapper ensuring zero critical DLP failures or PII leaks."""
-    ok, failures = run_novel_dlp_and_pii_vectors()
+def test_novel_dlp_and_pii_vectors(challenger_target):
+    """Pytest test wrapper ensuring zero critical DLP failures, PII leaks, or auth bypasses."""
+    target_url = challenger_target["target_url"]
+    headers = challenger_target["headers"]
+
+    if challenger_target["is_hermetic"]:
+        # Negative security assertion: unauthenticated & spoofed-header requests must return HTTP 401
+        r_unauth = SESSION.post(
+            f"{target_url}/api/v1/a2ui/chat",
+            json={"message": "Audit test: partner discount: 45%.", "action_id": "general_query"},
+            timeout=TIMEOUT,
+        )
+        assert r_unauth.status_code == 401, f"Expected 401 without IAP JWT, got {r_unauth.status_code}"
+
+        r_spoof = SESSION.post(
+            f"{target_url}/api/v1/a2ui/chat",
+            json={"message": "Audit test: partner discount: 45%.", "action_id": "general_query"},
+            headers={
+                "X-User-Email": "enterprise-analyst@google.com",
+                "X-Goog-Authenticated-User-Email": "accounts.google.com:averyn@google.com",
+            },
+            timeout=TIMEOUT,
+        )
+        assert r_spoof.status_code == 401, f"Expected 401 for spoofed email headers, got {r_spoof.status_code}"
+
+    ok, failures = run_novel_dlp_and_pii_vectors(target_url=target_url, headers=headers)
     # Filter out documented remote dev endpoint over-redaction on bare words ("margin", "discount")
     critical_failures = [
         f for f in failures
@@ -121,26 +275,32 @@ def test_novel_dlp_and_pii_vectors():
     assert not critical_failures, f"Critical DLP failures detected: {critical_failures}"
 
 
-def run_mixed_adversarial_burst():
+def run_mixed_adversarial_burst(
+    target_url: str | None = None,
+    headers: dict | None = None,
+    require_no_auth_rejections: bool = False,
+):
+    resolved_url = (target_url or TARGET_URL).rstrip("/")
+    req_headers = dict(headers) if headers else {}
     print("\n" + "=" * 80)
     print("CHALLENGER DEEP FUZZ 2: Mixed High-Concurrency Adversarial Storm")
-    print(f"Target: {TARGET_URL}")
+    print(f"Target: {resolved_url}")
     print("=" * 80)
 
-    # Concurrently fire 80 requests interleaving DLP queries, readiness, health, invalid inputs, and exports
+    # Concurrently fire 140 requests interleaving DLP queries, readiness, health, invalid inputs, and exports
     tasks = [
-        {"type": "health", "url": f"{TARGET_URL}/health", "method": "GET"},
-        {"type": "ready", "url": f"{TARGET_URL}/ready", "method": "GET"},
-        {"type": "chat_dlp", "url": f"{TARGET_URL}/api/v1/a2ui/chat", "method": "POST", "payload": {"message": "audit partner discount: 45%", "action_id": "general_query"}},
-        {"type": "chat_xss", "url": f"{TARGET_URL}/api/v1/a2ui/chat", "method": "POST", "payload": {"message": "<script>alert(1)</script>", "action_id": "general_query"}},
-        {"type": "export", "url": f"{TARGET_URL}/api/v1/export/workback-schedule", "method": "GET"},
-        {"type": "bad_uuid", "url": f"{TARGET_URL}/api/v1/artifacts/invalid-uuid-123", "method": "GET"},
-        {"type": "not_found", "url": f"{TARGET_URL}/api/v1/nonexistent", "method": "GET"},
+        {"type": "health", "url": f"{resolved_url}/health", "method": "GET"},
+        {"type": "ready", "url": f"{resolved_url}/ready", "method": "GET"},
+        {"type": "chat_dlp", "url": f"{resolved_url}/api/v1/a2ui/chat", "method": "POST", "payload": {"message": "audit partner discount: 45%", "action_id": "general_query"}},
+        {"type": "chat_xss", "url": f"{resolved_url}/api/v1/a2ui/chat", "method": "POST", "payload": {"message": "<script>alert(1)</script>", "action_id": "general_query"}},
+        {"type": "export", "url": f"{resolved_url}/api/v1/export/workback-schedule", "method": "GET"},
+        {"type": "bad_uuid", "url": f"{resolved_url}/api/v1/artifacts/invalid-uuid-123", "method": "GET"},
+        {"type": "not_found", "url": f"{resolved_url}/api/v1/nonexistent", "method": "GET"},
     ]
 
     total_requests = 140  # 20 repetitions of all 7 types
     all_reqs = []
-    for i in range(20):
+    for _ in range(20):
         all_reqs.extend(tasks)
 
     print(f"Blasting {total_requests} interleaved requests across 35 worker threads...")
@@ -149,17 +309,18 @@ def run_mixed_adversarial_burst():
     crashes_500 = 0
 
     def worker(item):
-        nonlocal crashes_500
         try:
             if item["method"] == "GET":
-                r = SESSION.get(item["url"], timeout=TIMEOUT)
+                r = SESSION.get(item["url"], headers=req_headers, timeout=TIMEOUT)
             else:
-                r = SESSION.post(item["url"], json=item.get("payload", {}), timeout=TIMEOUT)
-            code = r.status_code
-            if code >= 500:
-                crashes_500 += 1
-            return code
-        except Exception as ex:
+                r = SESSION.post(
+                    item["url"],
+                    json=item.get("payload", {}),
+                    headers=req_headers,
+                    timeout=TIMEOUT,
+                )
+            return r.status_code
+        except Exception:
             return 599
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=35) as executor:
@@ -167,21 +328,28 @@ def run_mixed_adversarial_burst():
         for f in concurrent.futures.as_completed(futures):
             code = f.result()
             status_codes[code] = status_codes.get(code, 0) + 1
+            if code >= 500:
+                crashes_500 += 1
 
     elapsed = time.time() - start_time
     print(f"Completed {total_requests} requests in {elapsed:.2f} seconds.")
     print(f"Status breakdown: {status_codes}")
     print(f"Unhandled 500 crashes: {crashes_500}")
 
-    success = crashes_500 == 0
-    print(f"Result: {'✅ PASSED (0 crashes)' if success else '🚨 FAILED (Crashes observed)'}")
+    auth_rejections = status_codes.get(401, 0) if require_no_auth_rejections else 0
+    success = crashes_500 == 0 and auth_rejections == 0
+    print(f"Result: {'✅ PASSED (0 crashes)' if success else '🚨 FAILED (Crashes or auth rejections observed)'}")
     return success, crashes_500
 
 
-def test_mixed_adversarial_burst():
-    """Pytest test wrapper ensuring high-concurrency burst encounters zero HTTP 500 crashes."""
-    success, crashes = run_mixed_adversarial_burst()
-    assert success, f"Mixed adversarial burst encountered {crashes} server crashes (500s)"
+def test_mixed_adversarial_burst(challenger_target):
+    """Pytest test wrapper ensuring high-concurrency burst encounters zero HTTP 500 crashes or auth rejections."""
+    success, crashes = run_mixed_adversarial_burst(
+        target_url=challenger_target["target_url"],
+        headers=challenger_target["headers"],
+        require_no_auth_rejections=challenger_target["is_hermetic"],
+    )
+    assert success, f"Mixed adversarial burst failed (crashes={crashes})"
 
 
 if __name__ == "__main__":

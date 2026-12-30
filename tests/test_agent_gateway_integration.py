@@ -14,14 +14,19 @@ import re
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import pytest
 import requests
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if REPO_ROOT not in sys.path:
+    sys.path.insert(0, REPO_ROOT)
+from tests.iap_test_helpers import HermeticIAPServer
+
 GATEWAY_DIR = os.path.join(REPO_ROOT, "infra", "gateway")
 BACKEND_DIR = os.path.join(REPO_ROOT, "backend")
-BINARY_PATH = os.path.join(BACKEND_DIR, "conductor-server")
+TEST_IAP_AUDIENCE = "/projects/105792947502/locations/us-central1/services/conductor-v3-frontend-prod"
 PYTHON_BIN = os.path.join(REPO_ROOT, ".venv", "bin", "python3")
 if not os.path.exists(PYTHON_BIN):
     PYTHON_BIN = sys.executable
@@ -77,102 +82,113 @@ def test_gateway_dry_run_deployment(tmp_path):
 
 @pytest.fixture(scope="module")
 def gateway_environment():
-    """Spins up Go backend server and Agent Gateway for integration testing."""
-    built_by_fixture = True
-    build_res = subprocess.run(
-        ["go", "build", "-mod=vendor", "-o", BINARY_PATH, "./cmd/server"],
-        cwd=BACKEND_DIR,
-        capture_output=True,
-        text=True,
-    )
-    assert build_res.returncode == 0, f"Failed to build Go binary: {build_res.stderr}"
+    """Spins up Go backend server (with hermetic IAP JWKS) and Agent Gateway for integration testing."""
+    temp_dir = tempfile.TemporaryDirectory(prefix="conductor-v3-gw-")
+    binary_path = os.path.join(temp_dir.name, "conductor-server")
+    iap_server = None
+    backend_proc = None
+    gateway_proc = None
 
-    backend_port = find_free_port()
-    gateway_port = find_free_port()
-    backend_url = f"http://127.0.0.1:{backend_port}"
-    gateway_url = f"http://127.0.0.1:{gateway_port}"
-
-    env = os.environ.copy()
-    env["PORT"] = str(backend_port)
-    env["ENVIRONMENT"] = "test"
-    env["VERTEX_AI_PROJECT"] = "riccardo-blog-test-v1"
-    env["VERTEX_AI_LOCATION"] = "us-central1"
-    env["VERTEX_AI_MODEL"] = "gemini-3.8-flash"
-    env["AGENT_ENGINE_ENDPOINT_URL"] = gateway_url
-    env["SECURITY_SECRET_KEY"] = "conductor-v3-e2e-test-secret-key-32bytes!!"
-
-    backend_proc = subprocess.Popen(
-        [BINARY_PATH],
-        cwd=BACKEND_DIR,
-        env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
-
-    # Wait for backend
-    ready = False
-    for _ in range(30):
-        try:
-            r = requests.get(f"{backend_url}/health", timeout=1.0)
-            if r.status_code == 200:
-                ready = True
-                break
-        except Exception:
-            time.sleep(0.1)
-    if not ready:
-        backend_proc.kill()
-        raise RuntimeError("Go backend failed to respond on /health")
-
-    # Start Gateway
-    gw_cmd = [
-        PYTHON_BIN,
-        os.path.join(GATEWAY_DIR, "gateway_service.py"),
-        "--port", str(gateway_port),
-        "--backend-url", backend_url,
-        "--project", "riccardo-blog-test-v1",
-        "--location", "us-central1",
-        "--gateway-id", "conductor-v3-ingress-gateway",
-    ]
-    gateway_proc = subprocess.Popen(
-        gw_cmd,
-        cwd=REPO_ROOT,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
-
-    gw_ready = False
-    for _ in range(40):
-        try:
-            r = requests.get(f"{gateway_url}/health", timeout=1.0)
-            if r.status_code == 200:
-                gw_ready = True
-                break
-        except Exception:
-            time.sleep(0.1)
-    if not gw_ready:
-        gateway_proc.kill()
-        backend_proc.kill()
-        raise RuntimeError("Agent Gateway failed to respond on /health")
-
-    yield {"gateway_url": gateway_url, "backend_url": backend_url}
-
-    gateway_proc.terminate()
-    backend_proc.terminate()
     try:
-        gateway_proc.wait(timeout=2.0)
-    except subprocess.TimeoutExpired:
-        gateway_proc.kill()
-    try:
-        backend_proc.wait(timeout=2.0)
-    except subprocess.TimeoutExpired:
-        backend_proc.kill()
-    if built_by_fixture and os.path.exists(BINARY_PATH):
-        try:
-            os.remove(BINARY_PATH)
-        except OSError:
-            pass
+        build_res = subprocess.run(
+            ["go", "build", "-mod=vendor", "-o", binary_path, "./cmd/server"],
+            cwd=BACKEND_DIR,
+            capture_output=True,
+            text=True,
+        )
+        assert build_res.returncode == 0, f"Failed to build Go binary: {build_res.stderr}"
+
+        iap_server = HermeticIAPServer(audience=TEST_IAP_AUDIENCE).start()
+
+        backend_port = find_free_port()
+        gateway_port = find_free_port()
+        backend_url = f"http://127.0.0.1:{backend_port}"
+        gateway_url = f"http://127.0.0.1:{gateway_port}"
+
+        env = os.environ.copy()
+        env["PORT"] = str(backend_port)
+        env["ENVIRONMENT"] = "test"
+        env["IAP_JWKS_URL"] = iap_server.jwks_url
+        env["IAP_AUDIENCE"] = TEST_IAP_AUDIENCE
+        env["VERTEX_AI_PROJECT"] = "riccardo-blog-test-v1"
+        env["VERTEX_AI_LOCATION"] = "us-central1"
+        env["VERTEX_AI_MODEL"] = "gemini-3.8-flash"
+        env["AGENT_ENGINE_ENDPOINT_URL"] = gateway_url
+        env["SECURITY_SECRET_KEY"] = "conductor-v3-e2e-test-secret-key-32bytes!!"
+
+        backend_proc = subprocess.Popen(
+            [binary_path],
+            cwd=BACKEND_DIR,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+
+        # Wait for backend
+        ready = False
+        for _ in range(30):
+            try:
+                r = requests.get(f"{backend_url}/health", timeout=1.0)
+                if r.status_code == 200:
+                    ready = True
+                    break
+            except Exception:
+                time.sleep(0.1)
+        if not ready:
+            raise RuntimeError("Go backend failed to respond on /health")
+
+        # Start Gateway
+        gw_cmd = [
+            PYTHON_BIN,
+            os.path.join(GATEWAY_DIR, "gateway_service.py"),
+            "--port", str(gateway_port),
+            "--backend-url", backend_url,
+            "--project", "riccardo-blog-test-v1",
+            "--location", "us-central1",
+            "--gateway-id", "conductor-v3-ingress-gateway",
+        ]
+        gateway_proc = subprocess.Popen(
+            gw_cmd,
+            cwd=REPO_ROOT,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+
+        gw_ready = False
+        for _ in range(40):
+            try:
+                r = requests.get(f"{gateway_url}/health", timeout=1.0)
+                if r.status_code == 200:
+                    gw_ready = True
+                    break
+            except Exception:
+                time.sleep(0.1)
+        if not gw_ready:
+            raise RuntimeError("Agent Gateway failed to respond on /health")
+
+        yield {
+            "gateway_url": gateway_url,
+            "backend_url": backend_url,
+            "iap_server": iap_server,
+        }
+    finally:
+        if gateway_proc is not None:
+            gateway_proc.terminate()
+            try:
+                gateway_proc.wait(timeout=2.0)
+            except subprocess.TimeoutExpired:
+                gateway_proc.kill()
+        if backend_proc is not None:
+            backend_proc.terminate()
+            try:
+                backend_proc.wait(timeout=2.0)
+            except subprocess.TimeoutExpired:
+                backend_proc.kill()
+        if iap_server is not None:
+            iap_server.close()
+        temp_dir.cleanup()
 
 
 def test_cors_options_preflight(gateway_environment):
@@ -276,12 +292,13 @@ def test_streaming_query_chunk_dlp(gateway_environment):
 
 
 def test_decoupled_frontend_traversal(gateway_environment):
-    """Verifies decoupled frontend Nginx reverse proxy traversal to Agent Gateway."""
+    """Verifies decoupled frontend Nginx reverse proxy traversal to Agent Gateway with signed IAP JWT."""
     gw_url = gateway_environment["gateway_url"]
+    iap_server = gateway_environment["iap_server"]
     frontend_headers = {
         "Host": "conductor-v3-frontend-prod-4izasuhqpq-uc.a.run.app",
         "X-Forwarded-For": "198.51.100.22",
-        "X-User-Email": "analyst@google.com",
+        "x-goog-iap-jwt-assertion": iap_server.sign_token(email="analyst@google.com"),
     }
     res = requests.post(
         f"{gw_url}/api/v1/a2ui/chat",
@@ -293,6 +310,68 @@ def test_decoupled_frontend_traversal(gateway_environment):
     assert "response" in res.json() or "response_text" in res.json()
     assert res.headers.get("Access-Control-Allow-Origin") == "*"
     assert res.headers.get("X-Agent-Identity") is not None
+
+
+def test_api_v1_rejects_unauthenticated_and_spoofed_headers(gateway_environment):
+    """Verifies /api/v1/* enforces cryptographic IAP JWT verification both directly and via Agent Gateway."""
+    backend_url = gateway_environment["backend_url"]
+    gw_url = gateway_environment["gateway_url"]
+    iap_server = gateway_environment["iap_server"]
+
+    spoofed_headers = {
+        "X-User-Email": "enterprise-analyst@google.com",
+        "X-Goog-Authenticated-User-Email": "accounts.google.com:averyn@google.com",
+    }
+
+    # 1. Unauthenticated and spoofed-header requests through Gateway and directly to Go Backend -> 401
+    for url in [f"{backend_url}/api/v1/workspaces", f"{gw_url}/api/v1/workspaces"]:
+        res_unauth = requests.get(url, timeout=5.0)
+        assert res_unauth.status_code == 401, f"Expected 401 without IAP JWT on {url}, got {res_unauth.status_code}"
+
+        res_spoof = requests.get(url, headers=spoofed_headers, timeout=5.0)
+        assert res_spoof.status_code == 401, f"Expected 401 for spoofed headers on {url}, got {res_spoof.status_code}"
+
+    res_gw_chat_spoof = requests.post(
+        f"{gw_url}/api/v1/a2ui/chat",
+        json={"message": "Spoofed traversal", "action_id": "open_intake"},
+        headers=spoofed_headers,
+        timeout=5.0,
+    )
+    assert res_gw_chat_spoof.status_code == 401
+
+    # 2. Tampered / expired / wrong-audience / unsigned tokens -> 401
+    for label, bad_token in [
+        ("expired", iap_server.sign_expired_token()),
+        ("wrong_audience", iap_server.sign_wrong_audience_token()),
+        ("tampered", iap_server.sign_tampered_token()),
+        ("unsigned", iap_server.make_unsigned_token()),
+        ("untrusted_key", iap_server.sign_untrusted_key_token()),
+    ]:
+        res_bad = requests.get(
+            f"{backend_url}/api/v1/workspaces",
+            headers={"x-goog-iap-jwt-assertion": bad_token},
+            timeout=5.0,
+        )
+        assert res_bad.status_code == 401, f"Expected 401 for {label} token, got {res_bad.status_code}"
+
+    # 3. Direct Go backend CORS preflight enforces deployed frontend origin allowlist
+    allowed_origin = "https://conductor-v3-frontend-prod-4izasuhqpq-uc.a.run.app"
+    res_cors_ok = requests.options(
+        f"{backend_url}/api/v1/workspaces",
+        headers={"Origin": allowed_origin},
+        timeout=5.0,
+    )
+    assert res_cors_ok.status_code == 204
+    assert res_cors_ok.headers.get("Access-Control-Allow-Origin") == allowed_origin
+    assert "Origin" in res_cors_ok.headers.get("Vary", "")
+
+    res_cors_bad = requests.options(
+        f"{backend_url}/api/v1/workspaces",
+        headers={"Origin": "https://evil.example.com"},
+        timeout=5.0,
+    )
+    assert res_cors_bad.status_code == 403
+    assert "Access-Control-Allow-Origin" not in res_cors_bad.headers
 
 
 def test_route_rules_reference_active_prod_go_adk_reasoning_engine():

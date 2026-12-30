@@ -1,8 +1,7 @@
 package api
 
 import (
-	"encoding/base64"
-	"encoding/json"
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -12,55 +11,43 @@ import (
 
 const (
 	CtxUserEmailKey = "user_email"
+	iapJWTHeader    = "x-goog-iap-jwt-assertion"
 )
 
-func AuthMiddleware(cfg *config.Config) gin.HandlerFunc {
+// AuthMiddleware enforces cryptographic verification of Google Cloud IAP JWT assertions.
+// Unauthenticated requests or invalid assertions fail closed with HTTP 401.
+func AuthMiddleware(_ *config.Config, verifier IAPVerifier) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		userEmail := extractUserEmail(c.Request, cfg.DefaultEnterpriseEmail)
-		c.Set(CtxUserEmailKey, userEmail)
+		token := strings.TrimSpace(c.GetHeader(iapJWTHeader))
+		if token == "" {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
+				"detail": "Missing verified Cloud IAP JWT assertion",
+			})
+			return
+		}
+		if verifier == nil {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
+				"detail": "IAP verifier is not configured",
+			})
+			return
+		}
+
+		claims, err := verifier.Verify(c.Request.Context(), token)
+		if err != nil || claims == nil || strings.TrimSpace(claims.Email) == "" {
+			slog.Warn("Rejected Cloud IAP JWT assertion",
+				"path", c.Request.URL.Path,
+				"method", c.Request.Method,
+				"reason", err,
+			)
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
+				"detail": "Invalid Cloud IAP JWT assertion",
+			})
+			return
+		}
+
+		c.Set(CtxUserEmailKey, strings.TrimSpace(claims.Email))
 		c.Next()
 	}
-}
-
-func extractUserEmail(r *http.Request, defaultEmail string) string {
-	// 1. Cloud IAP header
-	if iapEmail := r.Header.Get("X-Goog-Authenticated-User-Email"); iapEmail != "" {
-		cleaned := strings.TrimPrefix(iapEmail, "accounts.google.com:")
-		cleaned = strings.TrimSpace(cleaned)
-		if cleaned != "" {
-			return cleaned
-		}
-	}
-
-	// 2. IAP JWT assertion
-	if jwt := r.Header.Get("x-goog-iap-jwt-assertion"); jwt != "" {
-		parts := strings.Split(jwt, ".")
-		if len(parts) >= 2 {
-			payloadSegment := parts[1]
-			if l := len(payloadSegment) % 4; l > 0 {
-				payloadSegment += strings.Repeat("=", 4-l)
-			}
-			if decoded, err := base64.URLEncoding.DecodeString(payloadSegment); err == nil {
-				var claims struct {
-					Email string `json:"email"`
-				}
-				if err := json.Unmarshal(decoded, &claims); err == nil && claims.Email != "" {
-					return strings.TrimSpace(claims.Email)
-				}
-			}
-		}
-	}
-
-	// 3. Local test header
-	if testEmail := r.Header.Get("X-User-Email"); testEmail != "" {
-		return strings.TrimSpace(testEmail)
-	}
-
-	// 4. Default fallback
-	if defaultEmail == "" {
-		defaultEmail = "enterprise-analyst@google.com"
-	}
-	return defaultEmail
 }
 
 func RequireOIDCToken() gin.HandlerFunc {
@@ -86,16 +73,53 @@ func RequireOIDCToken() gin.HandlerFunc {
 	}
 }
 
-func SecurityHeadersMiddleware() gin.HandlerFunc {
+// SecurityHeadersMiddleware applies baseline HTTP security headers and strict
+// allowlist-based CORS enforcement. When configured with zero valid origins it
+// fails closed and never emits a wildcard origin.
+func SecurityHeadersMiddleware(allowedOrigins ...string) gin.HandlerFunc {
+	allowlist := make(map[string]struct{}, len(allowedOrigins))
+	for _, raw := range allowedOrigins {
+		if norm, ok := config.NormalizeOrigin(raw); ok {
+			allowlist[norm] = struct{}{}
+		}
+	}
+
 	return func(c *gin.Context) {
 		c.Header("X-Content-Type-Options", "nosniff")
 		c.Header("X-Frame-Options", "DENY")
 		c.Header("X-XSS-Protection", "1; mode=block")
-		c.Header("Access-Control-Allow-Origin", "*")
-		c.Header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-		c.Header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-User-Email, X-Goog-Authenticated-User-Email, x-goog-iap-jwt-assertion")
+		c.Header("Vary", "Origin")
 
-		if c.Request.Method == "OPTIONS" {
+		rawOrigin := strings.TrimSpace(c.GetHeader("Origin"))
+		if rawOrigin != "" {
+			normOrigin, valid := config.NormalizeOrigin(rawOrigin)
+			if valid {
+				if _, allowed := allowlist[normOrigin]; allowed {
+					c.Header("Access-Control-Allow-Origin", normOrigin)
+					c.Header("Access-Control-Allow-Credentials", "true")
+					c.Header("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, DELETE, OPTIONS")
+					c.Header("Access-Control-Allow-Headers", "Content-Type, Accept, Authorization, X-Cloud-Trace-Context, x-goog-iap-jwt-assertion")
+
+					if c.Request.Method == http.MethodOptions {
+						c.AbortWithStatus(http.StatusNoContent)
+						return
+					}
+					c.Next()
+					return
+				}
+			}
+
+			if c.Request.Method == http.MethodOptions {
+				c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
+					"detail": "CORS origin not allowed",
+				})
+				return
+			}
+			c.Next()
+			return
+		}
+
+		if c.Request.Method == http.MethodOptions {
 			c.AbortWithStatus(http.StatusNoContent)
 			return
 		}

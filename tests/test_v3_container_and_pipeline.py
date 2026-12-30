@@ -174,6 +174,7 @@ class TestConductorV3ContainerAndPipeline(unittest.TestCase):
             "ENVIRONMENT",
             "AGENT_DISPLAY_NAME",
             "AGENT_ENGINE_ENDPOINT_URL",
+            "IAP_AUDIENCE",
         }
         expected_target_params = {
             "dev": {
@@ -185,6 +186,7 @@ class TestConductorV3ContainerAndPipeline(unittest.TestCase):
                 "ENVIRONMENT": "development",
                 "AGENT_DISPLAY_NAME": "The Conductor v3 (Dev)",
                 "AGENT_ENGINE_ENDPOINT_URL": "https://conductor-gateway-105792947502.us-central1.rep.cloud.google.com",
+                "IAP_AUDIENCE": "/projects/105792947502/locations/us-central1/services/conductor-v3-frontend-dev",
             },
             "staging": {
                 "name": "conductor-v3-backend-staging",
@@ -195,6 +197,7 @@ class TestConductorV3ContainerAndPipeline(unittest.TestCase):
                 "ENVIRONMENT": "staging",
                 "AGENT_DISPLAY_NAME": "The Conductor v3 (Staging)",
                 "AGENT_ENGINE_ENDPOINT_URL": "https://conductor-gateway-105792947502.us-central1.rep.cloud.google.com",
+                "IAP_AUDIENCE": "/projects/105792947502/locations/us-central1/services/conductor-v3-frontend-staging",
             },
             "prod": {
                 "name": "conductor-v3-backend-prod",
@@ -205,6 +208,7 @@ class TestConductorV3ContainerAndPipeline(unittest.TestCase):
                 "ENVIRONMENT": "production",
                 "AGENT_DISPLAY_NAME": "The Conductor v3 (Production)",
                 "AGENT_ENGINE_ENDPOINT_URL": "https://conductor-gateway-105792947502.us-central1.rep.cloud.google.com",
+                "IAP_AUDIENCE": "/projects/105792947502/locations/us-central1/services/conductor-v3-frontend-prod",
             },
         }
         for target in targets:

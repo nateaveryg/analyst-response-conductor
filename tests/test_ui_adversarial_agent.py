@@ -11,8 +11,10 @@ Executes aggressive adversarial attack vectors against the Analyst Response Agen
 
 import json
 import os
+import re
 from pathlib import Path
 import pytest
+import yaml
 from playwright.sync_api import sync_playwright
 
 STATIC_HTML_PATH = Path(__file__).parent.parent / "app" / "static" / "index.html"
@@ -562,6 +564,85 @@ def test_adversarial_flutter_dart_go_toolchain_hygiene():
     stepper_src = (repo_root / "frontend" / "lib" / "widgets" / "journey_stepper.dart").read_text(encoding="utf-8")
     assert "Primary Publication" in stepper_src
     assert "Master Publication" not in stepper_src, "Non-inclusive Phase 7 label must stay replaced"
+
+
+def _strip_go_comments(source: str) -> str:
+    """Strips Go // and /* */ comments while preserving string and raw string literals."""
+    token_re = re.compile(r'"(?:\\.|[^"\\])*"|`[^`]*`|//[^\n]*|/\*[\s\S]*?\*/')
+
+    def _replace(match: re.Match[str]) -> str:
+        text = match.group(0)
+        if text.startswith("//") or text.startswith("/*"):
+            return " "
+        return text
+
+    return token_re.sub(_replace, source)
+
+
+def _parse_go_semver(go_mod_text: str, module_path: str) -> tuple[int, int, int]:
+    """Extracts the (major, minor, patch) version tuple for a Go module from go.mod."""
+    match = re.search(
+        rf"(?m)^\s*{re.escape(module_path)}\s+v(\d+)\.(\d+)\.(\d+)\b",
+        go_mod_text,
+    )
+    assert match is not None, f"Module {module_path} not found in backend/go.mod"
+    return (int(match.group(1)), int(match.group(2)), int(match.group(3)))
+
+
+def test_adversarial_backend_cve_iap_cors_and_manifest_hardening():
+    """
+    Adversarial Vector 14: Backend Go CVE Floors, Cryptographic IAP Auth, Strict CORS, & Frontend IAP Manifests
+    Verifies:
+    1. backend/go.mod upgrades golang.org/x/crypto >= v0.52.0 and golang.org/x/net >= v0.55.0.
+    2. backend/internal/api/middleware.go contains no wildcard Access-Control-Allow-Origin,
+       does not trust raw X-User-Email or X-Goog-Authenticated-User-Email headers,
+       and does not fall back to enterprise-analyst@google.com.
+    3. infra/cloudrun/service-frontend-{dev,staging,prod}.yaml all declare run.googleapis.com/iap-enabled: "true".
+    """
+    repo_root = Path(__file__).parent.parent
+
+    # 1. Go CVE floor verification in backend/go.mod
+    go_mod_text = (repo_root / "backend" / "go.mod").read_text(encoding="utf-8")
+    crypto_ver = _parse_go_semver(go_mod_text, "golang.org/x/crypto")
+    net_ver = _parse_go_semver(go_mod_text, "golang.org/x/net")
+    assert crypto_ver >= (0, 52, 0), f"golang.org/x/crypto must be >= v0.52.0, found v{'.'.join(map(str, crypto_ver))}"
+    assert net_ver >= (0, 55, 0), f"golang.org/x/net must be >= v0.55.0, found v{'.'.join(map(str, net_ver))}"
+
+    # 2. Go BFF middleware hardening checks (comment-stripped executable code)
+    middleware_src = (repo_root / "backend" / "internal" / "api" / "middleware.go").read_text(encoding="utf-8")
+    middleware_code = _strip_go_comments(middleware_src)
+    middleware_lower = middleware_code.lower()
+
+    assert re.search(
+        r'access-control-allow-origin["`\s,:]+["`]\*["`]',
+        middleware_lower,
+    ) is None, "Wildcard Access-Control-Allow-Origin: * must not exist in middleware.go"
+    assert "x-user-email" not in middleware_lower, (
+        "middleware.go must not read or trust raw X-User-Email headers"
+    )
+    assert "x-goog-authenticated-user-email" not in middleware_lower, (
+        "middleware.go must not read or trust raw X-Goog-Authenticated-User-Email headers"
+    )
+    assert "enterprise-analyst@google.com" not in middleware_lower, (
+        "middleware.go must not fall back to enterprise-analyst@google.com"
+    )
+    assert "x-goog-iap-jwt-assertion" in middleware_lower, (
+        "middleware.go must require x-goog-iap-jwt-assertion"
+    )
+    assert "statusunauthorized" in middleware_lower, (
+        "middleware.go must reject unauthenticated/invalid IAP requests with HTTP 401"
+    )
+
+    # 3. Frontend Cloud Run manifests must all declare built-in Cloud Run IAP enabled
+    for env_tier in ("dev", "staging", "prod"):
+        manifest_path = repo_root / "infra" / "cloudrun" / f"service-frontend-{env_tier}.yaml"
+        assert manifest_path.exists(), f"Missing frontend Cloud Run manifest: {manifest_path}"
+        manifest = yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
+        annotations = (manifest or {}).get("metadata", {}).get("annotations", {})
+        assert annotations.get("run.googleapis.com/iap-enabled") == "true", (
+            f"{manifest_path.name} must declare metadata.annotations['run.googleapis.com/iap-enabled'] == 'true', "
+            f"got {annotations.get('run.googleapis.com/iap-enabled')!r}"
+        )
 
 
 

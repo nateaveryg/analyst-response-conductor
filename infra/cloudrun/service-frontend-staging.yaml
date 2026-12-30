@@ -10,6 +10,7 @@ metadata:
   annotations:
     run.googleapis.com/ingress: all
     run.googleapis.com/launch-stage: GA
+    run.googleapis.com/iap-enabled: "true"
     run.googleapis.com/binary-authorization: default
     run.googleapis.com/functional-type: agent
     run.googleapis.com/identity-type: agent-identity

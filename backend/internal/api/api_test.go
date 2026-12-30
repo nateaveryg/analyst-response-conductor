@@ -2,6 +2,12 @@ package api
 
 import (
 	"bytes"
+	"crypto"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"mime"
@@ -9,12 +15,101 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/google/rficonductorv2/backend/internal/config"
 	"github.com/google/rficonductorv2/backend/internal/db"
 	"github.com/google/rficonductorv2/backend/internal/observability"
 )
+
+type testIAPFixture struct {
+	privKey  *ecdsa.PrivateKey
+	kid      string
+	audience string
+	verifier IAPVerifier
+}
+
+func newTestIAPFixture(t *testing.T) *testIAPFixture {
+	t.Helper()
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatalf("failed to generate ephemeral P-256 key: %v", err)
+	}
+	kid := "test-iap-es256-kid"
+	aud := "/projects/105792947502/locations/us-central1/services/conductor-v3-frontend-dev"
+	verifier := NewStaticKeyIAPVerifier(map[string]crypto.PublicKey{
+		kid: &priv.PublicKey,
+	}, []string{aud})
+	return &testIAPFixture{
+		privKey:  priv,
+		kid:      kid,
+		audience: aud,
+		verifier: verifier,
+	}
+}
+
+func (f *testIAPFixture) signIAPToken(t *testing.T, email string) string {
+	t.Helper()
+	now := time.Now().Unix()
+	headerBytes, err := json.Marshal(map[string]string{
+		"alg": "ES256",
+		"typ": "JWT",
+		"kid": f.kid,
+	})
+	if err != nil {
+		t.Fatalf("failed to marshal JWT header: %v", err)
+	}
+	payloadBytes, err := json.Marshal(map[string]interface{}{
+		"iss":   IAPExpectedIssuer,
+		"aud":   f.audience,
+		"sub":   "accounts.google.com:test-subject",
+		"email": email,
+		"iat":   now - 5,
+		"exp":   now + 300,
+	})
+	if err != nil {
+		t.Fatalf("failed to marshal JWT payload: %v", err)
+	}
+	headerSeg := base64.RawURLEncoding.EncodeToString(headerBytes)
+	payloadSeg := base64.RawURLEncoding.EncodeToString(payloadBytes)
+	signingInput := headerSeg + "." + payloadSeg
+	digest := sha256.Sum256([]byte(signingInput))
+	r, s, err := ecdsa.Sign(rand.Reader, f.privKey, digest[:])
+	if err != nil {
+		t.Fatalf("failed to sign ES256 JWT: %v", err)
+	}
+	sig := make([]byte, 64)
+	r.FillBytes(sig[:32])
+	s.FillBytes(sig[32:])
+	sigSeg := base64.RawURLEncoding.EncodeToString(sig)
+	return signingInput + "." + sigSeg
+}
+
+type iapAuthRoundTripper struct {
+	base  http.RoundTripper
+	token string
+}
+
+func (rt *iapAuthRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	cloned := req.Clone(req.Context())
+	cloned.Header.Set("x-goog-iap-jwt-assertion", rt.token)
+	base := rt.base
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	return base.RoundTrip(cloned)
+}
+
+func (f *testIAPFixture) authClient(t *testing.T, email string) *http.Client {
+	t.Helper()
+	return &http.Client{
+		Transport: &iapAuthRoundTripper{
+			base:  http.DefaultTransport,
+			token: f.signIAPToken(t, email),
+		},
+	}
+}
 
 func setupTestRouter() *httptest.Server {
 	observability.InitLogger()
@@ -32,8 +127,28 @@ func setupTestRouter() *httptest.Server {
 	return httptest.NewServer(router)
 }
 
+func setupAuthenticatedTestRouter(t *testing.T) (*httptest.Server, *http.Client, *testIAPFixture) {
+	t.Helper()
+	observability.InitLogger()
+	fixture := newTestIAPFixture(t)
+	cfg := config.LoadConfig()
+	cfg.Environment = "test"
+	cfg.IAPAudiences = []string{fixture.audience}
+	database := &db.Database{Pool: nil}
+	repo := db.NewRepository(database)
+
+	router := SetupRouter(&RouterDependencies{
+		Config:      cfg,
+		Database:    database,
+		Repository:  repo,
+		IAPVerifier: fixture.verifier,
+	})
+
+	return httptest.NewServer(router), fixture.authClient(t, "tester@google.com"), fixture
+}
+
 func TestHealthAndReadinessEndpoints(t *testing.T) {
-	ts := setupTestRouter()
+	ts, authClient, _ := setupAuthenticatedTestRouter(t)
 	defer ts.Close()
 
 	t.Run("GET /health returns 200 healthy", func(t *testing.T) {
@@ -140,7 +255,7 @@ func TestHealthAndReadinessEndpoints(t *testing.T) {
 	})
 
 	t.Run("HEAD requests to metadata endpoints return HTTP 200 without error", func(t *testing.T) {
-		headPaths := []string{
+		topLevelHeadPaths := []string{
 			"/",
 			"/health",
 			"/healthz",
@@ -149,15 +264,8 @@ func TestHealthAndReadinessEndpoints(t *testing.T) {
 			"/api/v1/agent-card",
 			"/.well-known/agent.json",
 			"/getAgentCard",
-			"/api/v1/agent-engine/card",
-			"/api/v1/agent-engine/getAgentCard",
-			"/api/v1/workspaces",
-			"/api/v1/artifacts",
-			"/api/v1/governance/scorecard",
-			"/api/v1/export/deep-dive-report",
-			"/api/v1/stream/telemetry",
 		}
-		for _, p := range headPaths {
+		for _, p := range topLevelHeadPaths {
 			req, err := http.NewRequest(http.MethodHead, ts.URL+p, nil)
 			if err != nil {
 				t.Fatalf("failed to create HEAD request for %s: %v", p, err)
@@ -168,6 +276,29 @@ func TestHealthAndReadinessEndpoints(t *testing.T) {
 			}
 			if res.StatusCode != http.StatusOK {
 				t.Errorf("expected 200 on HEAD %s, got %d", p, res.StatusCode)
+			}
+		}
+
+		protectedHeadPaths := []string{
+			"/api/v1/agent-engine/card",
+			"/api/v1/agent-engine/getAgentCard",
+			"/api/v1/workspaces",
+			"/api/v1/artifacts",
+			"/api/v1/governance/scorecard",
+			"/api/v1/export/deep-dive-report",
+			"/api/v1/stream/telemetry",
+		}
+		for _, p := range protectedHeadPaths {
+			req, err := http.NewRequest(http.MethodHead, ts.URL+p, nil)
+			if err != nil {
+				t.Fatalf("failed to create HEAD request for %s: %v", p, err)
+			}
+			res, err := authClient.Do(req)
+			if err != nil {
+				t.Fatalf("unexpected error on HEAD %s: %v", p, err)
+			}
+			if res.StatusCode != http.StatusOK {
+				t.Errorf("expected 200 on authenticated HEAD %s, got %d", p, res.StatusCode)
 			}
 		}
 	})
@@ -233,12 +364,12 @@ func TestHealthAndReadinessEndpoints(t *testing.T) {
 }
 
 func TestA2UIChatEndpoints(t *testing.T) {
-	ts := setupTestRouter()
+	ts, authClient, _ := setupAuthenticatedTestRouter(t)
 	defer ts.Close()
 
 	t.Run("Missing message field returns HTTP 422", func(t *testing.T) {
 		payload := []byte(`{"action_id": "open_intake"}`)
-		res, err := http.Post(ts.URL+"/api/v1/a2ui/chat", "application/json", bytes.NewBuffer(payload))
+		res, err := authClient.Post(ts.URL+"/api/v1/a2ui/chat", "application/json", bytes.NewBuffer(payload))
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -249,7 +380,7 @@ func TestA2UIChatEndpoints(t *testing.T) {
 
 	t.Run("Action open_intake returns Phase 1 surface", func(t *testing.T) {
 		payload := []byte(`{"message": "open intake", "action_id": "open_intake", "context_data": {"report_name": "DevSecOps Platforms, 2026"}}`)
-		res, err := http.Post(ts.URL+"/api/v1/a2ui/chat", "application/json", bytes.NewBuffer(payload))
+		res, err := authClient.Post(ts.URL+"/api/v1/a2ui/chat", "application/json", bytes.NewBuffer(payload))
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -265,7 +396,7 @@ func TestA2UIChatEndpoints(t *testing.T) {
 
 	t.Run("Action submit_criteria_analysis returns Scorecard", func(t *testing.T) {
 		payload := []byte(`{"message": "run evaluation", "action_id": "submit_criteria_analysis"}`)
-		res, err := http.Post(ts.URL+"/api/v1/a2ui/chat", "application/json", bytes.NewBuffer(payload))
+		res, err := authClient.Post(ts.URL+"/api/v1/a2ui/chat", "application/json", bytes.NewBuffer(payload))
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -281,7 +412,7 @@ func TestA2UIChatEndpoints(t *testing.T) {
 
 	t.Run("Ad-hoc conversational question returns reasoning without onboarding form", func(t *testing.T) {
 		payload := []byte(`{"message": "What is the GAAP revenue floor threshold and how do we calculate standalone CAGR?"}`)
-		res, err := http.Post(ts.URL+"/api/v1/a2ui/chat", "application/json", bytes.NewBuffer(payload))
+		res, err := authClient.Post(ts.URL+"/api/v1/a2ui/chat", "application/json", bytes.NewBuffer(payload))
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -300,12 +431,12 @@ func TestA2UIChatEndpoints(t *testing.T) {
 }
 
 func TestArtifactsCRUDAndValidation(t *testing.T) {
-	ts := setupTestRouter()
+	ts, authClient, _ := setupAuthenticatedTestRouter(t)
 	defer ts.Close()
 
 	t.Run("Create artifact with missing fields returns 422", func(t *testing.T) {
 		payload := []byte(`{"title": "Incomplete"}`)
-		res, err := http.Post(ts.URL+"/api/v1/artifacts/", "application/json", bytes.NewBuffer(payload))
+		res, err := authClient.Post(ts.URL+"/api/v1/artifacts/", "application/json", bytes.NewBuffer(payload))
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -321,7 +452,7 @@ func TestArtifactsCRUDAndValidation(t *testing.T) {
 			"summary": "Automated verification summary",
 			"content": "### Verification Content\nAll tests passed."
 		}`)
-		res, err := http.Post(ts.URL+"/api/v1/artifacts/", "application/json", bytes.NewBuffer(createPayload))
+		res, err := authClient.Post(ts.URL+"/api/v1/artifacts/", "application/json", bytes.NewBuffer(createPayload))
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -336,27 +467,27 @@ func TestArtifactsCRUDAndValidation(t *testing.T) {
 		}
 
 		// GET by UUID
-		getRes, err := http.Get(ts.URL + "/api/v1/artifacts/" + created.ID.String())
+		getRes, err := authClient.Get(ts.URL + "/api/v1/artifacts/" + created.ID.String())
 		if err != nil || getRes.StatusCode != http.StatusOK {
 			t.Errorf("expected GET status 200, got %d", getRes.StatusCode)
 		}
 
 		// DELETE by UUID
 		req, _ := http.NewRequest(http.MethodDelete, ts.URL+"/api/v1/artifacts/"+created.ID.String(), nil)
-		delRes, err := http.DefaultClient.Do(req)
+		delRes, err := authClient.Do(req)
 		if err != nil || delRes.StatusCode != http.StatusNoContent {
 			t.Errorf("expected DELETE status 204, got %d", delRes.StatusCode)
 		}
 
 		// GET after DELETE returns 404
-		get404, _ := http.Get(ts.URL + "/api/v1/artifacts/" + created.ID.String())
+		get404, _ := authClient.Get(ts.URL + "/api/v1/artifacts/" + created.ID.String())
 		if get404.StatusCode != http.StatusNotFound {
 			t.Errorf("expected 404 after delete, got %d", get404.StatusCode)
 		}
 	})
 
 	t.Run("Non-UUID string returns 422", func(t *testing.T) {
-		res, _ := http.Get(ts.URL + "/api/v1/artifacts/not-a-valid-uuid")
+		res, _ := authClient.Get(ts.URL + "/api/v1/artifacts/not-a-valid-uuid")
 		if res.StatusCode != http.StatusUnprocessableEntity {
 			t.Errorf("expected 422 for invalid UUID, got %d", res.StatusCode)
 		}
@@ -364,7 +495,7 @@ func TestArtifactsCRUDAndValidation(t *testing.T) {
 
 	t.Run("Non-existent UUID returns 404", func(t *testing.T) {
 		fakeUUID := "00000000-0000-0000-0000-000000000000"
-		res, _ := http.Get(ts.URL + "/api/v1/artifacts/" + fakeUUID)
+		res, _ := authClient.Get(ts.URL + "/api/v1/artifacts/" + fakeUUID)
 		if res.StatusCode != http.StatusNotFound {
 			t.Errorf("expected 404 for non-existent UUID, got %d", res.StatusCode)
 		}
@@ -372,7 +503,7 @@ func TestArtifactsCRUDAndValidation(t *testing.T) {
 }
 
 func TestExportEndpoints(t *testing.T) {
-	ts := setupTestRouter()
+	ts, authClient, _ := setupAuthenticatedTestRouter(t)
 	defer ts.Close()
 
 	routes := []struct {
@@ -393,7 +524,7 @@ func TestExportEndpoints(t *testing.T) {
 
 	for _, r := range routes {
 		t.Run("GET "+r.Path, func(t *testing.T) {
-			res, err := http.Get(ts.URL + r.Path)
+			res, err := authClient.Get(ts.URL + r.Path)
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
@@ -404,7 +535,7 @@ func TestExportEndpoints(t *testing.T) {
 	}
 
 	t.Run("POST to GET export endpoint returns 405 Method Not Allowed", func(t *testing.T) {
-		res, err := http.Post(ts.URL+"/api/v1/export/demo-playbook?report=cnap", "application/json", strings.NewReader("{}"))
+		res, err := authClient.Post(ts.URL+"/api/v1/export/demo-playbook?report=cnap", "application/json", strings.NewReader("{}"))
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -414,7 +545,7 @@ func TestExportEndpoints(t *testing.T) {
 	})
 
 	t.Run("Invalid export route returns 404 Not Found", func(t *testing.T) {
-		res, _ := http.Get(ts.URL + "/api/v1/export/non-existent-route")
+		res, _ := authClient.Get(ts.URL + "/api/v1/export/non-existent-route")
 		if res.StatusCode != http.StatusNotFound {
 			t.Errorf("expected 404 Not Found, got %d", res.StatusCode)
 		}
@@ -422,12 +553,12 @@ func TestExportEndpoints(t *testing.T) {
 }
 
 func TestAgentEngineEndpoints(t *testing.T) {
-	ts := setupTestRouter()
+	ts, authClient, _ := setupAuthenticatedTestRouter(t)
 	defer ts.Close()
 
 	t.Run("POST /api/v1/agent-engine/query returns grounded synthesis", func(t *testing.T) {
 		payload := []byte(`{"prompt": "Explain container vulnerability scanning and agentless workload security.", "workspace_id": "ws-cnap-001"}`)
-		res, err := http.Post(ts.URL+"/api/v1/agent-engine/query", "application/json", bytes.NewBuffer(payload))
+		res, err := authClient.Post(ts.URL+"/api/v1/agent-engine/query", "application/json", bytes.NewBuffer(payload))
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -442,7 +573,7 @@ func TestAgentEngineEndpoints(t *testing.T) {
 	})
 
 	t.Run("GET /api/v1/agent-engine/card returns metadata card", func(t *testing.T) {
-		res, err := http.Get(ts.URL + "/api/v1/agent-engine/card")
+		res, err := authClient.Get(ts.URL + "/api/v1/agent-engine/card")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -456,7 +587,7 @@ func TestAgentEngineEndpoints(t *testing.T) {
 			"question": "How do you ensure container security?",
 			"generated_answer": "Google Cloud Artifact Registry provides automated vulnerability scanning and SLSA Level 3 provenance attestations with SOC2 Type II compliance."
 		}`)
-		res, err := http.Post(ts.URL+"/api/v1/agent-engine/evaluate", "application/json", bytes.NewBuffer(payload))
+		res, err := authClient.Post(ts.URL+"/api/v1/agent-engine/evaluate", "application/json", bytes.NewBuffer(payload))
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -475,7 +606,7 @@ func TestAgentEngineEndpoints(t *testing.T) {
 			"question": "SELECT * FROM users; DROP TABLE workspaces; --",
 			"generated_answer": "Google Cloud Artifact Registry provides automated vulnerability scanning and SOC2 Type II compliance."
 		}`)
-		res, err := http.Post(ts.URL+"/api/v1/agent-engine/evaluate", "application/json", bytes.NewBuffer(payload))
+		res, err := authClient.Post(ts.URL+"/api/v1/agent-engine/evaluate", "application/json", bytes.NewBuffer(payload))
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -486,7 +617,7 @@ func TestAgentEngineEndpoints(t *testing.T) {
 }
 
 func TestSPARouteFallbackAndMIMERegistration(t *testing.T) {
-	ts := setupTestRouter()
+	ts, authClient, _ := setupAuthenticatedTestRouter(t)
 	defer ts.Close()
 
 	t.Run("Verify MIME extension registrations", func(t *testing.T) {
@@ -632,7 +763,7 @@ func TestSPARouteFallbackAndMIMERegistration(t *testing.T) {
 
 	t.Run("POST /api/v1/artifacts/restore contract parity includes message and response_text", func(t *testing.T) {
 		payload := bytes.NewBufferString(`{}`)
-		res, err := http.Post(ts.URL+"/api/v1/artifacts/restore", "application/json", payload)
+		res, err := authClient.Post(ts.URL+"/api/v1/artifacts/restore", "application/json", payload)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -843,19 +974,23 @@ func TestOptionAAgentGatewayOutboundRoutingAndFallback(t *testing.T) {
 	}))
 	defer mockGateway.Close()
 
+	fixture := newTestIAPFixture(t)
 	cfg := config.LoadConfig()
 	cfg.Environment = "test"
 	cfg.AgentEngineEndpointURL = mockGateway.URL
+	cfg.IAPAudiences = []string{fixture.audience}
 	database := &db.Database{Pool: nil}
 	repo := db.NewRepository(database)
 
 	router := SetupRouter(&RouterDependencies{
-		Config:     cfg,
-		Database:   database,
-		Repository: repo,
+		Config:      cfg,
+		Database:    database,
+		Repository:  repo,
+		IAPVerifier: fixture.verifier,
 	})
 	ts := httptest.NewServer(router)
 	defer ts.Close()
+	authClient := fixture.authClient(t, "gateway-tester@google.com")
 
 	t.Run("POST /query routes outbound through AGENT_ENGINE_ENDPOINT_URL", func(t *testing.T) {
 		before := gatewayCalls
@@ -897,7 +1032,7 @@ func TestOptionAAgentGatewayOutboundRoutingAndFallback(t *testing.T) {
 
 	t.Run("Direct CRUD and export endpoints bypass Agent Gateway", func(t *testing.T) {
 		before := gatewayCalls
-		res, err := http.Get(ts.URL + "/api/v1/workspaces")
+		res, err := authClient.Get(ts.URL + "/api/v1/workspaces")
 		if err != nil || res.StatusCode != http.StatusOK {
 			t.Fatalf("expected 200 on /api/v1/workspaces, got err=%v status=%v", err, res)
 		}
@@ -920,7 +1055,11 @@ func TestOptionAAgentGatewayOutboundRoutingAndFallback(t *testing.T) {
 			for _, p := range streamPaths {
 				totalRequests++
 				payload := []byte(`{"prompt": "Stream via Agent Gateway"}`)
-				res, err := http.Post(ts.URL+p, "application/json", bytes.NewBuffer(payload))
+				client := http.DefaultClient
+				if strings.HasPrefix(p, "/api/v1/") {
+					client = authClient
+				}
+				res, err := client.Post(ts.URL+p, "application/json", bytes.NewBuffer(payload))
 				if err != nil {
 					t.Fatalf("unexpected error on %s (iter %d): %v", p, i, err)
 				}

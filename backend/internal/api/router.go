@@ -163,18 +163,25 @@ var fallbackIndexHTML = []byte(`<!DOCTYPE html>
 </html>`)
 
 type RouterDependencies struct {
-	Config     *config.Config
-	Database   *db.Database
-	Repository *db.Repository
+	Config      *config.Config
+	Database    *db.Database
+	Repository  *db.Repository
+	IAPVerifier IAPVerifier
 }
 
 func SetupRouter(deps *RouterDependencies) *gin.Engine {
+	if deps == nil {
+		deps = &RouterDependencies{}
+	}
+	if deps.Config == nil {
+		deps.Config = config.LoadConfig()
+	}
+
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
 	r.Use(gin.Recovery())
 	r.Use(observability.LoggingMiddleware())
-	r.Use(SecurityHeadersMiddleware())
-	r.Use(AuthMiddleware(deps.Config))
+	r.Use(SecurityHeadersMiddleware(deps.Config.AllowedCORSOrigins...))
 
 	// Enable HandleMethodNotAllowed for standard HTTP 405 responses
 	r.HandleMethodNotAllowed = true
@@ -419,8 +426,12 @@ func SetupRouter(deps *RouterDependencies) *gin.Engine {
 	r.HEAD("/getAgentCard", agentEngineHandler.GetAgentCard)
 	r.POST("/getAgentCard", agentEngineHandler.GetAgentCard)
 
-	// API v1 Routes
-	v1 := r.Group("/api/v1")
+	// API v1 Routes (protected by cryptographic Cloud IAP JWT verification)
+	verifier := deps.IAPVerifier
+	if verifier == nil {
+		verifier = NewJWKSIAPVerifier(deps.Config.IAPJWKSURL, deps.Config.IAPAudiences, nil)
+	}
+	v1 := r.Group("/api/v1", AuthMiddleware(deps.Config, verifier))
 	{
 		// A2UI Chat & A2UI 1.0 Standard Endpoints
 		v1.POST("/a2ui/chat", a2uiHandler.HandleChat)

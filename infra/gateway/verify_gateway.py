@@ -15,25 +15,205 @@ Executes comprehensive end-to-end verification of Milestone M3 requirements:
 6. Decoupled integration between simulated Frontend -> Gateway -> Backend Agent Engine.
 """
 
+import http.server
 import json
 import os
-import re
+import shutil
 import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
-import urllib.error
-import urllib.request
 import requests
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 GATEWAY_DIR = os.path.join(REPO_ROOT, "infra", "gateway")
 BACKEND_DIR = os.path.join(REPO_ROOT, "backend")
-BINARY_PATH = os.path.join(BACKEND_DIR, "conductor-server")
 PYTHON_BIN = os.path.join(REPO_ROOT, ".venv", "bin", "python3")
 if not os.path.exists(PYTHON_BIN):
     PYTHON_BIN = sys.executable
+
+TEST_IAP_AUDIENCE = "/projects/105792947502/locations/us-central1/services/conductor-v3-frontend-test"
+TEST_IAP_EMAIL = "averyn@google.com"
+TEST_IAP_KID = "verify-gateway-es256-key-1"
+
+_GO_ES256_HELPER_SOURCE = r"""package main
+
+import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"os"
+	"time"
+)
+
+func main() {
+	if len(os.Args) != 4 {
+		fmt.Fprintf(os.Stderr, "usage: %s <audience> <email> <kid>\n", os.Args[0])
+		os.Exit(2)
+	}
+	audience := os.Args[1]
+	email := os.Args[2]
+	kid := os.Args[3]
+
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "generate key: %v\n", err)
+		os.Exit(1)
+	}
+
+	var xBuf, yBuf [32]byte
+	priv.PublicKey.X.FillBytes(xBuf[:])
+	priv.PublicKey.Y.FillBytes(yBuf[:])
+
+	jwks := map[string]any{
+		"keys": []map[string]string{
+			{
+				"kid": kid,
+				"kty": "EC",
+				"crv": "P-256",
+				"alg": "ES256",
+				"use": "sig",
+				"x":   base64.RawURLEncoding.EncodeToString(xBuf[:]),
+				"y":   base64.RawURLEncoding.EncodeToString(yBuf[:]),
+			},
+		},
+	}
+
+	headerBytes, err := json.Marshal(map[string]string{
+		"alg": "ES256",
+		"kid": kid,
+		"typ": "JWT",
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "marshal header: %v\n", err)
+		os.Exit(1)
+	}
+
+	now := time.Now().UTC()
+	payloadBytes, err := json.Marshal(map[string]any{
+		"iss":   "https://cloud.google.com/iap",
+		"aud":   audience,
+		"sub":   "accounts.google.com:verify-gateway-" + email,
+		"email": email,
+		"iat":   now.Unix(),
+		"exp":   now.Add(15 * time.Minute).Unix(),
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "marshal payload: %v\n", err)
+		os.Exit(1)
+	}
+
+	signingInput := base64.RawURLEncoding.EncodeToString(headerBytes) + "." + base64.RawURLEncoding.EncodeToString(payloadBytes)
+	digest := sha256.Sum256([]byte(signingInput))
+
+	r, s, err := ecdsa.Sign(rand.Reader, priv, digest[:])
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "sign jwt: %v\n", err)
+		os.Exit(1)
+	}
+
+	var sig [64]byte
+	r.FillBytes(sig[0:32])
+	s.FillBytes(sig[32:64])
+
+	jwtToken := signingInput + "." + base64.RawURLEncoding.EncodeToString(sig[:])
+
+	out := map[string]any{
+		"jwks":  jwks,
+		"jwt":   jwtToken,
+		"kid":   kid,
+		"email": email,
+		"aud":   audience,
+	}
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(out); err != nil {
+		fmt.Fprintf(os.Stderr, "encode json: %v\n", err)
+		os.Exit(1)
+	}
+}
+"""
+
+
+def resolve_go_bin() -> str:
+    preferred = "/usr/local/go/bin/go"
+    if os.path.isfile(preferred) and os.access(preferred, os.X_OK):
+        return preferred
+    found = shutil.which("go")
+    if found:
+        return found
+    raise RuntimeError("Go toolchain not found at /usr/local/go/bin/go or in PATH")
+
+
+def generate_ephemeral_iap_bundle(
+    go_bin: str,
+    audience: str = TEST_IAP_AUDIENCE,
+    email: str = TEST_IAP_EMAIL,
+    kid: str = TEST_IAP_KID,
+) -> dict:
+    """Generates an ephemeral ECDSA P-256 JWKS and signed ES256 IAP JWT via Go stdlib."""
+    with tempfile.TemporaryDirectory(prefix="verify_gateway_iap_") as helper_dir:
+        with open(os.path.join(helper_dir, "go.mod"), "w", encoding="utf-8") as f:
+            f.write("module iaphelper\n\ngo 1.21\n")
+        helper_src = os.path.join(helper_dir, "main.go")
+        with open(helper_src, "w", encoding="utf-8") as f:
+            f.write(_GO_ES256_HELPER_SOURCE)
+
+        env = os.environ.copy()
+        env["GOTOOLCHAIN"] = "local"
+        res = subprocess.run(
+            [go_bin, "run", "main.go", audience, email, kid],
+            cwd=helper_dir,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        if res.returncode != 0:
+            raise RuntimeError(f"Go ES256 helper failed: {res.stderr}")
+        return json.loads(res.stdout)
+
+
+class EphemeralJWKSServer:
+    """Localhost HTTP server serving ephemeral JWKS JSON for test IAP verification."""
+
+    def __init__(self, jwks_payload: dict):
+        body = json.dumps(jwks_payload).encode("utf-8")
+
+        class JWKSHandler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                if self.path in ("/jwks", "/jwks.json", "/"):
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Cache-Control", "public, max-age=300")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                else:
+                    self.send_response(404)
+                    self.end_headers()
+
+            def log_message(self, format, *args):
+                pass
+
+        self._server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), JWKSHandler)
+        self.port = self._server.server_port
+        self.url = f"http://127.0.0.1:{self.port}/jwks"
+        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+
+    def start(self):
+        self._thread.start()
+
+    def stop(self):
+        self._server.shutdown()
+        self._server.server_close()
+        self._thread.join(timeout=2.0)
 
 
 def find_free_port() -> int:
@@ -48,10 +228,29 @@ class GatewayVerifier:
         self.gateway_port = find_free_port()
         self.backend_url = f"http://127.0.0.1:{self.backend_port}"
         self.gateway_url = f"http://127.0.0.1:{self.gateway_port}"
+        self.iap_audience = TEST_IAP_AUDIENCE
+        self.iap_jwt = None
+        self.jwks_server = None
+        self.temp_dir = None
+        self.binary_path = None
+        self.backend_log_path = None
+        self.backend_log_file = None
+        self.gateway_log_path = None
+        self.gateway_log_file = None
         self.backend_proc = None
         self.gateway_proc = None
-        self.compiled_binary = False
         self.results = []
+
+    @staticmethod
+    def _read_log_tail(log_path: str, max_chars: int = 4000) -> str:
+        if not log_path or not os.path.exists(log_path):
+            return ""
+        try:
+            with open(log_path, "r", encoding="utf-8", errors="replace") as f:
+                data = f.read()
+            return data[-max_chars:]
+        except OSError:
+            return ""
 
     def record(self, test_name: str, passed: bool, detail: str):
         icon = "  ✅ PASS" if passed else "  ❌ FAIL"
@@ -64,16 +263,29 @@ class GatewayVerifier:
         print("  🚀 Launching Go Backend & Agent Gateway for Multi-Tier Verification")
         print("====================================================================")
 
-        # 1. Ensure Go binary is built
-        if not os.path.exists(BINARY_PATH):
-            print("Compiling Go backend...")
-            cmd = ["go", "build", "-mod=vendor", "-o", BINARY_PATH, "./cmd/server"]
-            res = subprocess.run(cmd, cwd=BACKEND_DIR, capture_output=True, text=True)
-            if res.returncode != 0:
-                raise RuntimeError(f"Go build failed: {res.stderr}")
-            self.compiled_binary = True
+        go_bin = resolve_go_bin()
 
-        # 2. Launch Go backend
+        # 1. Compile Go backend into an isolated temporary directory
+        self.temp_dir = tempfile.mkdtemp(prefix="verify_gateway_")
+        self.binary_path = os.path.join(self.temp_dir, "conductor-server")
+        print("Compiling Go backend into temporary directory...")
+        cmd = [go_bin, "build", "-mod=vendor", "-o", self.binary_path, "./cmd/server"]
+        res = subprocess.run(cmd, cwd=BACKEND_DIR, capture_output=True, text=True, timeout=120)
+        if res.returncode != 0:
+            raise RuntimeError(f"Go build failed: {res.stderr}")
+
+        # 2. Generate ephemeral ECDSA P-256 JWKS & ES256 IAP JWT and serve JWKS locally
+        iap_bundle = generate_ephemeral_iap_bundle(
+            go_bin=go_bin,
+            audience=self.iap_audience,
+            email=TEST_IAP_EMAIL,
+        )
+        self.iap_jwt = iap_bundle["jwt"]
+        self.jwks_server = EphemeralJWKSServer(iap_bundle["jwks"])
+        self.jwks_server.start()
+        print(f"  Ephemeral IAP JWKS active on: {self.jwks_server.url}")
+
+        # 3. Launch Go backend configured for ephemeral JWKS IAP verification
         env = os.environ.copy()
         env["PORT"] = str(self.backend_port)
         env["ENVIRONMENT"] = "test"
@@ -81,19 +293,27 @@ class GatewayVerifier:
         env["VERTEX_AI_LOCATION"] = "us-central1"
         env["VERTEX_AI_MODEL"] = "gemini-3.8-flash"
         env["SECURITY_SECRET_KEY"] = "conductor-v3-e2e-test-secret-key-32bytes!!"
+        env["IAP_JWKS_URL"] = self.jwks_server.url
+        env["IAP_AUDIENCE"] = self.iap_audience
 
+        self.backend_log_path = os.path.join(self.temp_dir, "conductor-server.log")
+        self.backend_log_file = open(self.backend_log_path, "w", encoding="utf-8")
         self.backend_proc = subprocess.Popen(
-            [BINARY_PATH],
+            [self.binary_path],
             cwd=BACKEND_DIR,
             env=env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            stdout=self.backend_log_file,
+            stderr=subprocess.STDOUT,
             text=True,
         )
 
         # Wait for backend health
         backend_ready = False
         for _ in range(30):
+            if self.backend_proc.poll() is not None:
+                self.backend_log_file.flush()
+                logs = self._read_log_tail(self.backend_log_path)
+                raise RuntimeError(f"Backend exited prematurely ({self.backend_proc.returncode}): {logs}")
             try:
                 r = requests.get(f"{self.backend_url}/health", timeout=1.0)
                 if r.status_code == 200:
@@ -103,10 +323,12 @@ class GatewayVerifier:
                 time.sleep(0.1)
 
         if not backend_ready:
-            raise RuntimeError("Backend failed to start on /health within timeout")
+            self.backend_log_file.flush()
+            logs = self._read_log_tail(self.backend_log_path)
+            raise RuntimeError(f"Backend failed to start on /health within timeout. Logs:\n{logs}")
         print(f"  Go Backend active on: {self.backend_url}")
 
-        # 3. Launch Agent Gateway Service
+        # 4. Launch Agent Gateway Service
         gw_cmd = [
             PYTHON_BIN,
             os.path.join(GATEWAY_DIR, "gateway_service.py"),
@@ -116,17 +338,23 @@ class GatewayVerifier:
             "--location", "us-central1",
             "--gateway-id", "conductor-v3-ingress-gateway",
         ]
+        self.gateway_log_path = os.path.join(self.temp_dir, "agent-gateway.log")
+        self.gateway_log_file = open(self.gateway_log_path, "w", encoding="utf-8")
         self.gateway_proc = subprocess.Popen(
             gw_cmd,
             cwd=REPO_ROOT,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            stdout=self.gateway_log_file,
+            stderr=subprocess.STDOUT,
             text=True,
         )
 
         # Wait for gateway health
         gateway_ready = False
         for _ in range(40):
+            if self.gateway_proc.poll() is not None:
+                self.gateway_log_file.flush()
+                logs = self._read_log_tail(self.gateway_log_path)
+                raise RuntimeError(f"Agent Gateway exited prematurely ({self.gateway_proc.returncode}): {logs}")
             try:
                 r = requests.get(f"{self.gateway_url}/health", timeout=1.0)
                 if r.status_code == 200:
@@ -136,7 +364,9 @@ class GatewayVerifier:
                 time.sleep(0.1)
 
         if not gateway_ready:
-            raise RuntimeError("Agent Gateway failed to start on /health within timeout")
+            self.gateway_log_file.flush()
+            logs = self._read_log_tail(self.gateway_log_path)
+            raise RuntimeError(f"Agent Gateway failed to start on /health within timeout. Logs:\n{logs}")
         print(f"  Agent Gateway active on: {self.gateway_url}")
         print("====================================================================\n")
 
@@ -148,17 +378,29 @@ class GatewayVerifier:
                 self.gateway_proc.wait(timeout=2.0)
             except subprocess.TimeoutExpired:
                 self.gateway_proc.kill()
+                self.gateway_proc.wait(timeout=2.0)
         if self.backend_proc:
             self.backend_proc.terminate()
             try:
                 self.backend_proc.wait(timeout=2.0)
             except subprocess.TimeoutExpired:
                 self.backend_proc.kill()
-        if self.compiled_binary and os.path.exists(BINARY_PATH):
+                self.backend_proc.wait(timeout=2.0)
+        for log_file in (self.gateway_log_file, self.backend_log_file):
+            if log_file:
+                try:
+                    log_file.close()
+                except OSError:
+                    pass
+        self.gateway_log_file = None
+        self.backend_log_file = None
+        if self.jwks_server:
             try:
-                os.remove(BINARY_PATH)
-            except OSError:
+                self.jwks_server.stop()
+            except Exception:
                 pass
+        if self.temp_dir and os.path.exists(self.temp_dir):
+            shutil.rmtree(self.temp_dir, ignore_errors=True)
 
     def test_declarative_manifests(self):
         print("--- PHASE 1: Declarative Manifest Validation ---")
@@ -167,6 +409,7 @@ class GatewayVerifier:
             [PYTHON_BIN, deploy_script, "--validate-only", "--manifest-dir", GATEWAY_DIR],
             capture_output=True,
             text=True,
+            timeout=30,
         )
         passed = res.returncode == 0
         self.record(
@@ -190,6 +433,7 @@ class GatewayVerifier:
                 ],
                 capture_output=True,
                 text=True,
+                timeout=30,
             )
             passed_deploy = (
                 res_deploy.returncode == 0
@@ -365,24 +609,66 @@ class GatewayVerifier:
         passed3 = r3.status_code == 200 and "response" in r3.json()
         self.record("Route Mapping: /query (Nested Envelope)", passed3, f"Status: {r3.status_code}")
 
-        # 4. /api/v1/workspaces/
-        r4 = requests.get(f"{self.gateway_url}/api/v1/workspaces/", timeout=5.0)
-        passed4 = r4.status_code == 200 and isinstance(r4.json(), list)
-        self.record("Route Mapping: /api/v1/workspaces/", passed4, f"Retrieved {len(r4.json())} workspaces")
+        # 4. /api/v1/workspaces/ (Unauthenticated request MUST return 401)
+        r4_unauth = requests.get(f"{self.gateway_url}/api/v1/workspaces/", timeout=5.0)
+        passed4_unauth = r4_unauth.status_code == 401
+        self.record(
+            "IAP Auth Enforcement: Unauthenticated /api/v1/workspaces/ Rejected",
+            passed4_unauth,
+            f"Unauthenticated request returned HTTP {r4_unauth.status_code} (expected 401)",
+        )
 
-        # 5. /health
+        # 5. /api/v1/workspaces/ (Spoofed raw email headers MUST return 401)
+        r4_spoofed = requests.get(
+            f"{self.gateway_url}/api/v1/workspaces/",
+            headers={
+                "X-User-Email": TEST_IAP_EMAIL,
+                "X-Goog-Authenticated-User-Email": f"accounts.google.com:{TEST_IAP_EMAIL}",
+            },
+            timeout=5.0,
+        )
+        passed4_spoofed = r4_spoofed.status_code == 401
+        self.record(
+            "IAP Auth Enforcement: Spoofed Email Headers Rejected",
+            passed4_spoofed,
+            f"Spoofed X-User-Email/X-Goog-Authenticated-User-Email returned HTTP {r4_spoofed.status_code} (expected 401)",
+        )
+
+        # 6. /api/v1/workspaces/ (Authenticated via ES256 x-goog-iap-jwt-assertion)
+        r4 = requests.get(
+            f"{self.gateway_url}/api/v1/workspaces/",
+            headers={"x-goog-iap-jwt-assertion": self.iap_jwt},
+            timeout=5.0,
+        )
+        try:
+            r4_data = r4.json()
+        except ValueError:
+            r4_data = None
+        passed4 = r4.status_code == 200 and isinstance(r4_data, list)
+        detail4 = (
+            f"Retrieved {len(r4_data)} workspaces with verified ES256 IAP JWT"
+            if passed4
+            else f"HTTP {r4.status_code}: {r4.text[:200]}"
+        )
+        self.record("Route Mapping: /api/v1/workspaces/", passed4, detail4)
+
+        # 7. /health
         r5 = requests.get(f"{self.gateway_url}/health", timeout=5.0)
-        passed5 = r5.status_code == 200 and r5.json().get("status") == "healthy"
-        self.record("Route Mapping: /health (Operational Probe)", passed5, f"Gateway health: {r5.json().get('status')}")
+        try:
+            r5_data = r5.json()
+        except ValueError:
+            r5_data = {}
+        passed5 = r5.status_code == 200 and r5_data.get("status") == "healthy"
+        self.record("Route Mapping: /health (Operational Probe)", passed5, f"Gateway health: {r5_data.get('status')}")
 
     def test_decoupled_frontend_integration(self):
         print("\n--- PHASE 7: Decoupled Frontend-to-Gateway-to-Backend Integration ---")
-        # Simulates Nginx frontend proxying to Agent Gateway
+        # Simulates Cloud Run IAP + Nginx frontend proxying to Agent Gateway
         frontend_headers = {
             "Host": "conductor-v3-frontend-prod-4izasuhqpq-uc.a.run.app",
             "X-Forwarded-For": "203.0.113.195",
             "X-Forwarded-Proto": "https",
-            "X-User-Email": "analyst@google.com",
+            "x-goog-iap-jwt-assertion": self.iap_jwt,
             "Content-Type": "application/json",
         }
         chat_payload = {
@@ -404,7 +690,7 @@ class GatewayVerifier:
         self.record(
             "Decoupled Integration: Frontend -> Gateway -> Agent Engine",
             passed,
-            f"End-to-end traversal succeeded with HTTP {r.status_code} and governance attestation",
+            f"End-to-end traversal succeeded with HTTP {r.status_code} and verified ES256 IAP JWT",
         )
 
     def run_all(self) -> bool:
