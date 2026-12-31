@@ -290,6 +290,7 @@ class TestFrontendPipelineAndAutomations(unittest.TestCase):
 
         nginx_conf = (REPO_ROOT / "infra" / "frontend" / "nginx.conf.template").read_text(encoding="utf-8")
         self.assertIn("include /tmp/backend_auth.inc;", nginx_conf)
+        self.assertIn("proxy_set_header X-Conductor-IAP-JWT $http_x_goog_iap_jwt_assertion;", nginx_conf)
 
         dockerfile_fe = (REPO_ROOT / "Dockerfile.frontend").read_text(encoding="utf-8")
         self.assertIn("40-refresh-oidc-token.sh", dockerfile_fe)

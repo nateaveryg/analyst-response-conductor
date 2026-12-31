@@ -10,15 +10,21 @@ import (
 )
 
 const (
-	CtxUserEmailKey = "user_email"
-	iapJWTHeader    = "x-goog-iap-jwt-assertion"
+	CtxUserEmailKey       = "user_email"
+	iapJWTHeader          = "x-goog-iap-jwt-assertion"
+	forwardedIAPJWTHeader = "X-Conductor-IAP-JWT"
 )
 
 // AuthMiddleware enforces cryptographic verification of Google Cloud IAP JWT assertions.
-// Unauthenticated requests or invalid assertions fail closed with HTTP 401.
+// Accepts x-goog-iap-jwt-assertion directly or the unmodified JWT forwarded by Frontend Nginx
+// in X-Conductor-IAP-JWT (because Cloud Run GFE strips reserved x-goog-iap-* headers on
+// non-IAP backend services). Unauthenticated or invalid assertions fail closed with HTTP 401.
 func AuthMiddleware(_ *config.Config, verifier IAPVerifier) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		token := strings.TrimSpace(c.GetHeader(iapJWTHeader))
+		if token == "" {
+			token = strings.TrimSpace(c.GetHeader(forwardedIAPJWTHeader))
+		}
 		if token == "" {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
 				"detail": "Missing verified Cloud IAP JWT assertion",
@@ -98,7 +104,7 @@ func SecurityHeadersMiddleware(allowedOrigins ...string) gin.HandlerFunc {
 					c.Header("Access-Control-Allow-Origin", normOrigin)
 					c.Header("Access-Control-Allow-Credentials", "true")
 					c.Header("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, DELETE, OPTIONS")
-					c.Header("Access-Control-Allow-Headers", "Content-Type, Accept, Authorization, X-Cloud-Trace-Context, x-goog-iap-jwt-assertion")
+					c.Header("Access-Control-Allow-Headers", "Content-Type, Accept, Authorization, X-Cloud-Trace-Context, x-goog-iap-jwt-assertion, X-Conductor-IAP-JWT")
 
 					if c.Request.Method == http.MethodOptions {
 						c.AbortWithStatus(http.StatusNoContent)
