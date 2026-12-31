@@ -1105,4 +1105,40 @@ func TestRBAC_CanEditEnforcementAcrossHandlers(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("Forwarded X-Conductor-IAP-JWT header passes cryptographic verification and rejects forged tokens", func(t *testing.T) {
+		validToken := tokenFor("averyn@google.com")
+		reqValid := httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
+		reqValid.Header.Set("X-Conductor-IAP-JWT", validToken)
+		wValid := httptest.NewRecorder()
+		router.ServeHTTP(wValid, reqValid)
+		if wValid.Code != http.StatusOK {
+			t.Fatalf("expected 200 for valid forwarded X-Conductor-IAP-JWT, got %d (%s)", wValid.Code, wValid.Body.String())
+		}
+		if !strings.Contains(wValid.Body.String(), "averyn@google.com") {
+			t.Errorf("expected verified email in /api/v1/auth/me response, got %s", wValid.Body.String())
+		}
+
+		// Forged/untrusted signature in X-Conductor-IAP-JWT must fail closed with 401
+		now := time.Now().Unix()
+		forgedToken := mwSignES256(t, keys.untrustedECKey, map[string]interface{}{
+			"alg": "ES256",
+			"kid": keys.ecKid,
+			"typ": "JWT",
+		}, map[string]interface{}{
+			"iss":   IAPExpectedIssuer,
+			"aud":   testMWAudience,
+			"sub":   "accounts.google.com:forged",
+			"email": "averyn@google.com",
+			"iat":   now - 10,
+			"exp":   now + 600,
+		})
+		reqForged := httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
+		reqForged.Header.Set("X-Conductor-IAP-JWT", forgedToken)
+		wForged := httptest.NewRecorder()
+		router.ServeHTTP(wForged, reqForged)
+		if wForged.Code != http.StatusUnauthorized {
+			t.Errorf("expected 401 for forged X-Conductor-IAP-JWT, got %d", wForged.Code)
+		}
+	})
 }
