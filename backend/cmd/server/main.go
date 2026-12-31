@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/google/rficonductorv2/backend/internal/api"
+	"github.com/google/rficonductorv2/backend/internal/cache"
 	"github.com/google/rficonductorv2/backend/internal/config"
 	"github.com/google/rficonductorv2/backend/internal/db"
 	internalgenai "github.com/google/rficonductorv2/backend/internal/genai"
@@ -101,10 +102,22 @@ func main() {
 		)
 	}
 
+	cacheStore := cache.NewStore(ctx, cache.Config{
+		Addr:        cfg.RedisAddr,
+		Password:    cfg.RedisPassword,
+		Environment: cfg.Environment,
+		KeyPrefix:   cfg.RedisKeyPrefix,
+		Revision:    os.Getenv("K_REVISION"),
+	})
+	defer func() {
+		_ = cacheStore.Close()
+	}()
+
 	router := api.SetupRouter(&api.RouterDependencies{
 		Config:      cfg,
 		Database:    database,
 		Repository:  repository,
+		Cache:       cacheStore,
 		GenAIClient: genaiClient,
 	})
 

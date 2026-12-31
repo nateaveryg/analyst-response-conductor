@@ -2,14 +2,17 @@ package api
 
 import (
 	"context"
+	"math"
 	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/rficonductorv2/backend/internal/agentengine"
+	"github.com/google/rficonductorv2/backend/internal/cache"
 	"github.com/google/rficonductorv2/backend/internal/config"
 	"github.com/google/rficonductorv2/backend/internal/db"
 	internalgenai "github.com/google/rficonductorv2/backend/internal/genai"
@@ -168,6 +171,7 @@ type RouterDependencies struct {
 	Config      *config.Config
 	Database    *db.Database
 	Repository  *db.Repository
+	Cache       cache.Store
 	IAPVerifier IAPVerifier
 	GenAIClient internalgenai.Client
 }
@@ -184,6 +188,9 @@ func SetupRouter(deps *RouterDependencies) *gin.Engine {
 	}
 	if deps.Repository == nil {
 		deps.Repository = db.NewRepository(deps.Database)
+	}
+	if deps.Cache == nil {
+		deps.Cache = cache.NewMemoryStore(cache.ResolveKeyPrefix(deps.Config.Environment, deps.Config.RedisKeyPrefix))
 	}
 	if deps.Database.Querier() == nil {
 		_ = deps.Repository.EnsureDefaultSeeds(context.Background(), deps.Config.SecuritySecretKey)
@@ -305,6 +312,7 @@ func SetupRouter(deps *RouterDependencies) *gin.Engine {
 	demoAgent := services.NewDemoScriptAgent()
 	execAgent := services.NewExecutiveReviewAgent()
 	workspaceSvc := services.NewWorkspaceService(deps.Repository)
+	workspaceSvc.ConfigureCache(deps.Cache)
 	artifactSvc := services.NewArtifactService(deps.Repository, a2uiGen)
 
 	// Handlers
@@ -371,9 +379,28 @@ func SetupRouter(deps *RouterDependencies) *gin.Engine {
 			})
 			return
 		}
+
+		redisMode := deps.Cache.Mode()
+		redisStatus := "in-memory"
+		var redisPingMS float64
+		if redisMode == cache.ModeMemorystore {
+			pingCtx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
+			dur, pingErr := deps.Cache.Ping(pingCtx)
+			cancel()
+			if pingErr != nil {
+				redisStatus = "degraded"
+			} else {
+				redisStatus = "connected"
+				redisPingMS = math.Round(float64(dur.Microseconds())/10.0) / 100.0
+			}
+		}
+
 		c.JSON(http.StatusOK, gin.H{
-			"status":   "ready",
-			"database": "connected",
+			"status":        "ready",
+			"database":      "connected",
+			"redis":         redisStatus,
+			"redis_mode":    redisMode,
+			"redis_ping_ms": redisPingMS,
 		})
 	}
 	r.GET("/ready", readyHandler)

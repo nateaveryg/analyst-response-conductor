@@ -28,6 +28,11 @@ func TestLoadConfig_Defaults(t *testing.T) {
 	unsetEnvForTest(t, "IAP_AUDIENCE")
 	unsetEnvForTest(t, "IAP_JWKS_URL")
 	unsetEnvForTest(t, "CORS_ALLOWED_ORIGINS")
+	unsetEnvForTest(t, "REDIS_ADDR")
+	unsetEnvForTest(t, "REDIS_HOST")
+	unsetEnvForTest(t, "REDIS_PORT")
+	unsetEnvForTest(t, "REDIS_PASSWORD")
+	unsetEnvForTest(t, "REDIS_KEY_PREFIX")
 
 	cfg := LoadConfig()
 	if cfg.Version != "3.3.2" {
@@ -64,6 +69,15 @@ func TestLoadConfig_Defaults(t *testing.T) {
 	}
 	if !reflect.DeepEqual(cfg.AllowedCORSOrigins, expectedOrigins) {
 		t.Errorf("expected default AllowedCORSOrigins %v, got %v", expectedOrigins, cfg.AllowedCORSOrigins)
+	}
+	if cfg.RedisAddr != "" {
+		t.Errorf("expected empty RedisAddr when unset, got %q", cfg.RedisAddr)
+	}
+	if cfg.RedisPassword != "" {
+		t.Errorf("expected empty RedisPassword when unset, got %q", cfg.RedisPassword)
+	}
+	if cfg.RedisKeyPrefix != "" {
+		t.Errorf("expected empty RedisKeyPrefix when unset, got %q", cfg.RedisKeyPrefix)
 	}
 }
 
@@ -295,6 +309,49 @@ func TestLoadConfig_GenAIMockModeAndTrimming(t *testing.T) {
 		cfgInvalid := LoadConfig()
 		if cfgInvalid.GenAIMockMode != nil {
 			t.Errorf("expected nil GenAIMockMode for unrecognized input, got %v", *cfgInvalid.GenAIMockMode)
+		}
+	})
+}
+
+func TestLoadConfig_RedisSettings(t *testing.T) {
+	t.Run("REDIS_HOST uses default port 6379 and trims whitespace", func(t *testing.T) {
+		unsetEnvForTest(t, "REDIS_ADDR")
+		unsetEnvForTest(t, "REDIS_PORT")
+		t.Setenv("REDIS_HOST", "  10.137.125.91 \n")
+		t.Setenv("REDIS_PASSWORD", "  auth-token \n")
+		t.Setenv("REDIS_KEY_PREFIX", "  custom:ns: \n")
+
+		cfg := LoadConfig()
+		if cfg.RedisAddr != "10.137.125.91:6379" {
+			t.Errorf("expected RedisAddr '10.137.125.91:6379', got %q", cfg.RedisAddr)
+		}
+		if cfg.RedisPassword != "auth-token" {
+			t.Errorf("expected trimmed RedisPassword 'auth-token', got %q", cfg.RedisPassword)
+		}
+		if cfg.RedisKeyPrefix != "custom:ns:" {
+			t.Errorf("expected trimmed RedisKeyPrefix 'custom:ns:', got %q", cfg.RedisKeyPrefix)
+		}
+	})
+
+	t.Run("REDIS_HOST with explicit REDIS_PORT", func(t *testing.T) {
+		unsetEnvForTest(t, "REDIS_ADDR")
+		t.Setenv("REDIS_HOST", "10.137.125.91")
+		t.Setenv("REDIS_PORT", " 6380\n")
+
+		cfg := LoadConfig()
+		if cfg.RedisAddr != "10.137.125.91:6380" {
+			t.Errorf("expected RedisAddr '10.137.125.91:6380', got %q", cfg.RedisAddr)
+		}
+	})
+
+	t.Run("REDIS_ADDR takes precedence over REDIS_HOST and REDIS_PORT", func(t *testing.T) {
+		t.Setenv("REDIS_ADDR", " 10.10.0.5:6399 \r\n")
+		t.Setenv("REDIS_HOST", "10.137.125.91")
+		t.Setenv("REDIS_PORT", "6379")
+
+		cfg := LoadConfig()
+		if cfg.RedisAddr != "10.10.0.5:6399" {
+			t.Errorf("expected REDIS_ADDR override '10.10.0.5:6399', got %q", cfg.RedisAddr)
 		}
 	})
 }

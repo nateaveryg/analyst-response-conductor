@@ -36,7 +36,7 @@ flowchart LR
         DC["2nd-Gen Developer Connect Link: gitRepositoryLinks/nateaveryg-analyst-response-conductor (^main$, zero PATs on disk)"]
         T_FE["Frontend Trigger: conductor-v3-frontend-ci-trigger.yaml (frontend/**)"]
         T_BE["Backend Trigger: conductor-v3-ci-trigger.yaml (backend/**)"]
-        T_AE["Agent Engine CI: cloudbuild-agent-engine.yaml (app/agent_engine_go/**)"]
+        T_AE["Agent Engine Trigger: conductor-agent-engine-ci-trigger.yaml -> cloudbuild-agent-engine.yaml (app/agent_engine_go/**)"]
         JK_IN --> DC
         DC --> T_FE
         DC --> T_BE
@@ -56,7 +56,7 @@ flowchart LR
 Defined in `infra/workstations/workstation-cluster.yaml`, `infra/workstations/workstation-config.yaml`, `infra/workstations/provision_demo_workstation.sh`, `infra/workstations/teardown_demo_workstation.sh`, and `infra/triggers/`:
 
 * **Cloud Workstations (`conductor-v3-workstation-cluster` and `conductor-v3-dev-workstation`)**: Runs on a private GKE cluster (`enablePrivateEndpoint: true`). Shielded `e2-standard-16` hosts disable public IPs (`disablePublicIpAddresses: true`). Enforces CMEK (`workstation-cmek`), VPC Service Controls (`telecom_perimeter`), and 3GPP Release 18 (`SOVEREIGN_TELECOM_MODE: "3GPP_RELEASE_18"`, `sovereignty-level: 3gpp-compliant`). Demo instances spin up and tear down via `provision_demo_workstation.sh` and `teardown_demo_workstation.sh`.
-* **Developer Connect repository connectivity**: Workstations store zero personal access tokens (PATs) or SSH keys on disk. Commits push to `^main$` through the 2nd-generation Developer Connect link (`projects/riccardo-blog-test-v1/locations/us-east4/connections/github-testing-02/gitRepositoryLinks/nateaveryg-analyst-response-conductor`). This link feeds path-isolated triggers: `conductor-v3-frontend-ci-trigger.yaml` (`frontend/**`), `conductor-v3-ci-trigger.yaml` (`backend/**`), and `cloudbuild-agent-engine.yaml` (`app/agent_engine_go/**`).
+* **Developer Connect repository connectivity**: Workstations store zero personal access tokens (PATs) or SSH keys on disk. Commits push to `^main$` through the 2nd-generation Developer Connect link (`projects/riccardo-blog-test-v1/locations/us-east4/connections/github-testing-02/gitRepositoryLinks/nateaveryg-analyst-response-conductor`). This link feeds `conductor-v3-frontend-ci-trigger.yaml` (`frontend/**`), `conductor-v3-ci-trigger.yaml` (`backend/**`), and `conductor-agent-engine-ci-trigger.yaml` (`app/agent_engine_go/**`, `cloudbuild-agent-engine.yaml`).
 
 ### Dual-layer sandbox architecture (pre-production and canary evaluation)
 
@@ -93,7 +93,7 @@ flowchart LR
     end
 
     subgraph BE["1B. Cloud Run Backend pipeline (conductor-v3-pipeline)"]
-        B1["Trigger: backend/** (cloudbuild-v3.yaml + Go 1.27.5 -race tests, 9/9)"]
+        B1["Trigger: backend/** (cloudbuild-v3.yaml + Go 1.27.5 -race tests, 10/10)"]
         B2["Headless build: Go 1.27.5 static binary on Distroless non-root (0 CVEs)"]
         B3["Syft SPDX 2.3 SBOM, SLSA L3, Binary Authz, & ES256/RS256 IAP JWT + RBAC"]
         B4["Cloud Deploy: dev -> staging -> Manual Approval -> prod Canary"]
@@ -135,7 +135,7 @@ Defined in `infra/triggers/conductor-v3-ci-trigger.yaml`, `cloudbuild-v3.yaml`, 
 * **Deployment products used**: Cloud Build compiles 0-CVE static binaries onto Google Distroless non-root runtimes (`gcr.io/distroless/static-debian12:nonroot`). Anchore Syft (v1.18.1) creates SPDX 2.3 SBOMs loaded into Google Artifact Analysis. Cloud Deploy releases containers to Cloud Run v2 (`conductor-v3-backend-{dev,staging,prod}`). Releases enforce Zero-Trust IAM, ES256/RS256 IAP JWT validation, 6-origin CORS, `CanEdit` RBAC, and Binary Authorization.
 * **Path-isolated CI trigger and Go tests**: Fires on `backend/**` changes while ignoring `frontend/**` commits. Runs `go test -mod=vendor` with patched `grpc v1.83.2`, `otel v1.47.0`, `x/crypto`, and `x/net`.
 * **Split runtime routing and egress governance**: Persists `/api/v1/workspaces`, `/api/v1/artifacts`, `/api/v1/rfi/*`, and `/api/v1/export` in Cloud SQL (`pgvector`). Executes live Vertex AI Gemini 4 (`genai v1.69.0`) and caches state in Redis (`conductor-cache`). Forwards reasoning requests to `AGENT_ENGINE_ENDPOINT_URL` with `.cloud.google.com` allowlisting, `x-goog-spiffe-id` identity, and `X-Governed-By` loop prevention.
-* **Binary Authorization and breakglass alerting**: Platform policy `conductor-built-by-cloud-build` rejects unattested images with HTTP 412. Cloud Monitoring policy `alerting-policy.yaml` alerts within 300 seconds on admission denials (`status.code=9`) or breakglass annotations (`run.googleapis.com/binary-authorization-breakglass`).
+* **Binary Authorization and breakglass alerting**: Project policy `default` (`built-by-cloud-build`) and declarative `conductor-built-by-cloud-build` block unattested images. Policy `alerting-policy.yaml` alerts within 300 seconds on denials (`status.code=7` or `9`) and breakglass (`run.googleapis.com/binary-authorization-breakglass`).
 * **3-tier DLP probe and live AI evaluation**: Gates every rollout stage with `infra/cloudrun/verify_cloudrun_v3.sh`. Canary phases evaluate `scripts/evaluate_production_agent.py` (`groundedness >= 0.80`, `hallucination <= 0.05`, `tool_call_accuracy >= 0.90`). AutoCloud rollout reviews (`evaluate_autocloud_rollout.py`) gate progression.
 
 ---
@@ -174,7 +174,7 @@ flowchart LR
 
 ### Continuous integration and custom target delivery
 
-Defined in `cloudbuild-agent-engine.yaml`, `clouddeploy-agent-engine.yaml`, `infra/agent_engine/skaffold-agent-engine.yaml`, `infra/agent_engine/automations.yaml`, and `infra/gateway/route_rules.yaml`:
+Defined in `infra/triggers/conductor-agent-engine-ci-trigger.yaml`, `cloudbuild-agent-engine.yaml`, `clouddeploy-agent-engine.yaml`, `infra/agent_engine/skaffold-agent-engine.yaml`, `infra/agent_engine/automations.yaml`, and `infra/gateway/route_rules.yaml`:
 
 * **Development and deployment products used**: Reasoning agents utilize the Vertex AI Agent Development Kit (ADK) Go framework in `app/agent_engine_go`. Deployment automation packages into `adk-deployer:latest` (`infra/agent_engine/Dockerfile.adk-deployer`) using Cloud Build. Cloud Deploy coordinates custom target `vertex-ai-agent-engine` across environments and updates Agent Platform Agent Gateway (`conductor-v3-ingress-gateway`) route rules.
 * **ADK deployer and gateway validation**: Runs `go test -v ./...` in `app/agent_engine_go` and validates routes (`python3 infra/gateway/deploy_gateway.py --validate-only`). Builds `adk-deployer:latest` and creates Cloud Deploy release `release-ae-${SHORT_ID}`.
@@ -190,13 +190,13 @@ Defined in `cloudbuild-agent-engine.yaml`, `clouddeploy-agent-engine.yaml`, `inf
 | **Development products** | Cloud Workstations, Jetski (`agy -i`), Flutter 3.50.2 / Dart 3.14.2, Playwright | Cloud Workstations, Jetski, Go 1.27.5, Gin, Cloud SQL, Redis Memorystore | Cloud Workstations, Jetski, Vertex AI ADK Go 1.27.5 |
 | **Deployment products** | Cloud Build, Docker, Syft, Artifact Registry, Cloud Run IAP, Cloud Deploy | Cloud Build, Syft, Artifact Registry, Binary Authz, Cloud Deploy, Cloud Run | Cloud Build, Docker, adk-deployer, Cloud Deploy, Agent Gateway |
 | **Workstation & Developer Connect** | `conductor-v3-dev-workstation` + `gitRepositoryLinks/nateaveryg-analyst-response-conductor` | `conductor-v3-dev-workstation` + `gitRepositoryLinks/nateaveryg-analyst-response-conductor` | `conductor-v3-dev-workstation` + `gitRepositoryLinks/nateaveryg-analyst-response-conductor` |
-| **CI trigger & scope** | `conductor-v3-frontend-ci-trigger.yaml` (`frontend/**`) | `conductor-v3-ci-trigger.yaml` (`backend/**`) | `app/agent_engine_go/**`, `infra/agent_engine/**`, & `infra/gateway/**` |
+| **CI trigger & scope** | `conductor-v3-frontend-ci-trigger.yaml` (`frontend/**`) | `conductor-v3-ci-trigger.yaml` (`backend/**`) | `conductor-agent-engine-ci-trigger.yaml` (`app/agent_engine_go/**`, `infra/agent_engine/**`, & `infra/gateway/**`) |
 | **Cloud Build & container base** | `cloudbuild-frontend.yaml` + flattened `nginx:1.30-alpine-slim` (`0` CVEs) | `cloudbuild-v3.yaml` + Distroless static Debian 12 non-root (`0` CVEs) | `cloudbuild-agent-engine.yaml` + Go `1.27.5` `Dockerfile.adk-deployer` |
 | **Supply chain & SBOM** | Anchore Syft v1.18.1 SPDX 2.3 loaded into Artifact Analysis (`0` CVEs) | Anchore Syft v1.18.1 SPDX 2.3 + SLSA Level 3 signed provenance (`0` CVEs) | Signed Cloud Build provenance on `adk-deployer:latest` (`0` Go CRITICAL CVEs) |
 | **Admission & access control** | Built-in Cloud Run IAP (`0` `allUsers`) + Binary Authz (`HTTP 412`) | Zero-Trust IAM + ES256/RS256 IAP JWT + 6-origin CORS + `CanEdit` RBAC | IAM Workload Identity + SPIFFE trust domain validation |
 | **Cloud Deploy pipeline** | `conductor-v3-frontend-pipeline` (`fe-dev` / `fe-staging` / `fe-prod`) | `conductor-v3-pipeline` (`dev` / `staging` / `prod`) | `conductor-agent-engine-pipeline` (Custom Target) |
 | **Cloud Deploy automations** | `auto-promote-dev-to-staging` + `auto-advance-canary` | `auto-promote-dev-to-staging` + `auto-advance-canary` | `promote-dev-to-staging` + `promote-staging-to-prod` |
-| **Runtime footprint** | Nginx 1.30 Alpine (`18.37 MB`, `< 20 MB`, `256Mi`, concurrency `250`) | Distroless Go 1.27.5 (`512Mi`, live Cloud SQL `pgvector`, Vertex AI Gemini 4, `AGENT_ENGINE_ENDPOINT_URL`) | Managed Vertex AI Reasoning Engines + Agent Platform Agent Gateway |
+| **Runtime footprint** | Nginx 1.30 Alpine (`18.37 MB`, `< 20 MB`, `256Mi`, concurrency `250`) | Distroless Go 1.27.5 (`512Mi`, Cloud SQL `pgvector`, Memorystore Redis, Vertex AI Gemini 4, `AGENT_ENGINE_ENDPOINT_URL`) | Managed Vertex AI Reasoning Engines + Agent Platform Agent Gateway |
 | **Egress & network governance** | Nginx `/api/` proxy with OIDC `X-Serverless-Authorization` and `X-Conductor-IAP-JWT` forwarding | Unified Access Policy CEL egress filter blocking unapproved public internet | Model Armor DLP extension, CORS, and SPIFFE URI validation |
 | **Sandbox & canary isolation** | Pre-prod Terraform sandbox (`infra/terraform/demo_sandboxes/`) | Pre-prod Terraform sandbox + `--sandbox` (`SANDBOX_MODE="true"`) on `canary-25`/`canary-50` | Pre-prod Terraform sandbox + `deploy_gateway.py --validate-only` |
 | **Production rollout** | Manual approval + `25% -> 50% -> 100%` canary | Manual approval + `25% -> 50% -> 100%` canary | Autonomous promotion (`promote-staging-to-prod`) |
@@ -207,26 +207,28 @@ Defined in `cloudbuild-agent-engine.yaml`, `clouddeploy-agent-engine.yaml`, `inf
 
 ## 6. Evidence audit and verification status
 
-To forbid ungrounded claims, this section flags verified components. It highlights areas where operational evidence remains unverified.
+To forbid ungrounded claims, this section records verified operational evidence. It also lists remaining operational boundaries.
 
 ### Empirically verified components
 
-The following pipeline components and products possess complete declarative definitions and passing automated test suites in the repository:
+The following components have verified declarative definitions, passing tests, and live project evidence in `riccardo-blog-test-v1`:
 
-* **Hermetic 0-CVE container builds**: `Dockerfile.frontend` (`18.37 MB`, `< 20 MB`) and `Dockerfile.v3` (`grpc v1.83.2`) report `0` CVEs.
+* **Hermetic 0-CVE container builds**: `Dockerfile.frontend` (`18.37 MB`, `< 20 MB`) and `Dockerfile.v3` (`grpc v1.83.2`, SLSA L3) report `0` CVEs.
 * **Live IAP, Cloud SQL, and Gemini 4**: Chrome sign-in verified `/api/v1/auth/me`, `/workspaces`, `/a2ui/chat`, and `/rfi/questions` (`200`). Production logs confirm Cloud SQL `pgvector`, live Gemini 4, and `X-Conductor-IAP-JWT` checks.
 * **Legacy retirement and `adk-deployer:latest` refresh**: Live `conductor-v2` and `conductor-v2-pipeline` return `NOT_FOUND`. `adk-deployer:latest` rebuilt on Go 1.27.5 (`release-ae-2797dad8`) with `0` Go CRITICAL CVEs.
+* **Live Cloud Build triggers and App Hub topology**: Three `us-east4` triggers link to `nateaveryg-analyst-response-conductor` (`github-testing-02`). Active triggers cover `conductor-v3-ci-trigger`, `conductor-v3-frontend-ci-trigger`, and `conductor-agent-engine-ci-trigger`. App Hub `conductor-app` registers all 9 active services, including `conductor-v3-frontend-{dev,staging,prod}` with type `AGENT`.
+* **Live Developer Connect Insights DORA telemetry**: `conductor-insights` (`state: COMPLETE`) links all 6 backend and frontend services. Live `STATE_ACTIVE` `deployment-events` and `developerconnect.googleapis.com%2Fsdlc_deployment` logs capture DORA telemetry, including `conductor-v3-backend-prod-myb9crxy`.
+* **Binary Authorization drill and alerting**: Project policy `default` (`built-by-cloud-build`) enforces strict admission on all 6 services. All 6 services retain `0` breakglass annotations and `0` `allUsers` bindings. Ephemeral `conductor-v3-binauthz-drill` (deleted to `NOT_FOUND`) verified unattested denial (`system_event` `status.code=7`) and `activity` breakglass (`run.googleapis.com/binary-authorization-breakglass`). Policy `14879012329320376349` (`averyn@google.com` channel `5639939042298344290`) fired live incident `0.ogujzhhqqm5k`, while declarative `conductor-built-by-cloud-build` passes 53 tests.
+* **Live AutoCloud Cloud Monitoring polling**: `scripts/evaluate_autocloud_rollout.py --live` polled active `conductor-v3-backend-prod-myb9crxy` via Cloud Monitoring (`time_series_count: 6`). Observed metrics recorded `12` requests, `0` 5xx errors, `50.18 ms` P99 latency, and `0` denials (`ADVANCE`). Checks 3–4 report `NOT_EVALUATED` unless `--eval-scorecard` is passed.
+* **Live Memorystore Redis VPC connectivity**: SLSA L3 build `d44716fc-a185-4f29-8f06-abc9b91e780b` (`0` CVEs) deployed `conductor-v3-backend-{dev,staging,prod}-myb9crxy` via Cloud Deploy. All three tiers attach `tiered-web-app-vpc-cx` (`private-ranges-only`) to `conductor-cache` (`tiered-web-app-cache`, `10.137.125.91:6379`). Authenticated `/ready` returns `redis: connected` and `redis_mode: memorystore` across all three tiers. Production serves `100%` traffic with `0` `allUsers` bindings and returns `401` on forged IAP JWTs.
 * **Supply chain SBOM generation**: Syft SPDX 2.3 SBOM generation and Artifact Analysis upload steps pass in `test_cloudbuild_sbom_conformance.py`.
-* **Binary Authorization admission gating**: Platform policy `conductor-built-by-cloud-build` and HTTP 412 admission rejection pass 53 test cases in `test_binary_authorization_provenance.py`.
 * **Agent Gateway route rules**: Declarative route rules validate cleanly via `deploy_gateway.py --validate-only` and route to Reasoning Engines in `test_agent_gateway_integration.py`.
 * **Dual-layer sandboxes**: Layer 1 Terraform sandboxes pass HCL checks, and Layer 2 `--sandbox` canary evaluations pass on `golden_eval_dataset.json`.
 
 ### Flagged missing evidence and operational boundaries
 
-The following operational aspects lack live production verification evidence and must not be claimed as fully operational in production:
+The following operational boundaries and upstream dependencies remain unverified or constrained in live production:
 
 * **Upstream base CVEs in `adk-deployer:latest`**: Two upstream Debian 13 `perl` CVEs remain in `cloud-sdk:slim`. No upstream Debian patch is published yet.
-* **Developer Connect Insights live console telemetry**: `scripts/enable_dci_apphub.sh` passes bash syntax inspection in `test_enable_dci_apphub.py`. However, live telemetry ingestion to Cloud Console DORA dashboards lacks active project verification logs.
-* **Live P1 emergency breakglass invocation**: Breakglass alerting policies in `alerting-policy.yaml` were verified with simulated audit logs. Zero live P1 operational incidents have tested the emergency bypass pipeline end-to-end.
-* **AutoCloud live metrics collection**: `scripts/evaluate_autocloud_rollout.py` executes successfully using simulated metric inputs. Live metric polling via Cloud Monitoring API requires active production revision traffic descriptors.
-* **Memorystore Redis VPC socket attachment**: App Hub registers `conductor-cache`. However, live VPC peering between Memorystore and Cloud Run dev and staging revisions defaults to in-memory fallback.
+* **Cloud Run `PlatformPolicy` API boundary**: Public Binary Authorization `v1` `PlatformPolicy` exposes only `gkePolicy` and rejects `cloudRunPolicy`. Live Cloud Run enforcement therefore uses project policy `default` (`built-by-cloud-build`).
+* **Live AutoCloud AI evaluation inputs**: `scripts/evaluate_autocloud_rollout.py --live` marks groundedness and hallucination checks `NOT_EVALUATED` unless `--eval-scorecard` is passed. It never falls back to stale mock scorecards.

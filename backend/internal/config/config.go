@@ -1,6 +1,7 @@
 package config
 
 import (
+	"net"
 	"net/url"
 	"os"
 	"strconv"
@@ -98,6 +99,9 @@ func parseAllowedCORSOrigins(raw string) []string {
 type Config struct {
 	Port                   string
 	DatabaseURL            string
+	RedisAddr              string
+	RedisPassword          string
+	RedisKeyPrefix         string
 	VertexAIProject        string
 	VertexAILocation       string
 	VertexAIModel          string
@@ -144,6 +148,19 @@ func LoadConfig() *Config {
 		port = "8080"
 	}
 	dbURL := strings.TrimSpace(os.Getenv("DATABASE_URL"))
+	redisAddr := strings.TrimSpace(os.Getenv("REDIS_ADDR"))
+	if redisAddr == "" {
+		redisHost := strings.TrimSpace(os.Getenv("REDIS_HOST"))
+		if redisHost != "" {
+			redisPort := strings.TrimSpace(os.Getenv("REDIS_PORT"))
+			if redisPort == "" {
+				redisPort = "6379"
+			}
+			redisAddr = net.JoinHostPort(redisHost, redisPort)
+		}
+	}
+	redisPassword := strings.TrimSpace(os.Getenv("REDIS_PASSWORD"))
+	redisKeyPrefix := strings.TrimSpace(os.Getenv("REDIS_KEY_PREFIX"))
 	proj := strings.TrimSpace(os.Getenv("VERTEX_AI_PROJECT"))
 	loc := strings.TrimSpace(os.Getenv("VERTEX_AI_LOCATION"))
 	if loc == "" {
@@ -203,6 +220,9 @@ func LoadConfig() *Config {
 	return &Config{
 		Port:                   port,
 		DatabaseURL:            dbURL,
+		RedisAddr:              redisAddr,
+		RedisPassword:          redisPassword,
+		RedisKeyPrefix:         redisKeyPrefix,
 		VertexAIProject:        proj,
 		VertexAILocation:       loc,
 		VertexAIModel:          model,

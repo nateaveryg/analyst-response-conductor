@@ -363,7 +363,18 @@ func (r *Repository) UpdateWorkspace(ctx context.Context, id uuid.UUID, updates 
 	return updated, nil
 }
 
+// EvaluateCanEdit evaluates whether userEmail has edit rights on ws (as owner or co-editor).
+func (r *Repository) EvaluateCanEdit(ws *Workspace, userEmail string) bool {
+	if ws == nil {
+		return false
+	}
+	return r.evaluateCanEdit(ws, userEmail)
+}
+
 func (r *Repository) evaluateCanEdit(ws *Workspace, userEmail string) bool {
+	if ws == nil {
+		return false
+	}
 	emailClean := strings.TrimSpace(userEmail)
 	if emailClean == "" {
 		return false
