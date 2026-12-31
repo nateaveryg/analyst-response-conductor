@@ -2,8 +2,12 @@ package governance
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/google/rficonductorv2/backend/internal/db"
 )
 
 func TestModelArmorDLP(t *testing.T) {
@@ -185,7 +189,7 @@ func TestCryptographicProvenanceAndHMAC(t *testing.T) {
 
 	prov := engine.StampProvenance(
 		"resp-001",
-		"gemini-3.8-flash@2026-10",
+		"gemini-4-hydrogen",
 		"System Prompt: Universal Analyst Reasoning",
 		chunks,
 		0.985,
@@ -249,5 +253,108 @@ func TestDualCustodyWaiverLifecycle(t *testing.T) {
 	}
 	if w2.ManifestSHA256 == "" {
 		t.Errorf("expected manifest SHA-256 hash to be calculated")
+	}
+}
+
+func TestRepositoryBackedWaiverAndProvenanceRestartSurvival(t *testing.T) {
+	ctx := context.Background()
+	sharedRepo := db.NewRepository(&db.Database{Pool: nil})
+	secret := "gov-restart-secret-key"
+	if err := sharedRepo.EnsureDefaultSeeds(ctx, secret); err != nil {
+		t.Fatalf("EnsureDefaultSeeds failed: %v", err)
+	}
+
+	// Instance 1 creates and signs a waiver + stamps provenance with default Gemini 4 model
+	waiverSvc1 := NewWaiverServiceWithRepository(sharedRepo)
+	provEng1 := NewProvenanceEngineWithRepository(secret, sharedRepo)
+
+	created, err := waiverSvc1.CreateWaiverContext(ctx, DeficitAttestationWaiver{
+		WorkspaceID:        db.DefaultWorkspaceIDStr,
+		FeatureName:        "Gemini 4 Agentic Code Audit",
+		CurrentStatus:      "PUBLIC_PREVIEW",
+		TargetGADate:       "2026-10-15",
+		FallbackMitigation: "Stage 2 roadmap module",
+	})
+	if err != nil || created == nil {
+		t.Fatalf("CreateWaiverContext failed: %v", err)
+	}
+	if _, err := waiverSvc1.SignWaiverContext(ctx, created.WaiverID, "gm@google.com", "PRODUCT_GM"); err != nil {
+		t.Fatalf("SignWaiverContext(GM) failed: %v", err)
+	}
+	approved, err := waiverSvc1.SignWaiverContext(ctx, created.WaiverID, "legal@google.com", "LEGAL_COUNSEL")
+	if err != nil || !approved.IsApproved {
+		t.Fatalf("expected dual-custody approval, got approved=%+v err=%v", approved, err)
+	}
+
+	stamped, err := provEng1.StampProvenanceContext(
+		ctx,
+		created.WaiverID,
+		"", // Blank model must default to DefaultProvenanceModel ("gemini-4-hydrogen")
+		"System Prompt: Governance Restart Test",
+		[]GroundingChunk{{SourceRfiTitle: "2026 Security Specs", RowIndex: 2, CosineSimilarity: 0.99, Excerpt: "Verified"}},
+		0.99,
+		true,
+	)
+	if err != nil {
+		t.Fatalf("StampProvenanceContext failed: %v", err)
+	}
+	if stamped.ModelVersion != "gemini-4-hydrogen" {
+		t.Errorf("expected default model 'gemini-4-hydrogen', got %q", stamped.ModelVersion)
+	}
+	if DefaultProvenanceModel != "gemini-4-hydrogen" {
+		t.Errorf("expected DefaultProvenanceModel constant 'gemini-4-hydrogen', got %q", DefaultProvenanceModel)
+	}
+	if stamped.GeneratedAt.Location() != time.UTC || stamped.GeneratedAt.Nanosecond() != 0 {
+		t.Errorf("GeneratedAt must be truncated to UTC seconds for deterministic HMAC, got %v", stamped.GeneratedAt)
+	}
+
+	// Instance 2 simulates container restart over the same backing repository
+	waiverSvc2 := NewWaiverServiceWithRepository(sharedRepo)
+	provEng2 := NewProvenanceEngineWithRepository(secret, sharedRepo)
+
+	reloadedWaiver, err := waiverSvc2.GetWaiverContext(ctx, created.WaiverID)
+	if err != nil || reloadedWaiver == nil || !reloadedWaiver.IsApproved || reloadedWaiver.ManifestSHA256 != approved.ManifestSHA256 {
+		t.Fatalf("reloaded waiver mismatch after restart: %+v err=%v", reloadedWaiver, err)
+	}
+
+	reloadedProv, err := provEng2.GetProvenanceContext(ctx, stamped.ProvenanceID)
+	if err != nil || reloadedProv == nil {
+		t.Fatalf("GetProvenanceContext after restart failed: %v", err)
+	}
+	if !provEng2.VerifySignature(reloadedProv) {
+		t.Errorf("HMAC VerifySignature failed after simulated restart")
+	}
+
+	// Seeded default provenance record must also verify cleanly with gemini-4-hydrogen
+	defaultProv, err := provEng2.GetProvenanceContext(ctx, db.DefaultWaiverID)
+	if err != nil || defaultProv == nil {
+		t.Fatalf("GetProvenanceContext(default) failed: %v", err)
+	}
+	if defaultProv.ModelVersion != "gemini-4-hydrogen" || !provEng2.VerifySignature(defaultProv) {
+		t.Errorf("seeded provenance invalid: model=%q sigValid=%v", defaultProv.ModelVersion, provEng2.VerifySignature(defaultProv))
+	}
+}
+
+func TestProvenanceEngine_ReadOnlyUnknownIDReturnsErrNotFoundWithoutWriting(t *testing.T) {
+	ctx := context.Background()
+	repo := db.NewRepository(&db.Database{Pool: nil})
+	engine := NewProvenanceEngineWithRepository("readonly-secret", repo)
+
+	unknownID := "nonexistent-provenance-id-999"
+	rec, err := engine.GetProvenanceContext(ctx, unknownID)
+	if !errors.Is(err, ErrProvenanceNotFound) {
+		t.Fatalf("expected ErrProvenanceNotFound, got rec=%+v err=%v", rec, err)
+	}
+	if rec != nil {
+		t.Fatalf("expected nil record for unknown provenance ID, got %+v", rec)
+	}
+
+	// Verify read-only GET did NOT implicitly mint or persist a row in the repository.
+	stored, dbErr := repo.GetProvenance(ctx, unknownID)
+	if dbErr != nil {
+		t.Fatalf("unexpected repo.GetProvenance error: %v", dbErr)
+	}
+	if stored != nil {
+		t.Fatalf("GetProvenanceContext must not insert a record on unknown ID; found %+v", stored)
 	}
 }

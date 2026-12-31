@@ -13,7 +13,7 @@ func TestVertexAgentEngineClient_Query(t *testing.T) {
 	client := NewClient(ClientConfig{
 		ProjectID: "riccardo-blog-test-v1",
 		Location:  "us-central1",
-		ModelName: "gemini-3.8-flash",
+		ModelName: "gemini-4-hydrogen",
 	})
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -79,7 +79,7 @@ func TestVertexAgentEngineClient_Query(t *testing.T) {
 
 func TestVertexAgentEngineClient_StreamQuery(t *testing.T) {
 	client := NewClient(ClientConfig{
-		ModelName: "gemini-3.8-flash",
+		ModelName: "gemini-4-hydrogen",
 	})
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

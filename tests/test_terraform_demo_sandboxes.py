@@ -33,7 +33,8 @@ def test_terraform_resource_declarations(terraform_dir: Path) -> None:
     # 2. Verify Cloud Run concurrency demo service
     assert "resource \"google_cloud_run_v2_service\" \"conductor_demo_service\"" in main_tf
     assert "max_instance_request_concurrency = 80" in main_tf
-    assert "gemini-3.8-flash" in main_tf
+    assert "gemini-4-hydrogen" in main_tf
+    assert "gemini-3.8-flash" not in main_tf
 
     # 3. Verify GKE Autopilot multi-cluster mesh
     assert "resource \"google_container_cluster\" \"autopilot_mesh_demo\"" in main_tf

@@ -1,19 +1,26 @@
 package governance
 
-import "time"
+import (
+	"time"
+
+	"github.com/google/rficonductorv2/backend/internal/db"
+)
+
+// DefaultProvenanceModel is the canonical Gemini 4 workhorse model recorded in provenance tokens.
+const DefaultProvenanceModel = db.DefaultProvenanceModel
 
 type DeficitAttestationWaiver struct {
-	WaiverID              string    `json:"waiver_id"`
-	WorkspaceID           string    `json:"workspace_id"`
-	FeatureName           string    `json:"feature_name"`
-	CurrentStatus         string    `json:"current_status"` // "PUBLIC_PREVIEW", "EARLY_GA", "ROADMAP"
-	TargetGADate          string    `json:"target_ga_date"`
-	FallbackMitigation    string    `json:"fallback_mitigation"`
-	ProductGMApprover     string    `json:"product_gm_approver"`
-	LegalCounselApprover  string    `json:"legal_counsel_approver"`
-	ApprovedAtTimestamp   time.Time `json:"approved_at_timestamp"`
-	IsApproved            bool      `json:"is_approved"`
-	ManifestSHA256        string    `json:"manifest_sha256"`
+	WaiverID             string    `json:"waiver_id"`
+	WorkspaceID          string    `json:"workspace_id"`
+	FeatureName          string    `json:"feature_name"`
+	CurrentStatus        string    `json:"current_status"` // "PUBLIC_PREVIEW", "EARLY_GA", "ROADMAP"
+	TargetGADate         string    `json:"target_ga_date"`
+	FallbackMitigation   string    `json:"fallback_mitigation"`
+	ProductGMApprover    string    `json:"product_gm_approver"`
+	LegalCounselApprover string    `json:"legal_counsel_approver"`
+	ApprovedAtTimestamp  time.Time `json:"approved_at_timestamp"`
+	IsApproved           bool      `json:"is_approved"`
+	ManifestSHA256       string    `json:"manifest_sha256"`
 }
 
 type GroundingChunk struct {
@@ -27,7 +34,7 @@ type GroundingChunk struct {
 type CryptographicProvenance struct {
 	ProvenanceID             string           `json:"provenance_id"`
 	ResponseID               string           `json:"response_id"`
-	ModelVersion             string           `json:"model_version"` // e.g. "gemini-3.8-flash@2026-10"
+	ModelVersion             string           `json:"model_version"` // e.g. "gemini-4-hydrogen"
 	SystemPromptSHA256       string           `json:"system_prompt_sha256"`
 	SourceChunks             []GroundingChunk `json:"source_chunks"`
 	GroundingConfidenceScore float64          `json:"grounding_confidence_score"`

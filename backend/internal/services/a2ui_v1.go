@@ -3,6 +3,7 @@ package services
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"regexp"
 	"strings"
 )
@@ -14,57 +15,322 @@ const (
 
 // ModelRoute mirrors app/core/model_router.py so Go and Python expose one unified routing contract.
 type ModelRoute struct {
-	Role           string `json:"role"`
-	Phase          int    `json:"phase"`
-	DisplayName    string `json:"display_name"`
-	ModelID        string `json:"model_id"`
-	Tier           string `json:"tier"`
-	ThinkingLevel  string `json:"thinking_level,omitempty"`
-	Lifecycle      string `json:"lifecycle"`
-	LifecyclePolicy string `json:"lifecycle_policy"`
+	Role               string `json:"role"`
+	Phase              int    `json:"phase"`
+	DisplayName        string `json:"display_name"`
+	ModelID            string `json:"model_id"`
+	Tier               string `json:"tier"`
+	ThinkingLevel      string `json:"thinking_level,omitempty"`
+	Lifecycle          string `json:"lifecycle"`
+	LifecyclePolicy    string `json:"lifecycle_policy"`
+	Escalated          bool   `json:"escalated,omitempty"`
+	EscalationModelID  string `json:"escalation_model_id,omitempty"`
+	EscalationThinking string `json:"escalation_thinking_level,omitempty"`
 }
 
-// GetModelRoutingMatrix returns the active Gemini 4 per-agent routing matrix.
-func GetModelRoutingMatrix(policy string) map[string]interface{} {
-	norm := strings.ToLower(strings.TrimSpace(policy))
-	longGA := norm == "long_ga_only" || norm == "long_ga" || norm == "regulated"
-	effectivePolicy := "standard"
-	if longGA {
-		effectivePolicy = "long_ga_only"
+type modelRouteSpec struct {
+	role                    string
+	phase                   int
+	displayName             string
+	standardModel           string
+	longGAModel             string
+	tier                    string
+	thinkingLevel           string
+	lifecycle               string
+	escalationModel         string
+	escalationLongGAModel   string
+	escalationThinkingLevel string
+}
+
+var canonicalModelRoleOrder = []string{
+	"rfi_document_parser",
+	"criteria_extraction",
+	"portfolio_mapping",
+	"governance_go_no_go",
+	"sme_routing",
+	"narrative_strategy",
+	"charter_synthesis",
+	"timeline_workback",
+	"workbook_classifier",
+	"vector_retrieval",
+	"grounded_synthesis",
+	"compliance_audit",
+	"demo_script_architect",
+	"executive_review",
+	"orchestrator_chat",
+}
+
+var canonicalModelRoutes = map[string]modelRouteSpec{
+	"rfi_document_parser": {
+		role:          "rfi_document_parser",
+		phase:         1,
+		displayName:   "RFI Document Parser Sub-Agent",
+		standardModel: "gemini-4-hydrogen",
+		longGAModel:   "gemini-3.5-flash-lite",
+		tier:          "workhorse",
+		thinkingLevel: "LOW",
+		lifecycle:     "short_ga",
+	},
+	"criteria_extraction": {
+		role:          "criteria_extraction",
+		phase:         1,
+		displayName:   "Criteria Extraction Sub-Agent",
+		standardModel: "gemini-4-neon",
+		longGAModel:   "gemini-4-argon",
+		tier:          "frontier_pro",
+		thinkingLevel: "HIGH",
+		lifecycle:     "short_ga",
+	},
+	"portfolio_mapping": {
+		role:          "portfolio_mapping",
+		phase:         1,
+		displayName:   "Portfolio Mapping Sub-Agent",
+		standardModel: "gemini-4-neon",
+		longGAModel:   "gemini-4-argon",
+		tier:          "frontier_pro",
+		thinkingLevel: "MEDIUM",
+		lifecycle:     "short_ga",
+	},
+	"governance_go_no_go": {
+		role:          "governance_go_no_go",
+		phase:         1,
+		displayName:   "Governance Go/No-Go Sub-Agent",
+		standardModel: "gemini-4-neon",
+		longGAModel:   "gemini-4-argon",
+		tier:          "frontier_pro",
+		thinkingLevel: "HIGH",
+		lifecycle:     "short_ga",
+	},
+	"sme_routing": {
+		role:                  "sme_routing",
+		phase:                 2,
+		displayName:           "SME Routing Engine",
+		standardModel:         "gemini-3.5-flash-lite",
+		longGAModel:           "gemini-3.5-flash-lite",
+		tier:                  "fast",
+		thinkingLevel:         "MINIMAL",
+		lifecycle:             "long_ga",
+		escalationModel:       "gemini-decision-1",
+		escalationLongGAModel: "gemini-3.5-flash-lite",
+	},
+	"narrative_strategy": {
+		role:          "narrative_strategy",
+		phase:         2,
+		displayName:   "AR Narrative Strategy Sub-Agent",
+		standardModel: "gemini-4-neon",
+		longGAModel:   "gemini-4-argon",
+		tier:          "frontier_pro",
+		thinkingLevel: "HIGH",
+		lifecycle:     "short_ga",
+	},
+	"charter_synthesis": {
+		role:          "charter_synthesis",
+		phase:         3,
+		displayName:   "Kickoff Charter Synthesis Sub-Agent",
+		standardModel: "gemini-4-hydrogen",
+		longGAModel:   "gemini-3.5-flash-lite",
+		tier:          "workhorse",
+		thinkingLevel: "MEDIUM",
+		lifecycle:     "short_ga",
+	},
+	"timeline_workback": {
+		role:                    "timeline_workback",
+		phase:                   3,
+		displayName:             "Timeline Workback Engine",
+		standardModel:           "deterministic",
+		longGAModel:             "deterministic",
+		tier:                    "deterministic",
+		thinkingLevel:           "",
+		lifecycle:               "deterministic",
+		escalationModel:         "gemini-3.5-flash-lite",
+		escalationLongGAModel:   "gemini-3.5-flash-lite",
+		escalationThinkingLevel: "MINIMAL",
+	},
+	"workbook_classifier": {
+		role:          "workbook_classifier",
+		phase:         4,
+		displayName:   "Multi-Tab Workbook Classifier",
+		standardModel: "gemini-3.5-flash-lite",
+		longGAModel:   "gemini-3.5-flash-lite",
+		tier:          "fast",
+		thinkingLevel: "MINIMAL",
+		lifecycle:     "long_ga",
+	},
+	"vector_retrieval": {
+		role:          "vector_retrieval",
+		phase:         4,
+		displayName:   "Vector Retrieval Sub-Agent",
+		standardModel: "gemini-embedding-2",
+		longGAModel:   "gemini-embedding-2",
+		tier:          "embedding",
+		thinkingLevel: "",
+		lifecycle:     "long_ga",
+	},
+	"grounded_synthesis": {
+		role:                    "grounded_synthesis",
+		phase:                   4,
+		displayName:             "Grounded Synthesis Sub-Agent",
+		standardModel:           "gemini-4-hydrogen",
+		longGAModel:             "gemini-3.5-flash-lite",
+		tier:                    "workhorse",
+		thinkingLevel:           "MEDIUM",
+		lifecycle:               "short_ga",
+		escalationModel:         "gemini-4-neon",
+		escalationLongGAModel:   "gemini-4-argon",
+		escalationThinkingLevel: "HIGH",
+	},
+	"compliance_audit": {
+		role:                    "compliance_audit",
+		phase:                   4,
+		displayName:             "Compliance Audit Sub-Agent",
+		standardModel:           "gemini-decision-1",
+		longGAModel:             "gemini-3.5-flash-lite",
+		tier:                    "decisions",
+		thinkingLevel:           "",
+		lifecycle:               "preview",
+		escalationModel:         "gemini-4-neon",
+		escalationLongGAModel:   "gemini-4-argon",
+		escalationThinkingLevel: "HIGH",
+	},
+	"demo_script_architect": {
+		role:          "demo_script_architect",
+		phase:         5,
+		displayName:   "AI Demo Script Architect Sub-Agent",
+		standardModel: "gemini-4-neon",
+		longGAModel:   "gemini-4-argon",
+		tier:          "frontier_pro",
+		thinkingLevel: "HIGH",
+		lifecycle:     "short_ga",
+	},
+	"executive_review": {
+		role:          "executive_review",
+		phase:         6,
+		displayName:   "VP/GM Executive Governance Sub-Agent",
+		standardModel: "gemini-4-carbon",
+		longGAModel:   "gemini-4-argon",
+		tier:          "peak_audit",
+		thinkingLevel: "HIGH",
+		lifecycle:     "short_ga",
+	},
+	"orchestrator_chat": {
+		role:          "orchestrator_chat",
+		phase:         7,
+		displayName:   "Conductor Conversational Orchestrator",
+		standardModel: "gemini-4-hydrogen",
+		longGAModel:   "gemini-3.5-flash-lite",
+		tier:          "workhorse",
+		thinkingLevel: "LOW",
+		lifecycle:     "short_ga",
+	},
+}
+
+// NormalizeLifecyclePolicy maps explicit overrides or MODEL_LIFECYCLE_POLICY to "standard" or "long_ga_only".
+func NormalizeLifecyclePolicy(policy string) string {
+	raw := strings.TrimSpace(policy)
+	if raw == "" {
+		raw = strings.TrimSpace(os.Getenv("MODEL_LIFECYCLE_POLICY"))
+	}
+	switch strings.ToLower(raw) {
+	case "long_ga_only", "long_ga", "regulated":
+		return "long_ga_only"
+	default:
+		return "standard"
+	}
+}
+
+// ResolveModelRoute resolves the concrete Gemini 4 model, thinking level, lifecycle posture,
+// and escalation target for one of the 15 canonical sub-agent roles, honoring
+// MODEL_LIFECYCLE_POLICY and MODEL_OVERRIDE_<ROLE_UPPER>.
+func ResolveModelRoute(role string, policy string, escalate bool) ModelRoute {
+	normRole := strings.ToLower(strings.TrimSpace(role))
+	spec, ok := canonicalModelRoutes[normRole]
+	if !ok {
+		spec = canonicalModelRoutes["orchestrator_chat"]
 	}
 
-	pick := func(std, lga string) string {
+	effectivePolicy := NormalizeLifecyclePolicy(policy)
+	longGA := effectivePolicy == "long_ga_only"
+
+	envKey := "MODEL_OVERRIDE_" + strings.ToUpper(spec.role)
+	envOverride := strings.TrimSpace(os.Getenv(envKey))
+
+	chosenModel := spec.standardModel
+	chosenThinking := spec.thinkingLevel
+	chosenLifecycle := spec.lifecycle
+	chosenTier := spec.tier
+	escalated := false
+
+	escalationTarget := spec.escalationModel
+	if longGA && spec.escalationLongGAModel != "" {
+		escalationTarget = spec.escalationLongGAModel
+	}
+
+	switch {
+	case envOverride != "":
+		chosenModel = envOverride
+		chosenLifecycle = "override"
+		if escalate && spec.escalationThinkingLevel != "" {
+			chosenThinking = spec.escalationThinkingLevel
+			escalated = true
+		}
+	case escalate && spec.escalationModel != "":
+		escalated = true
 		if longGA {
-			return lga
+			chosenModel = spec.escalationLongGAModel
+			if chosenModel == "" {
+				chosenModel = spec.longGAModel
+			}
+			chosenLifecycle = "long_ga"
+		} else {
+			chosenModel = spec.escalationModel
+			if strings.HasPrefix(chosenModel, "gemini-4-") {
+				chosenLifecycle = "short_ga"
+			} else if chosenModel == "gemini-3.5-flash-lite" {
+				chosenLifecycle = "long_ga"
+			} else {
+				chosenLifecycle = "preview"
+			}
 		}
-		return std
-	}
-	lc := func(std string) string {
-		if longGA && std != "deterministic" {
-			return "long_ga"
+		if spec.escalationThinkingLevel != "" {
+			chosenThinking = spec.escalationThinkingLevel
 		}
-		return std
+		if chosenModel == "gemini-4-neon" || chosenModel == "gemini-4-argon" {
+			chosenTier = "frontier_pro"
+		}
+	case longGA:
+		chosenModel = spec.longGAModel
+		if chosenModel == "deterministic" {
+			chosenLifecycle = "deterministic"
+		} else {
+			chosenLifecycle = "long_ga"
+		}
 	}
 
-	routes := []ModelRoute{
-		{Role: "rfi_document_parser", Phase: 1, DisplayName: "RFI Document Parser Sub-Agent", ModelID: pick("gemini-4-hydrogen", "gemini-3.5-flash-lite"), Tier: "workhorse", ThinkingLevel: "LOW", Lifecycle: lc("short_ga"), LifecyclePolicy: effectivePolicy},
-		{Role: "criteria_extraction", Phase: 1, DisplayName: "Criteria Extraction Sub-Agent", ModelID: pick("gemini-4-neon", "gemini-4-argon"), Tier: "frontier_pro", ThinkingLevel: "HIGH", Lifecycle: lc("short_ga"), LifecyclePolicy: effectivePolicy},
-		{Role: "portfolio_mapping", Phase: 1, DisplayName: "Portfolio Mapping Sub-Agent", ModelID: pick("gemini-4-neon", "gemini-4-argon"), Tier: "frontier_pro", ThinkingLevel: "MEDIUM", Lifecycle: lc("short_ga"), LifecyclePolicy: effectivePolicy},
-		{Role: "governance_go_no_go", Phase: 1, DisplayName: "Governance Go/No-Go Sub-Agent", ModelID: pick("gemini-4-neon", "gemini-4-argon"), Tier: "frontier_pro", ThinkingLevel: "HIGH", Lifecycle: lc("short_ga"), LifecyclePolicy: effectivePolicy},
-		{Role: "sme_routing", Phase: 2, DisplayName: "SME Routing Engine", ModelID: "gemini-3.5-flash-lite", Tier: "fast", ThinkingLevel: "MINIMAL", Lifecycle: "long_ga", LifecyclePolicy: effectivePolicy},
-		{Role: "narrative_strategy", Phase: 2, DisplayName: "AR Narrative Strategy Sub-Agent", ModelID: pick("gemini-4-neon", "gemini-4-argon"), Tier: "frontier_pro", ThinkingLevel: "HIGH", Lifecycle: lc("short_ga"), LifecyclePolicy: effectivePolicy},
-		{Role: "charter_synthesis", Phase: 3, DisplayName: "Kickoff Charter Synthesis Sub-Agent", ModelID: pick("gemini-4-hydrogen", "gemini-3.5-flash-lite"), Tier: "workhorse", ThinkingLevel: "MEDIUM", Lifecycle: lc("short_ga"), LifecyclePolicy: effectivePolicy},
-		{Role: "timeline_workback", Phase: 3, DisplayName: "Timeline Workback Engine", ModelID: "deterministic", Tier: "deterministic", Lifecycle: "deterministic", LifecyclePolicy: effectivePolicy},
-		{Role: "workbook_classifier", Phase: 4, DisplayName: "Multi-Tab Workbook Classifier", ModelID: "gemini-3.5-flash-lite", Tier: "fast", ThinkingLevel: "MINIMAL", Lifecycle: "long_ga", LifecyclePolicy: effectivePolicy},
-		{Role: "vector_retrieval", Phase: 4, DisplayName: "Vector Retrieval Sub-Agent", ModelID: "gemini-embedding-2", Tier: "embedding", Lifecycle: "long_ga", LifecyclePolicy: effectivePolicy},
-		{Role: "grounded_synthesis", Phase: 4, DisplayName: "Grounded Synthesis Sub-Agent", ModelID: pick("gemini-4-hydrogen", "gemini-3.5-flash-lite"), Tier: "workhorse", ThinkingLevel: "MEDIUM", Lifecycle: lc("short_ga"), LifecyclePolicy: effectivePolicy},
-		{Role: "compliance_audit", Phase: 4, DisplayName: "Compliance Audit Sub-Agent", ModelID: pick("gemini-decision-1", "gemini-3.5-flash-lite"), Tier: "decisions", Lifecycle: lc("preview"), LifecyclePolicy: effectivePolicy},
-		{Role: "demo_script_architect", Phase: 5, DisplayName: "AI Demo Script Architect Sub-Agent", ModelID: pick("gemini-4-neon", "gemini-4-argon"), Tier: "frontier_pro", ThinkingLevel: "HIGH", Lifecycle: lc("short_ga"), LifecyclePolicy: effectivePolicy},
-		{Role: "executive_review", Phase: 6, DisplayName: "VP/GM Executive Governance Sub-Agent", ModelID: pick("gemini-4-carbon", "gemini-4-argon"), Tier: "peak_audit", ThinkingLevel: "HIGH", Lifecycle: lc("short_ga"), LifecyclePolicy: effectivePolicy},
-		{Role: "orchestrator_chat", Phase: 7, DisplayName: "Conductor Conversational Orchestrator", ModelID: pick("gemini-4-hydrogen", "gemini-3.5-flash-lite"), Tier: "workhorse", ThinkingLevel: "LOW", Lifecycle: lc("short_ga"), LifecyclePolicy: effectivePolicy},
+	return ModelRoute{
+		Role:               spec.role,
+		Phase:              spec.phase,
+		DisplayName:        spec.displayName,
+		ModelID:            chosenModel,
+		Tier:               chosenTier,
+		ThinkingLevel:      chosenThinking,
+		Lifecycle:          chosenLifecycle,
+		LifecyclePolicy:    effectivePolicy,
+		Escalated:          escalated,
+		EscalationModelID:  escalationTarget,
+		EscalationThinking: spec.escalationThinkingLevel,
+	}
+}
+
+// GetModelRoutingMatrix returns the active Gemini 4 per-agent routing matrix across all 15 roles.
+func GetModelRoutingMatrix(policy string) map[string]interface{} {
+	effectivePolicy := NormalizeLifecyclePolicy(policy)
+
+	routes := make([]ModelRoute, 0, len(canonicalModelRoleOrder))
+	for _, role := range canonicalModelRoleOrder {
+		routes = append(routes, ResolveModelRoute(role, effectivePolicy, false))
 	}
 
-	phases := make(map[string]interface{})
+	phases := make(map[string]interface{}, 7)
 	for p := 1; p <= 7; p++ {
 		phases[fmt.Sprintf("%d", p)] = GetPhaseModelSummary(p, effectivePolicy)
 	}
@@ -79,48 +345,33 @@ func GetModelRoutingMatrix(policy string) map[string]interface{} {
 
 // GetPhaseModelSummary returns the primary routed Gemini 4 model for a lifecycle phase.
 func GetPhaseModelSummary(phase int, policy string) map[string]interface{} {
-	norm := strings.ToLower(strings.TrimSpace(policy))
-	longGA := norm == "long_ga_only" || norm == "long_ga" || norm == "regulated"
-	effectivePolicy := "standard"
-	if longGA {
-		effectivePolicy = "long_ga_only"
-	}
+	effectivePolicy := NormalizeLifecyclePolicy(policy)
 
-	pick := func(std, lga string) string {
-		if longGA {
-			return lga
-		}
-		return std
-	}
-
-	primaryModel := pick("gemini-4-neon", "gemini-4-argon")
-	primaryTier := "frontier_pro"
-	thinking := "HIGH"
+	headlineRole := "criteria_extraction"
 	switch phase {
+	case 1:
+		headlineRole = "criteria_extraction"
+	case 2:
+		headlineRole = "narrative_strategy"
 	case 3:
-		primaryModel = pick("gemini-4-hydrogen", "gemini-3.5-flash-lite")
-		primaryTier = "workhorse"
-		thinking = "MEDIUM"
+		headlineRole = "charter_synthesis"
 	case 4:
-		primaryModel = pick("gemini-4-hydrogen", "gemini-3.5-flash-lite")
-		primaryTier = "workhorse"
-		thinking = "MEDIUM"
+		headlineRole = "grounded_synthesis"
+	case 5:
+		headlineRole = "demo_script_architect"
 	case 6:
-		primaryModel = pick("gemini-4-carbon", "gemini-4-argon")
-		primaryTier = "peak_audit"
-		thinking = "HIGH"
+		headlineRole = "executive_review"
 	case 7:
-		primaryModel = pick("gemini-4-hydrogen", "gemini-3.5-flash-lite")
-		primaryTier = "workhorse"
-		thinking = "LOW"
+		headlineRole = "orchestrator_chat"
 	}
 
+	route := ResolveModelRoute(headlineRole, effectivePolicy, false)
 	return map[string]interface{}{
 		"phase":                  phase,
 		"lifecycle_policy":       effectivePolicy,
-		"primary_model":          primaryModel,
-		"primary_tier":           primaryTier,
-		"primary_thinking_level": thinking,
+		"primary_model":          route.ModelID,
+		"primary_tier":           route.Tier,
+		"primary_thinking_level": route.ThinkingLevel,
 	}
 }
 

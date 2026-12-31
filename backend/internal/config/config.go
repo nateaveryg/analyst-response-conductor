@@ -102,6 +102,7 @@ type Config struct {
 	VertexAILocation       string
 	VertexAIModel          string
 	ModelLifecyclePolicy   string
+	GenAIMockMode          *bool
 	UnifiedBackendURL      string
 	AgentEngineEndpointURL string
 	SecuritySecretKey      string
@@ -121,18 +122,34 @@ type Config struct {
 	VerificationMarker     string
 }
 
+// ParseGenAIMockMode parses GENAI_MOCK_MODE into an explicit boolean override.
+// True values ("1", "true", "yes") return &true, false values ("0", "false", "no")
+// return &false, and unset or unrecognized values return nil.
+func ParseGenAIMockMode(raw string) *bool {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "1", "true", "yes":
+		v := true
+		return &v
+	case "0", "false", "no":
+		v := false
+		return &v
+	default:
+		return nil
+	}
+}
+
 func LoadConfig() *Config {
-	port := os.Getenv("PORT")
+	port := strings.TrimSpace(os.Getenv("PORT"))
 	if port == "" {
 		port = "8080"
 	}
-	dbURL := os.Getenv("DATABASE_URL")
-	proj := os.Getenv("VERTEX_AI_PROJECT")
-	loc := os.Getenv("VERTEX_AI_LOCATION")
+	dbURL := strings.TrimSpace(os.Getenv("DATABASE_URL"))
+	proj := strings.TrimSpace(os.Getenv("VERTEX_AI_PROJECT"))
+	loc := strings.TrimSpace(os.Getenv("VERTEX_AI_LOCATION"))
 	if loc == "" {
 		loc = "us-central1"
 	}
-	model := os.Getenv("VERTEX_AI_MODEL")
+	model := strings.TrimSpace(os.Getenv("VERTEX_AI_MODEL"))
 	if model == "" {
 		model = "gemini-4-hydrogen"
 	}
@@ -140,6 +157,7 @@ func LoadConfig() *Config {
 	if lifecyclePolicy == "" {
 		lifecyclePolicy = "standard"
 	}
+	genAIMockMode := ParseGenAIMockMode(os.Getenv("GENAI_MOCK_MODE"))
 	unifiedBackendURL := strings.TrimSpace(os.Getenv("UNIFIED_BACKEND_URL"))
 	agentEngineEndpointURL := strings.TrimSpace(os.Getenv("AGENT_ENGINE_ENDPOINT_URL"))
 	secKey := os.Getenv("SECURITY_SECRET_KEY")
@@ -147,7 +165,7 @@ func LoadConfig() *Config {
 		secKey = "dev-secret-key-conductor-ara-2026"
 	}
 	defaultEmail := strings.TrimSpace(os.Getenv("DEFAULT_ENTERPRISE_USER_EMAIL"))
-	env := os.Getenv("ENVIRONMENT")
+	env := strings.TrimSpace(os.Getenv("ENVIRONMENT"))
 	if env == "" {
 		env = "production"
 	}
@@ -189,6 +207,7 @@ func LoadConfig() *Config {
 		VertexAILocation:       loc,
 		VertexAIModel:          model,
 		ModelLifecyclePolicy:   lifecyclePolicy,
+		GenAIMockMode:          genAIMockMode,
 		UnifiedBackendURL:      unifiedBackendURL,
 		AgentEngineEndpointURL: agentEngineEndpointURL,
 		SecuritySecretKey:      secKey,

@@ -8,12 +8,14 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/google/rficonductorv2/backend/internal/api"
 	"github.com/google/rficonductorv2/backend/internal/config"
 	"github.com/google/rficonductorv2/backend/internal/db"
+	internalgenai "github.com/google/rficonductorv2/backend/internal/genai"
 	"github.com/google/rficonductorv2/backend/internal/observability"
 )
 
@@ -38,18 +40,72 @@ func main() {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
+	isTestEnv := strings.HasPrefix(strings.ToLower(strings.TrimSpace(cfg.Environment)), "test")
+
 	database, err := db.NewDatabase(ctx, cfg.DatabaseURL, cfg.PoolMaxConns)
 	if err != nil {
 		slog.Error("Database initialization error", "error", err)
+		if strings.TrimSpace(cfg.DatabaseURL) != "" && !isTestEnv {
+			os.Exit(1)
+		}
+		database = &db.Database{Pool: nil}
 	}
 	defer database.Close()
 
 	repository := db.NewRepository(database)
 
+	if database.Querier() != nil {
+		bootCtx, bootCancel := context.WithTimeout(ctx, 30*time.Second)
+		if err := database.EnsureSchema(bootCtx); err != nil {
+			bootCancel()
+			slog.Error("Database schema migration failed", "error", err)
+			if !isTestEnv {
+				os.Exit(1)
+			}
+		} else if err := repository.EnsureDefaultSeeds(bootCtx, cfg.SecuritySecretKey); err != nil {
+			bootCancel()
+			slog.Error("Database default seed initialization failed", "error", err)
+			if !isTestEnv {
+				os.Exit(1)
+			}
+		} else {
+			bootCancel()
+			slog.Info("Cloud SQL schema and default seeds verified")
+		}
+	} else {
+		_ = repository.EnsureDefaultSeeds(ctx, cfg.SecuritySecretKey)
+	}
+
+	var genaiClient internalgenai.Client
+	if internalgenai.ShouldUseLiveVertexWithOverride(cfg.Environment, cfg.VertexAIProject, cfg.GenAIMockMode) {
+		genaiCtx, genaiCancel := context.WithTimeout(ctx, 10*time.Second)
+		client, genaiErr := internalgenai.NewVertexClient(genaiCtx, cfg.VertexAIProject, cfg.VertexAILocation)
+		genaiCancel()
+		if genaiErr != nil {
+			slog.Warn("Vertex AI Gemini 4 client initialization failed; services will use deterministic fallbacks",
+				"project", cfg.VertexAIProject,
+				"location", cfg.VertexAILocation,
+				"error", genaiErr,
+			)
+		} else {
+			genaiClient = client
+			slog.Info("Initialized live Vertex AI Gemini 4 client",
+				"project", cfg.VertexAIProject,
+				"location", cfg.VertexAILocation,
+				"lifecycle_policy", cfg.ModelLifecyclePolicy,
+			)
+		}
+	} else {
+		slog.Info("Vertex AI Gemini 4 live client disabled",
+			"environment", cfg.Environment,
+		)
+	}
+
 	router := api.SetupRouter(&api.RouterDependencies{
-		Config:     cfg,
-		Database:   database,
-		Repository: repository,
+		Config:      cfg,
+		Database:    database,
+		Repository:  repository,
+		GenAIClient: genaiClient,
 	})
 
 	srv := &http.Server{

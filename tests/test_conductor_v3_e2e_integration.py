@@ -76,7 +76,7 @@ class TestConductorV3EndToEndIntegration(unittest.TestCase):
             env["IAP_AUDIENCE"] = TEST_IAP_AUDIENCE
             env["VERTEX_AI_PROJECT"] = "riccardo-blog-test-v1"
             env["VERTEX_AI_LOCATION"] = "us-central1"
-            env["VERTEX_AI_MODEL"] = "gemini-3.8-flash"
+            env["VERTEX_AI_MODEL"] = "gemini-4-hydrogen"
             env["SECURITY_SECRET_KEY"] = "conductor-v3-e2e-test-secret-key-32bytes!!"
 
             cls.server_process = subprocess.Popen(
@@ -155,6 +155,16 @@ class TestConductorV3EndToEndIntegration(unittest.TestCase):
         req_headers.update(self._with_iap_headers(path, headers=headers, auth=auth))
         body = json.dumps(payload).encode("utf-8")
         req = urllib.request.Request(f"{self.base_url}{path}", data=body, headers=req_headers, method="POST")
+        with urllib.request.urlopen(req) as resp:
+            data = resp.read().decode("utf-8")
+            return resp.status, json.loads(data) if data else {}
+
+    def _http_put(self, path, payload, headers=None, auth=True):
+        """Helper for HTTP PUT."""
+        req_headers = {"Content-Type": "application/json", "Accept": "application/json"}
+        req_headers.update(self._with_iap_headers(path, headers=headers, auth=auth))
+        body = json.dumps(payload).encode("utf-8")
+        req = urllib.request.Request(f"{self.base_url}{path}", data=body, headers=req_headers, method="PUT")
         with urllib.request.urlopen(req) as resp:
             data = resp.read().decode("utf-8")
             return resp.status, json.loads(data) if data else {}
@@ -389,20 +399,31 @@ class TestConductorV3EndToEndIntegration(unittest.TestCase):
 
         waiver_id = radar["waivers"][0]["waiver_id"]
 
-        # 2. Sign as Product GM
+        # 2. Sign as Product GM using a dedicated verified IAP JWT (spoofed approver_email must be ignored)
         status, signed_gm = self._http_post(
             f"/api/v1/governance/waivers/{waiver_id}/sign",
-            {"approver_email": "product-gm@google.com", "role": "PRODUCT_GM"},
+            {"approver_email": "spoofed-gm@evil.example.com", "role": "PRODUCT_GM"},
+            headers={
+                "x-goog-iap-jwt-assertion": self.iap_server.sign_token(
+                    email="product-gm@google.com"
+                )
+            },
         )
         self.assertEqual(status, 200)
         self.assertEqual(signed_gm["product_gm_approver"], "product-gm@google.com")
 
-        # 3. Sign as Legal Counsel -> triggers is_approved = true
+        # 3. Sign as Legal Counsel using a distinct verified IAP JWT -> triggers is_approved = true
         status, signed_legal = self._http_post(
             f"/api/v1/governance/waivers/{waiver_id}/sign",
-            {"approver_email": "legal-counsel@google.com", "role": "LEGAL_COUNSEL"},
+            {"approver_email": "spoofed-legal@evil.example.com", "role": "LEGAL_COUNSEL"},
+            headers={
+                "x-goog-iap-jwt-assertion": self.iap_server.sign_token(
+                    email="legal-counsel@google.com"
+                )
+            },
         )
         self.assertEqual(status, 200)
+        self.assertEqual(signed_legal["legal_counsel_approver"], "legal-counsel@google.com")
         self.assertTrue(signed_legal["is_approved"])
         self.assertIsNotNone(signed_legal["manifest_sha256"])
 
@@ -614,6 +635,70 @@ class TestConductorV3EndToEndIntegration(unittest.TestCase):
         lower_bad_headers = {k.lower(): v for k, v in opt_bad_headers.items()}
         self.assertEqual(opt_bad_status, 403)
         self.assertNotIn("access-control-allow-origin", lower_bad_headers)
+
+    def test_12_auth_me_and_rfi_persistence_roundtrip(self):
+        """Verifies GET /api/v1/auth/me and /api/v1/rfi/{questions,ingest} live round-trip."""
+        # 1. GET /api/v1/auth/me returns verified Cloud IAP identity
+        status, me = self._http_get(
+            "/api/v1/auth/me",
+            headers={"x-goog-iap-jwt-assertion": self.iap_server.sign_token(email="e2e-analyst@google.com")},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(me.get("email"), "e2e-analyst@google.com")
+        self.assertTrue(me.get("authenticated"))
+        self.assertEqual(me.get("provider"), "cloud_iap")
+
+        # Unauthenticated /api/v1/auth/me -> 401
+        unauth_status, _, _ = self._http_raw("GET", "/api/v1/auth/me")
+        self.assertEqual(unauth_status, 401)
+
+        # 2. Create workspace, ingest RFI questions, list, and update a row
+        ws_headers = {"x-goog-iap-jwt-assertion": self.iap_server.sign_token(email="e2e-analyst@google.com")}
+        ws_status, created_ws = self._http_post(
+            "/api/v1/workspaces",
+            {
+                "name": "E2E Live RFI Roundtrip Workspace",
+                "report_type": "DevSecOps Platforms, 2026",
+                "description": "Verifies live /api/v1/rfi endpoints",
+            },
+            headers=ws_headers,
+        )
+        self.assertEqual(ws_status, 201)
+        ws_id = created_ws["id"]
+
+        ingest_status, ingest_res = self._http_post(
+            "/api/v1/rfi/ingest",
+            {
+                "workspace_id": ws_id,
+                "report_name": "DevSecOps Platforms, 2026",
+                "sheet_content": "DevSecOps Platforms, 2026",
+            },
+            headers=ws_headers,
+        )
+        self.assertEqual(ingest_status, 200)
+        questions = ingest_res.get("questions", [])
+        self.assertGreater(len(questions), 0)
+        first_q = questions[0]
+        self.assertEqual(first_q.get("workspace_id"), ws_id)
+        self.assertEqual(first_q.get("offered_natively"), "Yes (Built-in)")
+
+        list_status, listed = self._http_get(f"/api/v1/rfi/questions?workspace_id={ws_id}", headers=ws_headers)
+        self.assertEqual(list_status, 200)
+        self.assertEqual(len(listed), len(questions))
+
+        put_status, updated_q = self._http_put(
+            f"/api/v1/rfi/questions/{first_q['id']}",
+            {
+                "assigned_sme": "devops-sme@google.com",
+                "draft_response": "Verified E2E grounded response.",
+                "offered_natively": "Yes (Built-in)",
+                "status": "Approved",
+            },
+            headers=ws_headers,
+        )
+        self.assertEqual(put_status, 200)
+        self.assertEqual(updated_q.get("status"), "Approved")
+        self.assertEqual(updated_q.get("assigned_sme"), "devops-sme@google.com")
 
 
 if __name__ == "__main__":
