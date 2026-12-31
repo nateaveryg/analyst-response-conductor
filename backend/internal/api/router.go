@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"mime"
 	"net/http"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"github.com/google/rficonductorv2/backend/internal/agentengine"
 	"github.com/google/rficonductorv2/backend/internal/config"
 	"github.com/google/rficonductorv2/backend/internal/db"
+	internalgenai "github.com/google/rficonductorv2/backend/internal/genai"
 	"github.com/google/rficonductorv2/backend/internal/governance"
 	"github.com/google/rficonductorv2/backend/internal/observability"
 	"github.com/google/rficonductorv2/backend/internal/rag"
@@ -167,6 +169,7 @@ type RouterDependencies struct {
 	Database    *db.Database
 	Repository  *db.Repository
 	IAPVerifier IAPVerifier
+	GenAIClient internalgenai.Client
 }
 
 func SetupRouter(deps *RouterDependencies) *gin.Engine {
@@ -175,6 +178,15 @@ func SetupRouter(deps *RouterDependencies) *gin.Engine {
 	}
 	if deps.Config == nil {
 		deps.Config = config.LoadConfig()
+	}
+	if deps.Database == nil {
+		deps.Database = &db.Database{Pool: nil}
+	}
+	if deps.Repository == nil {
+		deps.Repository = db.NewRepository(deps.Database)
+	}
+	if deps.Database.Querier() == nil {
+		_ = deps.Repository.EnsureDefaultSeeds(context.Background(), deps.Config.SecuritySecretKey)
 	}
 
 	gin.SetMode(gin.ReleaseMode)
@@ -271,9 +283,11 @@ func SetupRouter(deps *RouterDependencies) *gin.Engine {
 
 	// Instantiate Core Services & Engine Client
 	modelArmor := governance.NewModelArmorFilter()
-	provenanceEng := governance.NewProvenanceEngine(deps.Config.SecuritySecretKey)
-	waiverSvc := governance.NewWaiverService()
-	ragSvc := rag.NewRAGService()
+	provenanceEng := governance.NewProvenanceEngineWithRepository(deps.Config.SecuritySecretKey, deps.Repository)
+	waiverSvc := governance.NewWaiverServiceWithRepository(deps.Repository)
+	embedRoute := services.ResolveModelRoute("vector_retrieval", deps.Config.ModelLifecyclePolicy, false)
+	embedder := rag.NewEmbeddingServiceWithGenAI(deps.GenAIClient, embedRoute.ModelID)
+	ragSvc := rag.NewRAGServiceWithStore(deps.Repository, embedder)
 
 	agentEngineClient := agentengine.NewClient(agentengine.ClientConfig{
 		ProjectID:           deps.Config.VertexAIProject,
@@ -284,7 +298,7 @@ func SetupRouter(deps *RouterDependencies) *gin.Engine {
 	})
 
 	a2uiGen := services.NewA2UIGenerator()
-	inclusionSvc := services.NewInclusionAnalyzer(deps.Repository)
+	inclusionSvc := services.NewInclusionAnalyzerWithGenAI(deps.Repository, deps.GenAIClient, deps.Config.ModelLifecyclePolicy)
 	timelineSvc := services.NewTimelineEngine()
 	routingSvc := services.NewRoutingEngine(deps.Repository)
 	rfiArchitect := services.NewRfiArchitectAgent(ragSvc, deps.Repository)
@@ -301,13 +315,15 @@ func SetupRouter(deps *RouterDependencies) *gin.Engine {
 	)
 	a2uiHandler.ConfigureUnification(deps.Config.UnifiedBackendURL, deps.Config.ModelLifecyclePolicy)
 	a2uiHandler.ConfigureAgentEngine(agentEngineClient)
+	authHandler := NewAuthHandler()
+	rfiHandler := NewRfiHandler(deps.Repository, ragSvc, workspaceSvc, modelArmor)
 	workspacesHandler := NewWorkspacesHandler(workspaceSvc)
 	artifactsHandler := NewArtifactsHandler(artifactSvc, workspaceSvc)
 	exportHandler := NewExportHandler(rfiArchitect, demoAgent, execAgent, timelineSvc)
-	inclusionHandler := NewInclusionHandler(inclusionSvc)
+	inclusionHandler := NewInclusionHandler(inclusionSvc, modelArmor)
 	streamHandler := NewStreamHandler()
 	orchestrationHandler := NewOrchestrationHandler(timelineSvc, routingSvc)
-	governanceHandler := NewGovernanceHandler(waiverSvc, provenanceEng, modelArmor)
+	governanceHandler := NewGovernanceHandler(waiverSvc, provenanceEng, modelArmor, workspaceSvc)
 	agentEngineHandler := NewAgentEngineHandler(agentEngineClient, modelArmor)
 
 	// Static & Root Portal
@@ -433,6 +449,19 @@ func SetupRouter(deps *RouterDependencies) *gin.Engine {
 	}
 	v1 := r.Group("/api/v1", AuthMiddleware(deps.Config, verifier))
 	{
+		// Authenticated IAP Caller Identity
+		v1.GET("/auth/me", authHandler.GetMe)
+		v1.HEAD("/auth/me", authHandler.GetMe)
+
+		// RFI Questionnaire Persistence & pgvector RAG Ingestion
+		rfi := v1.Group("/rfi")
+		{
+			rfi.GET("/questions", rfiHandler.ListQuestions)
+			rfi.HEAD("/questions", rfiHandler.ListQuestions)
+			rfi.POST("/ingest", rfiHandler.IngestQuestions)
+			rfi.PUT("/questions/:question_id", rfiHandler.UpdateQuestion)
+		}
+
 		// A2UI Chat & A2UI 1.0 Standard Endpoints
 		v1.POST("/a2ui/chat", a2uiHandler.HandleChat)
 		v1.POST("/a2ui/v1/action", a2uiHandler.HandleChat)

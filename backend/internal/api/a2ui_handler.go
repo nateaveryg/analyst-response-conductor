@@ -302,8 +302,17 @@ func (h *A2UIHandler) HandleChat(c *gin.Context) {
 	msgLower := strings.ToLower(sanitizedPrompt)
 
 	reportName := "DevSecOps Platforms, 2026"
-	if rName, ok := contextData["report_name"].(string); ok && rName != "" {
-		reportName = rName
+	if rName, ok := contextData["report_name"].(string); ok && strings.TrimSpace(rName) != "" {
+		if h.modelArmor != nil {
+			sanitizedReport, armorErr := h.modelArmor.InspectPrompt(c.Request.Context(), strings.TrimSpace(rName))
+			if armorErr != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"detail": armorErr.Error()})
+				return
+			}
+			reportName = sanitizedReport
+		} else {
+			reportName = strings.TrimSpace(rName)
+		}
 	}
 
 	resp := A2UIChatResponse{
@@ -331,8 +340,8 @@ func (h *A2UIHandler) HandleChat(c *gin.Context) {
 		lastStep = "Phase 1: Document Intake"
 
 	case "submit_criteria_analysis":
-		matrix := h.inclusion.AnalyzeInclusion(c.Request.Context(), message)
-		resp.ResponseText = fmt.Sprintf("Portfolio criteria evaluation complete for [%s]. %s (%d qualifying offerings meeting $25M revenue floor and 500 logo floor).",
+		matrix := h.inclusion.AnalyzeInclusion(c.Request.Context(), sanitizedPrompt)
+		resp.ResponseText = fmt.Sprintf("Portfolio criteria evaluation complete for [%s]. %s (%d qualifying offerings meeting inclusion thresholds).",
 			reportName, matrix.StrategicAction, matrix.TotalQualifyingCount)
 		resp.A2UIPayloads = append(resp.A2UIPayloads, h.a2uiGen.GeneratePhase1ScorecardSurface(reportName, matrix.TotalQualifyingCount))
 		currentPhase = 1
@@ -379,12 +388,27 @@ func (h *A2UIHandler) HandleChat(c *gin.Context) {
 		lastStep = "Phase 4A: RFI Upload"
 
 	case "generate_rfi_responses", "ingest_rfi_spreadsheet":
-		rfiDrafts, _ := h.rfiArchitect.GenerateGroundedDrafts(c.Request.Context(), reportName)
-		count := len(rfiDrafts.Questions)
-		if count == 0 {
-			count = 121
+		// Forward workspace_id for RFI & pgvector persistence ONLY when caller holds CanEdit permission.
+		// When wsIDForPersist is blank (read-only caller), GenerateGroundedDraftsForWorkspace executes
+		// with persistToStore=false so neither rag_document_chunks nor rfi_questions are mutated.
+		wsIDForPersist := ""
+		if wsIDStr != "" && h.workspaceSvc != nil {
+			if wsUUID, parseErr := uuid.Parse(wsIDStr); parseErr == nil {
+				userEmail := strings.TrimSpace(c.GetString(CtxUserEmailKey))
+				if ws, wsErr := h.workspaceSvc.GetWorkspace(c.Request.Context(), wsUUID, userEmail); wsErr == nil && ws != nil && ws.CanEdit {
+					wsIDForPersist = wsUUID.String()
+				}
+			}
 		}
-		resp.ResponseText = fmt.Sprintf("Phase 4B Automated RAG Pre-Population complete! Generated %d technical responses with 98.2%% Grounded confidence.", count)
+
+		rfiDrafts, rfiErr := h.rfiArchitect.GenerateGroundedDraftsForWorkspace(c.Request.Context(), reportName, wsIDForPersist)
+		count := 0
+		avgGrounding := 0.0
+		if rfiErr == nil && rfiDrafts != nil {
+			count = len(rfiDrafts.Questions)
+			avgGrounding = rfiDrafts.AverageGroundingConfidence
+		}
+		resp.ResponseText = fmt.Sprintf("Phase 4B Automated RAG Pre-Population complete. Generated %d technical responses with %.1f%% Grounded confidence.", count, avgGrounding)
 		resp.A2UIPayloads = append(resp.A2UIPayloads, h.a2uiGen.GeneratePhase4BSurface())
 		currentPhase = 4
 		lastStep = "Phase 4B: Grounded Drafts Generated"
@@ -442,7 +466,8 @@ func (h *A2UIHandler) HandleChat(c *gin.Context) {
 			}
 			routedSummary := services.GetPhaseModelSummary(currentPhase, policy)
 			provModel := fmt.Sprintf("%v", routedSummary["primary_model"])
-			prov := h.provenanceEng.StampProvenance(
+			prov, provErr := h.provenanceEng.StampProvenanceContext(
+				c.Request.Context(),
 				"adhoc-"+uuid.New().String(),
 				provModel,
 				"Universal Analyst Relations Evaluation Guidelines",
@@ -458,11 +483,15 @@ func (h *A2UIHandler) HandleChat(c *gin.Context) {
 				0.982,
 				true,
 			)
+			sigPrefix := "unverified"
+			if provErr == nil && prov != nil && len(prov.SignatureToken) >= 16 {
+				sigPrefix = prov.SignatureToken[:16]
+			}
 
 			if strings.Contains(msgLower, "revenue") || strings.Contains(msgLower, "floor") || strings.Contains(msgLower, "cagr") {
-				resp.ResponseText = fmt.Sprintf("Under Universal Analyst Evaluation Criteria (Gartner MQ, Forrester Wave, IDC MarketScape), the financial inclusion floor requires >= $25M recognized GAAP annualized revenue from the specific evaluated offering, combined with either >= 40%% YoY revenue growth (CAGR) or >= 50 net-new paying logos during the evaluation period. Standalone CAGR is calculated as: ((Ending Revenue / Beginning Revenue)^(1/Years)) - 1. [Cryptographic Lineage: %s]", prov.SignatureToken[:16])
+				resp.ResponseText = fmt.Sprintf("Under Universal Analyst Evaluation Criteria (Gartner MQ, Forrester Wave, IDC MarketScape), the financial inclusion floor requires >= $25M recognized GAAP annualized revenue from the specific evaluated offering, combined with either >= 40%% YoY revenue growth (CAGR) or >= 50 net-new paying logos during the evaluation period. Standalone CAGR is calculated as: ((Ending Revenue / Beginning Revenue)^(1/Years)) - 1. [Cryptographic Lineage: %s]", sigPrefix)
 			} else if strings.Contains(msgLower, "sovereign") || strings.Contains(msgLower, "region") || strings.Contains(msgLower, "residency") {
-				resp.ResponseText = fmt.Sprintf("Google Cloud supports sovereign cloud and disconnected operations through Sovereign Cloud Regions (e.g. EU-West4 Eemshaven), Assured Workloads policy boundaries, and Google Distributed Cloud (GDC) air-gapped appliances. [Provenance Verified: %s]", prov.SignatureToken[:16])
+				resp.ResponseText = fmt.Sprintf("Google Cloud supports sovereign cloud and disconnected operations through Sovereign Cloud Regions (e.g. EU-West4 Eemshaven), Assured Workloads policy boundaries, and Google Distributed Cloud (GDC) air-gapped appliances. [Provenance Verified: %s]", sigPrefix)
 			} else if h.agentEngine != nil {
 				engineResp, engineErr := h.agentEngine.Query(c.Request.Context(), agentengine.QueryRequest{
 					Prompt:      sanitizedPrompt,
@@ -474,12 +503,12 @@ func (h *A2UIHandler) HandleChat(c *gin.Context) {
 						usedModel = provModel
 					}
 					resp.ResponseText = fmt.Sprintf("%s\n\n[Model: %s | Assigned SME: %s | Provenance: %s]",
-						strings.TrimSpace(engineResp.Response), usedModel, engineResp.AssignedSME, prov.SignatureToken[:16])
+						strings.TrimSpace(engineResp.Response), usedModel, engineResp.AssignedSME, sigPrefix)
 				} else {
-					resp.ResponseText = fmt.Sprintf("The Analyst Response Agent (ARA) analyzed your evaluation query regarding \"%s\" using %s. [Audit Token: %s]", sanitizedPrompt, provModel, prov.SignatureToken[:16])
+					resp.ResponseText = fmt.Sprintf("The Analyst Response Agent (ARA) analyzed your evaluation query regarding \"%s\" using %s. [Audit Token: %s]", sanitizedPrompt, provModel, sigPrefix)
 				}
 			} else {
-				resp.ResponseText = fmt.Sprintf("The Analyst Response Agent (ARA) analyzed your evaluation query regarding \"%s\" using %s. [Audit Token: %s]", sanitizedPrompt, provModel, prov.SignatureToken[:16])
+				resp.ResponseText = fmt.Sprintf("The Analyst Response Agent (ARA) analyzed your evaluation query regarding \"%s\" using %s. [Audit Token: %s]", sanitizedPrompt, provModel, sigPrefix)
 			}
 		}
 	}

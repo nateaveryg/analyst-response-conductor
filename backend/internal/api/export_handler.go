@@ -195,8 +195,12 @@ func (h *ExportHandler) ExportRfiResponses(c *gin.Context) {
 			`"Worksheet Tab Domain","Section Coordinate","Question & Capability Requirement","Assigned SME Lead","Offered Natively","Prior RFI Source Title","Historical Question Match","Grounding Confidence Score","Pre-Populated Technical Draft Response"`,
 		}
 		for _, q := range rfiData.Questions {
-			lines = append(lines, fmt.Sprintf(`"%s","%s","%s","%s","Yes (Native)","%s","%s","%.1f%%","%s"`,
-				q.WorksheetTab, q.SectionID, q.QuestionText, q.AssignedSME, q.SourceRfiTitle, q.SourceQuestionText, q.GroundingConfidenceScore, q.DraftResponse))
+			offered := strings.TrimSpace(q.OfferedNatively)
+			if offered == "" || strings.EqualFold(offered, "Yes (Native)") {
+				offered = "Yes (Built-in)"
+			}
+			lines = append(lines, fmt.Sprintf(`"%s","%s","%s","%s","%s","%s","%s","%.1f%%","%s"`,
+				q.WorksheetTab, q.SectionID, q.QuestionText, q.AssignedSME, offered, q.SourceRfiTitle, q.SourceQuestionText, q.GroundingConfidenceScore, q.DraftResponse))
 		}
 		csvContent := strings.Join(lines, "\n") + "\n"
 		c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="%s.csv"`, filePrefix))
@@ -220,8 +224,12 @@ func (h *ExportHandler) ExportRfiResponses(c *gin.Context) {
 	}
 
 	for _, q := range rfiData.Questions {
-		lines = append(lines, fmt.Sprintf("| **%s** | %s | `%s` | **Yes (Native)** | *%s* (`%.1f%%`) |",
-			q.SectionID, q.QuestionText, q.AssignedSME, q.SourceRfiTitle, q.GroundingConfidenceScore))
+		offered := strings.TrimSpace(q.OfferedNatively)
+		if offered == "" || strings.EqualFold(offered, "Yes (Native)") {
+			offered = "Yes (Built-in)"
+		}
+		lines = append(lines, fmt.Sprintf("| **%s** | %s | `%s` | **%s** | *%s* (`%.1f%%`) |",
+			q.SectionID, q.QuestionText, q.AssignedSME, offered, q.SourceRfiTitle, q.GroundingConfidenceScore))
 	}
 
 	lines = append(lines, "", "---", "", "## Detailed Pre-Populated RAG Narratives by Worksheet Tab", "")

@@ -2,7 +2,10 @@ module conductor/agent_engine_go
 
 go 1.27.5
 
-require google.golang.org/adk/v2 v2.3.0
+require (
+	google.golang.org/adk/v2 v2.3.0
+	google.golang.org/genai v1.69.0
+)
 
 require (
 	cloud.google.com/go v0.123.0 // indirect
@@ -51,7 +54,6 @@ require (
 	golang.org/x/text v0.40.0 // indirect
 	golang.org/x/time v0.15.0 // indirect
 	google.golang.org/api v0.293.0 // indirect
-	google.golang.org/genai v1.69.0 // indirect
 	google.golang.org/genproto v0.0.0-20260519071638-aa98bba5eb94 // indirect
 	google.golang.org/genproto/googleapis/api v0.0.0-20260803160001-6ac0973c030d // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260807164820-c8921c73eeea // indirect

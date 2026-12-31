@@ -15,7 +15,7 @@ fi
 
 # Configuration Environment Variables (Override via environment or replace defaults)
 : "${VERTEX_AI_PROJECT:=riccardo-blog-test-v1}"
-: "${VERTEX_AI_MODEL:=gemini-3.8-flash}"
+: "${VERTEX_AI_MODEL:=gemini-4-hydrogen}"
 : "${REGION:=us-central1}"
 : "${REPO_NAME:=conductor-repo}"
 : "${SERVICE_NAME:=conductor-v3}"

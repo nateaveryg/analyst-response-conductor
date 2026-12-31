@@ -291,7 +291,7 @@ class GatewayVerifier:
         env["ENVIRONMENT"] = "test"
         env["VERTEX_AI_PROJECT"] = "riccardo-blog-test-v1"
         env["VERTEX_AI_LOCATION"] = "us-central1"
-        env["VERTEX_AI_MODEL"] = "gemini-3.8-flash"
+        env["VERTEX_AI_MODEL"] = "gemini-4-hydrogen"
         env["SECURITY_SECRET_KEY"] = "conductor-v3-e2e-test-secret-key-32bytes!!"
         env["IAP_JWKS_URL"] = self.jwks_server.url
         env["IAP_AUDIENCE"] = self.iap_audience

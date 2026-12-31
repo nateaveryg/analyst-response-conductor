@@ -1,125 +1,118 @@
 package rag
 
 import (
-	"crypto/sha256"
-	"encoding/binary"
-	"math"
-	"regexp"
+	"context"
+	"errors"
+	"fmt"
 	"strings"
+
+	sdk "google.golang.org/genai"
+
+	internalgenai "github.com/google/rficonductorv2/backend/internal/genai"
+	"github.com/google/rficonductorv2/backend/internal/vector"
 )
 
-var (
-	reToken          = regexp.MustCompile(`[a-z0-9][a-z0-9\-]*`)
-	semanticConcepts = [][]string{
-		{"iam", "oidc", "saml", "authentication", "identity", "federation", "workload", "secrets", "auth", "sso", "rbac"},
-		{"residency", "sovereign", "geopatriation", "cmek", "ekm", "assured", "eu", "gdpr", "boundary", "encryption", "kms"},
-		{"serverless", "cloud", "run", "concurrency", "scale", "zero", "container", "gpu", "cold", "autoscaling"},
-		{"gke", "kubernetes", "cluster", "multi-cluster", "mesh", "autopilot", "idp", "adc", "golden", "blueprints"},
-		{"ci/cd", "ci", "cd", "pipeline", "pipelines", "build", "deploy", "canary", "release", "rollback", "devconnect", "github"},
-		{"slsa", "sbom", "provenance", "attestation", "binary", "authorization", "artifact", "registry", "vulnerability", "sast", "dast", "sca", "oss", "open-source", "supply", "chain", "scc", "security"},
-		{"ai", "agent", "agentic", "gemini", "antigravity", "rag", "pgvector", "vector", "embedding", "llm", "mcp", "a2a", "a2ui", "code", "assist", "ide"},
-		{"sql", "nosql", "database", "spanner", "alloydb", "postgres", "postgresql", "bigquery", "lakehouse", "cache", "redis", "memorystore", "valkey"},
-	}
-)
+const DefaultEmbeddingModel = "gemini-embedding-2"
 
 type EmbeddingService struct {
-	Dimensions int
-	ModelID    string
+	Dimensions  int
+	ModelID     string
+	genaiClient internalgenai.Client
 }
 
 func NewEmbeddingService() *EmbeddingService {
 	return &EmbeddingService{
-		Dimensions: 768,
-		ModelID:    "gemini-embedding-2",
+		Dimensions: vector.Dimensions,
+		ModelID:    DefaultEmbeddingModel,
+	}
+}
+
+// NewEmbeddingServiceWithGenAI wires a live Vertex AI genai.Client for gemini-embedding-2
+// while preserving deterministic semantic fallback when client is nil.
+func NewEmbeddingServiceWithGenAI(client internalgenai.Client, modelID string) *EmbeddingService {
+	trimmedModel := strings.TrimSpace(modelID)
+	if trimmedModel == "" {
+		trimmedModel = DefaultEmbeddingModel
+	}
+	return &EmbeddingService{
+		Dimensions:  vector.Dimensions,
+		ModelID:     trimmedModel,
+		genaiClient: client,
 	}
 }
 
 func CosineSimilarity(a, b []float32) float64 {
-	if len(a) != len(b) || len(a) == 0 {
-		return 0.0
-	}
-	var dotProduct, normA, normB float64
-	for i := range a {
-		valA := float64(a[i])
-		valB := float64(b[i])
-		dotProduct += valA * valB
-		normA += valA * valA
-		normB += valB * valB
-	}
-	if normA == 0 || normB == 0 {
-		return 0.0
-	}
-	return dotProduct / (math.Sqrt(normA) * math.Sqrt(normB))
+	return vector.CosineSimilarity(a, b)
 }
 
 // GenerateDeterministicEmbedding produces a normalized 768-d semantic unit vector
-// matching the offline gemini-embedding-2 Matryoshka geometry used by the Python backend.
+// using the single shared vector geometry across Cloud SQL seeding and RAG search.
 func (s *EmbeddingService) GenerateDeterministicEmbedding(text string) []float32 {
-	vec := make([]float32, s.Dimensions)
-	if strings.TrimSpace(text) == "" {
-		return vec
+	dims := vector.Dimensions
+	if s != nil && s.Dimensions > 0 {
+		dims = s.Dimensions
+	}
+	return vector.ComputeSemanticUnitVector(text, dims)
+}
+
+// Embed generates a 768-d embedding for text. When a live Vertex AI genaiClient is
+// configured, it invokes single-content EmbedContent on gemini-embedding-2 with
+// OutputDimensionality=768 and strict vector validation; otherwise it uses the
+// shared deterministic semantic fallback.
+func (s *EmbeddingService) Embed(ctx context.Context, text, taskType string) ([]float32, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 
-	tokens := reToken.FindAllString(strings.ToLower(text), -1)
-	tokenSet := make(map[string]struct{}, len(tokens))
-	for _, t := range tokens {
-		tokenSet[t] = struct{}{}
+	dims := vector.Dimensions
+	if s != nil && s.Dimensions > 0 {
+		dims = s.Dimensions
+	}
+	trimmed := strings.TrimSpace(text)
+	if trimmed == "" {
+		return make([]float32, dims), nil
 	}
 
-	conceptBand := 160
-	if s.Dimensions/4 < conceptBand {
-		conceptBand = s.Dimensions / 4
-	}
-	for idx, keywords := range semanticConcepts {
-		overlap := 0
-		for _, kw := range keywords {
-			if _, ok := tokenSet[kw]; ok {
-				overlap++
-			}
-		}
-		if overlap > 0 {
-			weight := float32(2.5 * (1.0 + math.Log1p(float64(overlap))))
-			base := (idx * 16) % conceptBand
-			for off := 0; off < 12 && off < conceptBand; off++ {
-				vec[(base+off)%conceptBand] += weight
-			}
-		}
+	if s == nil || s.genaiClient == nil {
+		return s.GenerateDeterministicEmbedding(trimmed), nil
 	}
 
-	tokSpan := s.Dimensions - conceptBand
-	if tokSpan < 1 {
-		tokSpan = 1
-	}
-	for i, tok := range tokens {
-		sum := sha256.Sum256([]byte(tok))
-		h := binary.LittleEndian.Uint32(sum[:4])
-		sign := float32(1.0)
-		if (sum[4] & 1) == 1 {
-			sign = -1.0
-		}
-		pos := conceptBand + int(h)%tokSpan
-		vec[pos] += sign
-
-		if i+1 < len(tokens) {
-			bg := sha256.Sum256([]byte(tok + "_" + tokens[i+1]))
-			bh := binary.LittleEndian.Uint32(bg[:4])
-			bsign := float32(1.0)
-			if (bg[4] & 1) == 1 {
-				bsign = -1.0
-			}
-			vec[conceptBand+int(bh)%tokSpan] += bsign * 0.7
-		}
+	modelID := strings.TrimSpace(s.ModelID)
+	if modelID == "" {
+		modelID = DefaultEmbeddingModel
 	}
 
-	var normSq float64
-	for _, v := range vec {
-		normSq += float64(v) * float64(v)
+	// Vertex AI gemini-embedding-2 EmbedContent requires exactly one Content item per call.
+	contents := sdk.Text(trimmed)
+	if len(contents) != 1 {
+		return nil, fmt.Errorf("embed content requires exactly 1 content entry, got %d", len(contents))
 	}
-	norm := math.Sqrt(normSq)
-	if norm > 0 {
-		for i := range vec {
-			vec[i] = float32(float64(vec[i]) / norm)
-		}
+
+	outDim := int32(dims)
+	cfg := &sdk.EmbedContentConfig{
+		OutputDimensionality: &outDim,
 	}
-	return vec
+	if tt := strings.TrimSpace(taskType); tt != "" {
+		cfg.TaskType = tt
+	}
+
+	resp, err := s.genaiClient.EmbedContent(ctx, modelID, contents, cfg)
+	if err != nil {
+		return nil, fmt.Errorf("vertex AI EmbedContent failed for model %q: %w", modelID, err)
+	}
+	if resp == nil || len(resp.Embeddings) == 0 || resp.Embeddings[0] == nil {
+		return nil, errors.New("vertex AI EmbedContent returned empty embeddings response")
+	}
+
+	values := resp.Embeddings[0].Values
+	if len(values) != dims {
+		return nil, fmt.Errorf("vertex AI EmbedContent returned %d dimensions, want %d", len(values), dims)
+	}
+	if err := vector.ValidateVector(values); err != nil {
+		return nil, fmt.Errorf("vertex AI EmbedContent returned invalid vector: %w", err)
+	}
+
+	out := make([]float32, len(values))
+	copy(out, values)
+	return out, nil
 }

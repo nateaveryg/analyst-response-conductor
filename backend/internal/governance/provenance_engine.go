@@ -1,53 +1,120 @@
 package governance
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
-	"sync"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/google/rficonductorv2/backend/internal/db"
 )
 
+// ErrProvenanceNotFound is returned when no cryptographic provenance record exists for an identifier.
+var ErrProvenanceNotFound = errors.New("cryptographic provenance record not found")
+
 type ProvenanceEngine struct {
-	secretKey []byte
-	mu        sync.RWMutex
-	store     map[string]*CryptographicProvenance
+	secretKey string
+	repo      *db.Repository
 }
 
 func NewProvenanceEngine(secretKey string) *ProvenanceEngine {
-	if secretKey == "" {
-		secretKey = "default-conductor-provenance-secret"
-	}
-	eng := &ProvenanceEngine{
-		secretKey: []byte(secretKey),
-		store:     make(map[string]*CryptographicProvenance),
-	}
-	// Seed default provenance for initial preview feature waiver
-	seedProv := eng.StampProvenance(
-		"waiver-agent-mode-preview",
-		"gemini-3.8-flash@2026-10",
-		"System Prompt: Enterprise Analyst Response Agent v3",
-		[]GroundingChunk{
-			{
-				SourceRfiTitle:   "Gartner MQ 2026 - CNAPP Evaluation Packet",
-				SheetTabName:     "Cloud Workload Protection",
-				RowIndex:         14,
-				CosineSimilarity: 0.992,
-				Excerpt:          "Gemini Code Assist Agent Mode enables autonomous multi-step issue remediation.",
-			},
-		},
-		0.985,
-		true,
-	)
-	eng.mu.Lock()
-	eng.store["waiver-agent-mode-preview"] = seedProv
-	eng.mu.Unlock()
-	return eng
+	key := normalizeProvenanceSecret(secretKey)
+	repo := db.NewRepository(&db.Database{Pool: nil})
+	_ = repo.EnsureDefaultSeeds(context.Background(), key)
+	return NewProvenanceEngineWithRepository(key, repo)
 }
 
+// NewProvenanceEngineWithRepository constructs a ProvenanceEngine backed by Cloud SQL
+// via *db.Repository (or an isolated offline repository when repo is nil).
+func NewProvenanceEngineWithRepository(secretKey string, repo *db.Repository) *ProvenanceEngine {
+	key := normalizeProvenanceSecret(secretKey)
+	if repo == nil {
+		repo = db.NewRepository(&db.Database{Pool: nil})
+		_ = repo.EnsureDefaultSeeds(context.Background(), key)
+	}
+	return &ProvenanceEngine{
+		secretKey: key,
+		repo:      repo,
+	}
+}
+
+func normalizeProvenanceSecret(secretKey string) string {
+	if strings.TrimSpace(secretKey) == "" {
+		return db.DefaultProvenanceSecret
+	}
+	return secretKey
+}
+
+func (p *ProvenanceEngine) StampProvenanceContext(
+	ctx context.Context,
+	responseID string,
+	modelVersion string,
+	systemPrompt string,
+	chunks []GroundingChunk,
+	groundingScore float64,
+	modelArmorPassed bool,
+) (*CryptographicProvenance, error) {
+	model := strings.TrimSpace(modelVersion)
+	if model == "" {
+		model = DefaultProvenanceModel
+	}
+
+	promptHash := sha256.Sum256([]byte(systemPrompt))
+	promptHashHex := hex.EncodeToString(promptHash[:])
+
+	provID := "prov-" + uuid.New().String()
+	// Truncate to UTC seconds before signing and persistence so HMAC verification
+	// stays deterministic across PostgreSQL TIMESTAMPTZ round-trips and restarts.
+	now := time.Now().UTC().Truncate(time.Second)
+
+	sigToken := db.ComputeProvenanceSignature(
+		p.secretKey,
+		provID,
+		responseID,
+		model,
+		promptHashHex,
+		groundingScore,
+		modelArmorPassed,
+		now,
+	)
+
+	dbChunks := make([]db.ProvenanceGroundingChunk, 0, len(chunks))
+	for _, ch := range chunks {
+		dbChunks = append(dbChunks, db.ProvenanceGroundingChunk{
+			SourceRfiTitle:   ch.SourceRfiTitle,
+			SheetTabName:     ch.SheetTabName,
+			RowIndex:         ch.RowIndex,
+			CosineSimilarity: ch.CosineSimilarity,
+			Excerpt:          ch.Excerpt,
+		})
+	}
+
+	dbRec := &db.ProvenanceRecord{
+		ProvenanceID:             provID,
+		ResponseID:               responseID,
+		ModelVersion:             model,
+		SystemPromptSHA256:       promptHashHex,
+		SourceChunks:             dbChunks,
+		GroundingConfidenceScore: groundingScore,
+		ModelArmorPassed:         modelArmorPassed,
+		GeneratedAt:              now,
+		SignatureToken:           sigToken,
+	}
+
+	saved, err := p.repo.SaveProvenance(ctx, dbRec)
+	if err != nil {
+		return nil, err
+	}
+	return provenanceFromDB(saved), nil
+}
+
+// StampProvenance preserves backward-compatible non-context signing for callers and tests.
 func (p *ProvenanceEngine) StampProvenance(
 	responseID string,
 	modelVersion string,
@@ -56,77 +123,115 @@ func (p *ProvenanceEngine) StampProvenance(
 	groundingScore float64,
 	modelArmorPassed bool,
 ) *CryptographicProvenance {
+	rec, err := p.StampProvenanceContext(
+		context.Background(),
+		responseID,
+		modelVersion,
+		systemPrompt,
+		chunks,
+		groundingScore,
+		modelArmorPassed,
+	)
+	if err == nil && rec != nil {
+		return rec
+	}
+
+	model := strings.TrimSpace(modelVersion)
+	if model == "" {
+		model = DefaultProvenanceModel
+	}
 	promptHash := sha256.Sum256([]byte(systemPrompt))
 	promptHashHex := hex.EncodeToString(promptHash[:])
-
 	provID := "prov-" + uuid.New().String()
-	now := time.Now().UTC()
-
-	// Compute HMAC signature token including prompt hash
-	mac := hmac.New(sha256.New, p.secretKey)
-	mac.Write([]byte(fmt.Sprintf("%s:%s:%s:%s:%.4f:%t:%d",
-		provID, responseID, modelVersion, promptHashHex, groundingScore, modelArmorPassed, now.Unix())))
-	sigToken := hex.EncodeToString(mac.Sum(nil))
-
-	record := &CryptographicProvenance{
+	now := time.Now().UTC().Truncate(time.Second)
+	sigToken := db.ComputeProvenanceSignature(
+		p.secretKey,
+		provID,
+		responseID,
+		model,
+		promptHashHex,
+		groundingScore,
+		modelArmorPassed,
+		now,
+	)
+	outChunks := make([]GroundingChunk, len(chunks))
+	copy(outChunks, chunks)
+	return &CryptographicProvenance{
 		ProvenanceID:             provID,
 		ResponseID:               responseID,
-		ModelVersion:             modelVersion,
+		ModelVersion:             model,
 		SystemPromptSHA256:       promptHashHex,
-		SourceChunks:             chunks,
+		SourceChunks:             outChunks,
 		GroundingConfidenceScore: groundingScore,
 		ModelArmorPassed:         modelArmorPassed,
 		GeneratedAt:              now,
 		SignatureToken:           sigToken,
 	}
-
-	p.mu.Lock()
-	p.store[provID] = record
-	p.mu.Unlock()
-
-	return record
 }
 
+// GetProvenanceContext is strictly read-only: it looks up an existing provenance record by
+// provenance_id or response_id and returns ErrProvenanceNotFound when absent.
+func (p *ProvenanceEngine) GetProvenanceContext(ctx context.Context, provID string) (*CryptographicProvenance, error) {
+	trimmed := strings.TrimSpace(provID)
+	if trimmed == "" {
+		return nil, fmt.Errorf("%w: empty provenance identifier", ErrProvenanceNotFound)
+	}
+
+	dbRec, err := p.repo.GetProvenance(ctx, trimmed)
+	if err != nil {
+		return nil, err
+	}
+	if dbRec == nil {
+		return nil, fmt.Errorf("%w: [%s]", ErrProvenanceNotFound, trimmed)
+	}
+	return provenanceFromDB(dbRec), nil
+}
+
+// GetProvenance preserves backward-compatible non-context read-only lookup for callers and tests.
 func (p *ProvenanceEngine) GetProvenance(provID string) (*CryptographicProvenance, error) {
-	p.mu.RLock()
-	rec, ok := p.store[provID]
-	p.mu.RUnlock()
-
-	if ok {
-		return rec, nil
-	}
-
-	if provID != "" {
-		rec = p.StampProvenance(
-			provID,
-			"gemini-3.8-flash@2026-10",
-			"System Prompt: Enterprise Analyst Response Agent v3",
-			[]GroundingChunk{
-				{
-					SourceRfiTitle:   "Universal Analyst Corpus (Gartner/Forrester 2026)",
-					SheetTabName:     "Evaluation Matrix",
-					RowIndex:         1,
-					CosineSimilarity: 0.988,
-					Excerpt:          "Grounded in verified Google Cloud enterprise documentation.",
-				},
-			},
-			0.985,
-			true,
-		)
-		p.mu.Lock()
-		p.store[provID] = rec
-		p.mu.Unlock()
-		return rec, nil
-	}
-
-	return nil, fmt.Errorf("provenance token [%s] not found", provID)
+	return p.GetProvenanceContext(context.Background(), provID)
 }
 
 func (p *ProvenanceEngine) VerifySignature(rec *CryptographicProvenance) bool {
-	mac := hmac.New(sha256.New, p.secretKey)
-	mac.Write([]byte(fmt.Sprintf("%s:%s:%s:%s:%.4f:%t:%d",
-		rec.ProvenanceID, rec.ResponseID, rec.ModelVersion, rec.SystemPromptSHA256,
-		rec.GroundingConfidenceScore, rec.ModelArmorPassed, rec.GeneratedAt.Unix())))
-	expectedSig := hex.EncodeToString(mac.Sum(nil))
+	if rec == nil {
+		return false
+	}
+	expectedSig := db.ComputeProvenanceSignature(
+		p.secretKey,
+		rec.ProvenanceID,
+		rec.ResponseID,
+		rec.ModelVersion,
+		rec.SystemPromptSHA256,
+		rec.GroundingConfidenceScore,
+		rec.ModelArmorPassed,
+		rec.GeneratedAt,
+	)
 	return hmac.Equal([]byte(rec.SignatureToken), []byte(expectedSig))
+}
+
+func provenanceFromDB(rec *db.ProvenanceRecord) *CryptographicProvenance {
+	if rec == nil {
+		return nil
+	}
+	chunks := make([]GroundingChunk, 0, len(rec.SourceChunks))
+	for _, ch := range rec.SourceChunks {
+		chunks = append(chunks, GroundingChunk{
+			SourceRfiTitle:   ch.SourceRfiTitle,
+			SheetTabName:     ch.SheetTabName,
+			RowIndex:         ch.RowIndex,
+			CosineSimilarity: ch.CosineSimilarity,
+			Excerpt:          ch.Excerpt,
+		})
+	}
+	return &CryptographicProvenance{
+		ProvenanceID:             rec.ProvenanceID,
+		ResponseID:               rec.ResponseID,
+		ModelVersion:             rec.ModelVersion,
+		SystemPromptSHA256:       rec.SystemPromptSHA256,
+		SourceChunks:             chunks,
+		GroundingConfidenceScore: rec.GroundingConfidenceScore,
+		ModelArmorPassed:         rec.ModelArmorPassed,
+		GeneratedAt:              rec.GeneratedAt.UTC().Truncate(time.Second),
+		SignatureToken:           rec.SignatureToken,
+	}
 }

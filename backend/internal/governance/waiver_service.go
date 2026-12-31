@@ -1,113 +1,102 @@
 package governance
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
-	"fmt"
-	"sync"
+	"context"
 	"time"
 
-	"github.com/google/uuid"
+	"github.com/google/rficonductorv2/backend/internal/db"
 )
 
 type WaiverService struct {
-	mu      sync.RWMutex
-	waivers map[string]*DeficitAttestationWaiver
+	repo *db.Repository
 }
 
 func NewWaiverService() *WaiverService {
-	svc := &WaiverService{
-		waivers: make(map[string]*DeficitAttestationWaiver),
+	repo := db.NewRepository(&db.Database{Pool: nil})
+	return NewWaiverServiceWithRepository(repo)
+}
+
+// NewWaiverServiceWithRepository constructs a WaiverService backed by Cloud SQL
+// via *db.Repository (or an isolated offline repository when repo is nil).
+func NewWaiverServiceWithRepository(repo *db.Repository) *WaiverService {
+	if repo == nil {
+		repo = db.NewRepository(&db.Database{Pool: nil})
 	}
-	svc.seedInitialWaivers()
-	return svc
+	return &WaiverService{repo: repo}
 }
 
-func (s *WaiverService) seedInitialWaivers() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	w1 := &DeficitAttestationWaiver{
-		WaiverID:             "waiver-agent-mode-preview",
-		WorkspaceID:          "11111111-1111-1111-1111-111111111111",
-		FeatureName:          "Gemini Code Assist Agent Mode",
-		CurrentStatus:        "PUBLIC_PREVIEW",
-		TargetGADate:         "2026-04-15",
-		FallbackMitigation:   "Position in Stage 2 Roadmap Module; committed engineering release branch with daily regression runs",
-		ProductGMApprover:    "bradcalder@google.com",
-		LegalCounselApprover: "ar-counsel@google.com",
-		ApprovedAtTimestamp:  time.Date(2026, 8, 20, 14, 30, 0, 0, time.UTC),
-		IsApproved:           true,
-		ManifestSHA256:       s.computeManifestHash("Gemini Code Assist Agent Mode", "PUBLIC_PREVIEW", "bradcalder@google.com", "ar-counsel@google.com"),
+func (s *WaiverService) ListWaiversContext(ctx context.Context, workspaceID string) ([]DeficitAttestationWaiver, error) {
+	records, err := s.repo.ListWaivers(ctx, workspaceID)
+	if err != nil {
+		return nil, err
 	}
-	s.waivers[w1.WaiverID] = w1
-}
-
-func (s *WaiverService) computeManifestHash(feature, status, gm, legal string) string {
-	raw := fmt.Sprintf("%s:%s:%s:%s", feature, status, gm, legal)
-	h := sha256.Sum256([]byte(raw))
-	return hex.EncodeToString(h[:])
-}
-
-func (s *WaiverService) ListWaivers(workspaceID string) []DeficitAttestationWaiver {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	var result []DeficitAttestationWaiver
-	for _, w := range s.waivers {
-		if workspaceID == "" || w.WorkspaceID == workspaceID {
-			result = append(result, *w)
+	result := make([]DeficitAttestationWaiver, 0, len(records))
+	for _, rec := range records {
+		if rec != nil {
+			result = append(result, waiverFromDB(rec))
 		}
 	}
-	return result
+	return result, nil
 }
 
+// ListWaivers preserves the legacy non-context signature for existing callers and tests.
+func (s *WaiverService) ListWaivers(workspaceID string) []DeficitAttestationWaiver {
+	waivers, err := s.ListWaiversContext(context.Background(), workspaceID)
+	if err != nil {
+		return []DeficitAttestationWaiver{}
+	}
+	return waivers
+}
+
+func (s *WaiverService) GetWaiverContext(ctx context.Context, waiverID string) (*DeficitAttestationWaiver, error) {
+	rec, err := s.repo.GetWaiver(ctx, waiverID)
+	if err != nil {
+		return nil, err
+	}
+	if rec == nil {
+		return nil, nil
+	}
+	w := waiverFromDB(rec)
+	return &w, nil
+}
+
+func (s *WaiverService) CreateWaiverContext(ctx context.Context, w DeficitAttestationWaiver) (*DeficitAttestationWaiver, error) {
+	created, err := s.repo.CreateWaiver(ctx, waiverToDB(w))
+	if err != nil {
+		return nil, err
+	}
+	out := waiverFromDB(created)
+	return &out, nil
+}
+
+// CreateWaiver preserves the legacy non-context signature for existing callers and tests.
 func (s *WaiverService) CreateWaiver(w DeficitAttestationWaiver) *DeficitAttestationWaiver {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if w.WaiverID == "" {
-		w.WaiverID = "waiver-" + uuid.New().String()
+	created, err := s.CreateWaiverContext(context.Background(), w)
+	if err != nil {
+		return nil
 	}
-	w.ManifestSHA256 = s.computeManifestHash(w.FeatureName, w.CurrentStatus, w.ProductGMApprover, w.LegalCounselApprover)
-	w.IsApproved = w.ProductGMApprover != "" && w.LegalCounselApprover != ""
-	if w.IsApproved && w.ApprovedAtTimestamp.IsZero() {
-		w.ApprovedAtTimestamp = time.Now().UTC()
-	}
-	s.waivers[w.WaiverID] = &w
-	wCopy := w
-	return &wCopy
+	return created
 }
 
+func (s *WaiverService) SignWaiverContext(ctx context.Context, waiverID, approverEmail, role string) (*DeficitAttestationWaiver, error) {
+	updated, err := s.repo.SignWaiver(ctx, waiverID, approverEmail, role, db.ComputeWaiverManifestSHA256)
+	if err != nil {
+		return nil, err
+	}
+	out := waiverFromDB(updated)
+	return &out, nil
+}
+
+// SignWaiver preserves the legacy non-context signature for existing callers and tests.
 func (s *WaiverService) SignWaiver(waiverID, approverEmail, role string) (*DeficitAttestationWaiver, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	w, ok := s.waivers[waiverID]
-	if !ok {
-		return nil, fmt.Errorf("waiver [%s] not found", waiverID)
-	}
-
-	if role == "GM" || role == "PRODUCT_GM" {
-		w.ProductGMApprover = approverEmail
-	} else if role == "LEGAL" || role == "LEGAL_COUNSEL" {
-		w.LegalCounselApprover = approverEmail
-	} else {
-		return nil, fmt.Errorf("invalid approver role: %s (must be PRODUCT_GM or LEGAL_COUNSEL)", role)
-	}
-
-	w.IsApproved = w.ProductGMApprover != "" && w.LegalCounselApprover != ""
-	if w.IsApproved {
-		w.ApprovedAtTimestamp = time.Now().UTC()
-		w.ManifestSHA256 = s.computeManifestHash(w.FeatureName, w.CurrentStatus, w.ProductGMApprover, w.LegalCounselApprover)
-	}
-
-	wCopy := *w
-	return &wCopy, nil
+	return s.SignWaiverContext(context.Background(), waiverID, approverEmail, role)
 }
 
-func (s *WaiverService) GenerateRadarReport(workspaceID string) *GovernanceRadarReport {
-	waivers := s.ListWaivers(workspaceID)
+func (s *WaiverService) GenerateRadarReportContext(ctx context.Context, workspaceID string) (*GovernanceRadarReport, error) {
+	waivers, err := s.ListWaiversContext(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
 	allApproved := true
 	for _, w := range waivers {
 		if !w.IsApproved {
@@ -128,5 +117,59 @@ func (s *WaiverService) GenerateRadarReport(workspaceID string) *GovernanceRadar
 		CommercialRatesVerified:     true,
 		Waivers:                     waivers,
 		AuditBundleGeneratedAt:      time.Now().UTC(),
+	}, nil
+}
+
+// GenerateRadarReport preserves the legacy non-context signature for existing callers and tests.
+func (s *WaiverService) GenerateRadarReport(workspaceID string) *GovernanceRadarReport {
+	report, err := s.GenerateRadarReportContext(context.Background(), workspaceID)
+	if err != nil {
+		return &GovernanceRadarReport{
+			WorkspaceID:            workspaceID,
+			Waivers:                []DeficitAttestationWaiver{},
+			AuditBundleGeneratedAt: time.Now().UTC(),
+		}
+	}
+	return report
+}
+
+func waiverFromDB(rec *db.WaiverRecord) DeficitAttestationWaiver {
+	var approvedAt time.Time
+	if rec.ApprovedAtTimestamp != nil {
+		approvedAt = rec.ApprovedAtTimestamp.UTC()
+	}
+	return DeficitAttestationWaiver{
+		WaiverID:             rec.WaiverID,
+		WorkspaceID:          rec.WorkspaceID,
+		FeatureName:          rec.FeatureName,
+		CurrentStatus:        rec.CurrentStatus,
+		TargetGADate:         rec.TargetGADate,
+		FallbackMitigation:   rec.FallbackMitigation,
+		ProductGMApprover:    rec.ProductGMApprover,
+		LegalCounselApprover: rec.LegalCounselApprover,
+		ApprovedAtTimestamp:  approvedAt,
+		IsApproved:           rec.IsApproved,
+		ManifestSHA256:       rec.ManifestSHA256,
+	}
+}
+
+func waiverToDB(w DeficitAttestationWaiver) *db.WaiverRecord {
+	var approvedAt *time.Time
+	if !w.ApprovedAtTimestamp.IsZero() {
+		ts := w.ApprovedAtTimestamp.UTC()
+		approvedAt = &ts
+	}
+	return &db.WaiverRecord{
+		WaiverID:             w.WaiverID,
+		WorkspaceID:          w.WorkspaceID,
+		FeatureName:          w.FeatureName,
+		CurrentStatus:        w.CurrentStatus,
+		TargetGADate:         w.TargetGADate,
+		FallbackMitigation:   w.FallbackMitigation,
+		ProductGMApprover:    w.ProductGMApprover,
+		LegalCounselApprover: w.LegalCounselApprover,
+		ApprovedAtTimestamp:  approvedAt,
+		IsApproved:           w.IsApproved,
+		ManifestSHA256:       w.ManifestSHA256,
 	}
 }

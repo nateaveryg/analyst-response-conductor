@@ -89,7 +89,7 @@ def challenger_target():
         env["IAP_AUDIENCE"] = TEST_IAP_AUDIENCE
         env["VERTEX_AI_PROJECT"] = "riccardo-blog-test-v1"
         env["VERTEX_AI_LOCATION"] = "us-central1"
-        env["VERTEX_AI_MODEL"] = "gemini-3.8-flash"
+        env["VERTEX_AI_MODEL"] = "gemini-4-hydrogen"
         env["SECURITY_SECRET_KEY"] = "conductor-v3-fuzz-test-secret-key-32bytes!!"
 
         # Redirect stdout/stderr to a temp file so high-volume 140-request burst logs cannot block a 64 KiB pipe.

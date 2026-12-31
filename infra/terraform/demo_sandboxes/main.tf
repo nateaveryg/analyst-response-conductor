@@ -63,7 +63,7 @@ resource "google_cloud_run_v2_service" "conductor_demo_service" {
       }
       env {
         name  = "VERTEX_AI_MODEL"
-        value = "gemini-3.8-flash"
+        value = "gemini-4-hydrogen"
       }
     }
   }

@@ -182,3 +182,119 @@ func TestLoadConfig_CORSAllowedOrigins(t *testing.T) {
 		}
 	})
 }
+
+func TestParseGenAIMockMode(t *testing.T) {
+	tests := []struct {
+		raw      string
+		wantNil  bool
+		wantBool bool
+	}{
+		{raw: "", wantNil: true},
+		{raw: "   \t\n ", wantNil: true},
+		{raw: "maybe", wantNil: true},
+		{raw: "2", wantNil: true},
+		{raw: "1", wantBool: true},
+		{raw: "true", wantBool: true},
+		{raw: "TRUE", wantBool: true},
+		{raw: "  YeS \n", wantBool: true},
+		{raw: "0", wantBool: false},
+		{raw: "false", wantBool: false},
+		{raw: "FALSE", wantBool: false},
+		{raw: "  No\t", wantBool: false},
+	}
+
+	for _, tc := range tests {
+		got := ParseGenAIMockMode(tc.raw)
+		if tc.wantNil {
+			if got != nil {
+				t.Errorf("ParseGenAIMockMode(%q) = %v, want nil", tc.raw, *got)
+			}
+			continue
+		}
+		if got == nil {
+			t.Errorf("ParseGenAIMockMode(%q) = nil, want %v", tc.raw, tc.wantBool)
+			continue
+		}
+		if *got != tc.wantBool {
+			t.Errorf("ParseGenAIMockMode(%q) = %v, want %v", tc.raw, *got, tc.wantBool)
+		}
+	}
+}
+
+func TestLoadConfig_GenAIMockModeAndTrimming(t *testing.T) {
+	t.Run("Defaults when Vertex AI and mock env vars are unset", func(t *testing.T) {
+		unsetEnvForTest(t, "DATABASE_URL")
+		unsetEnvForTest(t, "VERTEX_AI_PROJECT")
+		unsetEnvForTest(t, "VERTEX_AI_LOCATION")
+		unsetEnvForTest(t, "VERTEX_AI_MODEL")
+		unsetEnvForTest(t, "MODEL_LIFECYCLE_POLICY")
+		unsetEnvForTest(t, "GENAI_MOCK_MODE")
+
+		cfg := LoadConfig()
+		if cfg.DatabaseURL != "" {
+			t.Errorf("expected empty DatabaseURL, got %q", cfg.DatabaseURL)
+		}
+		if cfg.VertexAIProject != "" {
+			t.Errorf("expected empty VertexAIProject, got %q", cfg.VertexAIProject)
+		}
+		if cfg.VertexAILocation != "us-central1" {
+			t.Errorf("expected default VertexAILocation 'us-central1', got %q", cfg.VertexAILocation)
+		}
+		if cfg.VertexAIModel != "gemini-4-hydrogen" {
+			t.Errorf("expected default VertexAIModel 'gemini-4-hydrogen', got %q", cfg.VertexAIModel)
+		}
+		if cfg.ModelLifecyclePolicy != "standard" {
+			t.Errorf("expected default ModelLifecyclePolicy 'standard', got %q", cfg.ModelLifecyclePolicy)
+		}
+		if cfg.GenAIMockMode != nil {
+			t.Errorf("expected nil GenAIMockMode when unset, got %v", *cfg.GenAIMockMode)
+		}
+	})
+
+	t.Run("Trims trailing Secret Manager newlines and whitespace on DB and Vertex AI vars", func(t *testing.T) {
+		t.Setenv("DATABASE_URL", "  postgres://user:pass@localhost:5432/conductor \n")
+		t.Setenv("VERTEX_AI_PROJECT", "  riccardo-blog-test-v1\n")
+		t.Setenv("VERTEX_AI_LOCATION", "\tus-central1 \n")
+		t.Setenv("VERTEX_AI_MODEL", " gemini-4-neon \r\n")
+		t.Setenv("MODEL_LIFECYCLE_POLICY", "  long_ga_only \n")
+		t.Setenv("GENAI_MOCK_MODE", " false \n")
+		t.Setenv("PORT", " 8081 \n")
+
+		cfg := LoadConfig()
+		if cfg.DatabaseURL != "postgres://user:pass@localhost:5432/conductor" {
+			t.Errorf("unexpected trimmed DatabaseURL: %q", cfg.DatabaseURL)
+		}
+		if cfg.VertexAIProject != "riccardo-blog-test-v1" {
+			t.Errorf("unexpected trimmed VertexAIProject: %q", cfg.VertexAIProject)
+		}
+		if cfg.VertexAILocation != "us-central1" {
+			t.Errorf("unexpected trimmed VertexAILocation: %q", cfg.VertexAILocation)
+		}
+		if cfg.VertexAIModel != "gemini-4-neon" {
+			t.Errorf("unexpected trimmed VertexAIModel: %q", cfg.VertexAIModel)
+		}
+		if cfg.ModelLifecyclePolicy != "long_ga_only" {
+			t.Errorf("unexpected trimmed ModelLifecyclePolicy: %q", cfg.ModelLifecyclePolicy)
+		}
+		if cfg.Port != "8081" {
+			t.Errorf("unexpected trimmed Port: %q", cfg.Port)
+		}
+		if cfg.GenAIMockMode == nil || *cfg.GenAIMockMode != false {
+			t.Errorf("expected GenAIMockMode=&false, got %v", cfg.GenAIMockMode)
+		}
+	})
+
+	t.Run("GENAI_MOCK_MODE explicit true and invalid values", func(t *testing.T) {
+		t.Setenv("GENAI_MOCK_MODE", "YES")
+		cfgTrue := LoadConfig()
+		if cfgTrue.GenAIMockMode == nil || !*cfgTrue.GenAIMockMode {
+			t.Errorf("expected GenAIMockMode=&true, got %v", cfgTrue.GenAIMockMode)
+		}
+
+		t.Setenv("GENAI_MOCK_MODE", "unrecognized")
+		cfgInvalid := LoadConfig()
+		if cfgInvalid.GenAIMockMode != nil {
+			t.Errorf("expected nil GenAIMockMode for unrecognized input, got %v", *cfgInvalid.GenAIMockMode)
+		}
+	})
+}

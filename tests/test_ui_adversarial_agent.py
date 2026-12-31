@@ -645,4 +645,102 @@ def test_adversarial_backend_cve_iap_cors_and_manifest_hardening():
         )
 
 
+def test_adversarial_p1_no_hardcoded_values_model_cleanup_cve_and_size_gates():
+    """
+    Adversarial Vector 15: P1 Production Wiring, Identity Hardening, Model Cleanup, CVE Floors & < 20 MB Gate
+    Verifies:
+    1. frontend/lib/ contains zero hardcoded 'averyn@google.com', zero _initSampleRfiQuestions / SEC-01..SEC-05
+       sample rows, zero silent mock fallbacks (card-mock, ws-default, waiver-mock), and zero spoofed
+       X-Goog-Authenticated-User-Email or approver_email fields.
+    2. Zero residual gemini-3.8-flash defaults remain in R3 backend, Cloud Run v3, Terraform, gateway, and deploy targets.
+    3. backend/go.mod enforces P1 CVE-free floors alongside go 1.27.5.
+    4. Dockerfile.frontend and cloudbuild-frontend.yaml preserve the < 20 MB compressed image gate,
+       nginx:1.30-alpine-slim, and FLUTTER_VERSION=3.50.2.
+    """
+    repo_root = Path(__file__).parent.parent
+
+    # 1. Frontend identity, live-data, and anti-spoofing audit across frontend/lib/
+    frontend_lib_files = sorted((repo_root / "frontend" / "lib").rglob("*.dart"))
+    assert len(frontend_lib_files) >= 8, "Expected Flutter client source files under frontend/lib/"
+    forbidden_frontend_tokens = [
+        "averyn@google.com",
+        "_initSampleRfiQuestions",
+        "SEC-01",
+        "SEC-02",
+        "SEC-03",
+        "SEC-04",
+        "SEC-05",
+        "card-mock",
+        "ws-default",
+        "waiver-mock",
+        "art-phase1",
+        "art-phase4",
+        "X-Goog-Authenticated-User-Email",
+        "X-User-Email",
+        "approver_email",
+    ]
+    for dart_file in frontend_lib_files:
+        src = dart_file.read_text(encoding="utf-8")
+        for token in forbidden_frontend_tokens:
+            assert token not in src, (
+                f"Forbidden hardcoded/mock/spoofed token {token!r} found in {dart_file.relative_to(repo_root)}"
+            )
+
+    api_service_src = (repo_root / "frontend" / "lib" / "services" / "api_service.dart").read_text(encoding="utf-8")
+    assert "/api/v1/auth/me" in api_service_src, "ApiService must query /api/v1/auth/me for verified IAP identity"
+    assert "/api/v1/rfi/questions" in api_service_src, "ApiService must query live /api/v1/rfi/questions"
+    assert "/api/v1/rfi/ingest" in api_service_src, "ApiService must invoke /api/v1/rfi/ingest"
+
+    # 2. Zero residual gemini-3.8-flash defaults in R3 target files + sibling v3 manifests
+    model_cleanup_targets = [
+        repo_root / "backend" / "internal" / "governance" / "provenance_engine.go",
+        repo_root / "backend" / "internal" / "governance" / "types.go",
+        repo_root / "infra" / "cloudrun" / "service-v3.yaml",
+        repo_root / "infra" / "cloudrun" / "service-v3-dev.yaml",
+        repo_root / "infra" / "cloudrun" / "service-v3-staging.yaml",
+        repo_root / "infra" / "terraform" / "demo_sandboxes" / "main.tf",
+        repo_root / "infra" / "gateway" / "verify_gateway.py",
+        repo_root / "infra" / "deploy_cloud_run_v3.sh",
+    ]
+    for target in model_cleanup_targets:
+        assert target.exists(), f"Missing R3 target file: {target}"
+        text = target.read_text(encoding="utf-8")
+        assert "gemini-3.8-flash" not in text, (
+            f"Stale gemini-3.8-flash default remains in {target.relative_to(repo_root)}"
+        )
+
+    # 3. Backend Go CVE-free dependency floors after adding google.golang.org/genai
+    go_mod_text = (repo_root / "backend" / "go.mod").read_text(encoding="utf-8")
+    assert "go 1.27.5" in go_mod_text, "backend/go.mod must pin go 1.27.5"
+    required_floors = {
+        "golang.org/x/crypto": (0, 54, 0),
+        "golang.org/x/net": (0, 57, 0),
+        "golang.org/x/sys": (0, 47, 0),
+        "golang.org/x/text": (0, 40, 0),
+        "cloud.google.com/go": (0, 123, 0),
+        "cloud.google.com/go/auth": (0, 23, 0),
+        "google.golang.org/grpc": (1, 83, 1),
+        "google.golang.org/protobuf": (1, 36, 12),
+        "google.golang.org/genai": (1, 69, 0),
+    }
+    for module_path, min_ver in required_floors.items():
+        actual = _parse_go_semver(go_mod_text, module_path)
+        assert actual >= min_ver, (
+            f"{module_path} must be >= v{'.'.join(map(str, min_ver))}, found v{'.'.join(map(str, actual))}"
+        )
+
+    # 4. Preserve < 20 MB compressed frontend image gate, nginx:1.30-alpine-slim, and Flutter 3.50.2
+    dockerfile_fe = (repo_root / "Dockerfile.frontend").read_text(encoding="utf-8")
+    assert "FLUTTER_VERSION=3.50.2" in dockerfile_fe
+    assert "FROM nginx:1.30-alpine-slim" in dockerfile_fe
+    assert "FROM scratch" in dockerfile_fe
+    assert "apk upgrade --no-cache" in dockerfile_fe
+
+    cloudbuild_fe = (repo_root / "cloudbuild-frontend.yaml").read_text(encoding="utf-8")
+    assert "verify-image-size" in cloudbuild_fe
+    assert "MAX_BYTES=20971520" in cloudbuild_fe
+    assert "anchore/syft:v1.18.1" in cloudbuild_fe
+
+
+
 
