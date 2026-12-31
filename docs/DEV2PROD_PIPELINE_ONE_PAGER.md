@@ -12,8 +12,8 @@
 RFI Conductor runs in project `riccardo-blog-test-v1` (`us-central1` and `us-east4`) across four architectural layers:
 
 * **Inception – Cloud Workstations, Jetski, and Developer Connect**: Runs inner-loop work on private `e2-standard-16` workstations (`conductor-v3-dev-workstation`) with Jetski (`dev-workstation:latest`). Routes commits via Developer Connect (`gitRepositoryLinks/nateaveryg-analyst-response-conductor`).
-* **Track 1A – Cloud Run Frontend (`conductor-v3-frontend-pipeline`)**: Packages Flutter 3.50.2 WASM into Nginx 1.30 Alpine (`< 20 MB`). Enforces built-in Cloud Run IAP, 0-CVE scans, OIDC proxying, Binary Authorization, and App Hub type `agent`.
-* **Track 1B – Cloud Run Backend (`conductor-v3-pipeline`)**: Runs 0-CVE Go 1.27.5 Distroless serving Cloud SQL (`pgvector`) CRUD routes. Routes reasoning requests (`AGENT_ENGINE_ENDPOINT_URL`) through the Agent Gateway. Enforces ES256/RS256 IAP JWT checks, 6-origin CORS, `CanEdit` RBAC, CEL egress filtering, and Binary Authorization.
+* **Track 1A – Cloud Run Frontend (`conductor-v3-frontend-pipeline`)**: Packages Flutter 3.50.2 WASM into Nginx 1.30 Alpine (`< 20 MB`). Enforces built-in Cloud Run IAP, 0-CVE scans, OIDC/IAP proxying, Binary Authorization, and App Hub type `agent`.
+* **Track 1B – Cloud Run Backend (`conductor-v3-pipeline`)**: Runs 0-CVE Go 1.27.5 on Cloud SQL (`pgvector`) and Gemini 4. Routes reasoning requests (`AGENT_ENGINE_ENDPOINT_URL`) through the Agent Gateway. Enforces ES256/RS256 IAP JWT checks, 6-origin CORS, `CanEdit` RBAC, CEL egress filtering, and Binary Authorization.
 * **Track 2 – Vertex AI Agent Engine & Gateway (`conductor-agent-engine-pipeline`)**: Deploys Go 1.27.5 ADK agents via `adk-deployer:latest`. Synchronizes environment-scoped Agent Gateway route rules (`infra/gateway/route_rules.yaml`). Live legacy `conductor-v2` and `conductor-v2-pipeline` resources were retired on December 30, 2026.
 
 ---
@@ -84,16 +84,16 @@ Splitting the frontend and backend into separate images and triggers isolates UI
 flowchart LR
     subgraph FE["1A. Cloud Run Frontend pipeline (conductor-v3-frontend-pipeline)"]
         F1["Trigger: frontend/** (cloudbuild-frontend.yaml)"]
-        F2["Multi-stage build: Flutter 3.50.2 WASM + Nginx 1.30 Alpine (18.36 MB, 0 CVEs)"]
+        F2["Multi-stage build: Flutter 3.50.2 WASM + Nginx 1.30 Alpine (18.37 MB, 0 CVEs)"]
         F3["Syft SPDX 2.3 SBOM, Artifact Analysis, Binary Authz, & Built-in Cloud Run IAP"]
         F4["Cloud Deploy: fe-dev -> fe-staging -> Manual Approval -> fe-prod Canary (25%/50%/100%)"]
         F5["Automations: auto-promote-dev-to-staging & auto-advance-canary"]
-        F6["Verify: verify_frontend.py (6-point WASM, MIME, gzip, & SPA probe)"]
+        F6["Verify: verify_frontend.py on cloud-sdk:slim (6-point IAP OIDC, WASM, & SPA probe)"]
         F1 --> F2 --> F3 --> F4 --> F5 --> F6
     end
 
     subgraph BE["1B. Cloud Run Backend pipeline (conductor-v3-pipeline)"]
-        B1["Trigger: backend/** (cloudbuild-v3.yaml + Go 1.27.5 -race tests)"]
+        B1["Trigger: backend/** (cloudbuild-v3.yaml + Go 1.27.5 -race tests, 9/9)"]
         B2["Headless build: Go 1.27.5 static binary on Distroless non-root (0 CVEs)"]
         B3["Syft SPDX 2.3 SBOM, SLSA L3, Binary Authz, & ES256/RS256 IAP JWT + RBAC"]
         B4["Cloud Deploy: dev -> staging -> Manual Approval -> prod Canary"]
@@ -103,7 +103,7 @@ flowchart LR
     end
 
     subgraph RT["Runtime data plane & governance"]
-        DB["Cloud SQL (pgvector): /api/v1/workspaces, /artifacts, /export"]
+        DB["Cloud SQL (pgvector): /api/v1/auth/me, /workspaces, /artifacts, /rfi/*, /export"]
         CACHE["Memorystore Redis: conductor-cache session state"]
         GW["Agent Gateway (Model Armor DLP & CEL Egress): /query, /streamQuery, /getAgentCard"]
         AH["App Hub: conductor-app application inventory & DCI DORA metrics"]
@@ -123,9 +123,9 @@ Defined in `infra/triggers/conductor-v3-frontend-ci-trigger.yaml`, `cloudbuild-f
 * **Development products used**: Engineers author Flutter Web code inside private Workstations (`conductor-v3-dev-workstation`). They pair with Jetski (`agy -i`). They validate UI journeys using Playwright headless test suites (`mcr.microsoft.com/playwright/python:v1.49.0-noble`). Commits push without credentials on disk via Developer Connect (`gitRepositoryLinks/nateaveryg-analyst-response-conductor`).
 * **Deployment products used**: Cloud Build compiles multi-stage containers (`Dockerfile.frontend`) using Flutter 3.50.2 and Nginx 1.30 Alpine. Anchore Syft (v1.18.1) generates SPDX 2.3 SBOMs registered into Google Artifact Analysis (`0` CVEs). Images publish to Artifact Registry (`conductor-repo`). They deploy to Cloud Run with built-in IAP, Binary Authorization, and App Hub.
 * **Path-isolated CI trigger**: Fires only on changes to `frontend/**`, `infra/frontend/**`, or frontend pipeline manifests.
-* **Hermetic build and size gate**: Compiles Flutter 3.50.2 WASM onto flattened `nginx:1.30-alpine-slim` (`18.36 MB`, `< 20 MB`). Emits COOP/COEP headers for Skwasm and injects OIDC `X-Serverless-Authorization` headers on `/api/` proxy calls.
+* **Hermetic build and size gate**: Compiles Flutter 3.50.2 WASM onto flattened `nginx:1.30-alpine-slim` (`18.37 MB`, `< 20 MB`). Emits COOP/COEP headers and forwards OIDC `X-Serverless-Authorization` plus `X-Conductor-IAP-JWT` on `/api/` proxy calls.
 * **Built-in IAP and canary automations**: Enables `run.googleapis.com/iap-enabled: "true"` with zero `allUsers` bindings across `fe-dev`, `fe-staging`, and `fe-prod`. Grants interactive `@google.com` access via External Custom OAuth and `domain:google.com` IAP bindings. Auto-promotes `fe-dev` to `fe-staging` and requires approval before `fe-prod` canary progression (`25% -> 50% -> 100%`).
-* **6-point synthetic verification gate**: Gates every stage using `infra/frontend/verify_frontend.py`. Probes test WASM, MIME, gzip, SPA routing, proxy, and headers.
+* **6-point synthetic verification gate**: Gates every stage via `infra/frontend/verify_frontend.py` on `cloud-sdk:slim`. Probes verify IAP OIDC auth, WASM, MIME, gzip, SPA routing, proxy, and headers.
 
 ### Track 1B – Cloud Run Backend (`conductor-v3-backend`)
 
@@ -133,8 +133,8 @@ Defined in `infra/triggers/conductor-v3-ci-trigger.yaml`, `cloudbuild-v3.yaml`, 
 
 * **Development products used**: Backend developers write Go 1.27.5 code within Cloud Workstations using Jetski and Gin. They validate logic locally with `go test -mod=vendor -race ./...`. Pytest suites test against Cloud SQL (`pgvector`).
 * **Deployment products used**: Cloud Build compiles 0-CVE static binaries onto Google Distroless non-root runtimes (`gcr.io/distroless/static-debian12:nonroot`). Anchore Syft (v1.18.1) creates SPDX 2.3 SBOMs loaded into Google Artifact Analysis. Cloud Deploy releases containers to Cloud Run v2 (`conductor-v3-backend-{dev,staging,prod}`). Releases enforce Zero-Trust IAM, ES256/RS256 IAP JWT validation, 6-origin CORS, `CanEdit` RBAC, and Binary Authorization.
-* **Path-isolated CI trigger and Go tests**: Fires on `backend/**` changes while ignoring `frontend/**` commits. Executes `go test -mod=vendor -v ./...` with patched `golang.org/x/crypto v0.54.0` and `golang.org/x/net v0.57.0`.
-* **Split runtime routing and egress governance**: Serves `/api/v1/workspaces`, `/api/v1/artifacts`, and `/api/v1/export` directly on Cloud SQL (`pgvector`). Memorystore Redis (`conductor-cache`) caches session state. Forwards reasoning requests to `AGENT_ENGINE_ENDPOINT_URL` with `.cloud.google.com` allowlisting, `x-goog-spiffe-id` identity, and `X-Governed-By` loop prevention.
+* **Path-isolated CI trigger and Go tests**: Fires on `backend/**` changes while ignoring `frontend/**` commits. Runs `go test -mod=vendor` with patched `grpc v1.83.2`, `otel v1.47.0`, `x/crypto`, and `x/net`.
+* **Split runtime routing and egress governance**: Persists `/api/v1/workspaces`, `/api/v1/artifacts`, `/api/v1/rfi/*`, and `/api/v1/export` in Cloud SQL (`pgvector`). Executes live Vertex AI Gemini 4 (`genai v1.69.0`) and caches state in Redis (`conductor-cache`). Forwards reasoning requests to `AGENT_ENGINE_ENDPOINT_URL` with `.cloud.google.com` allowlisting, `x-goog-spiffe-id` identity, and `X-Governed-By` loop prevention.
 * **Binary Authorization and breakglass alerting**: Platform policy `conductor-built-by-cloud-build` rejects unattested images with HTTP 412. Cloud Monitoring policy `alerting-policy.yaml` alerts within 300 seconds on admission denials (`status.code=9`) or breakglass annotations (`run.googleapis.com/binary-authorization-breakglass`).
 * **3-tier DLP probe and live AI evaluation**: Gates every rollout stage with `infra/cloudrun/verify_cloudrun_v3.sh`. Canary phases evaluate `scripts/evaluate_production_agent.py` (`groundedness >= 0.80`, `hallucination <= 0.05`, `tool_call_accuracy >= 0.90`). AutoCloud rollout reviews (`evaluate_autocloud_rollout.py`) gate progression.
 
@@ -196,11 +196,11 @@ Defined in `cloudbuild-agent-engine.yaml`, `clouddeploy-agent-engine.yaml`, `inf
 | **Admission & access control** | Built-in Cloud Run IAP (`0` `allUsers`) + Binary Authz (`HTTP 412`) | Zero-Trust IAM + ES256/RS256 IAP JWT + 6-origin CORS + `CanEdit` RBAC | IAM Workload Identity + SPIFFE trust domain validation |
 | **Cloud Deploy pipeline** | `conductor-v3-frontend-pipeline` (`fe-dev` / `fe-staging` / `fe-prod`) | `conductor-v3-pipeline` (`dev` / `staging` / `prod`) | `conductor-agent-engine-pipeline` (Custom Target) |
 | **Cloud Deploy automations** | `auto-promote-dev-to-staging` + `auto-advance-canary` | `auto-promote-dev-to-staging` + `auto-advance-canary` | `promote-dev-to-staging` + `promote-staging-to-prod` |
-| **Runtime footprint** | Nginx 1.30 Alpine (`18.36 MB`, `< 20 MB`, `256Mi`, concurrency `250`) | Distroless Go 1.27.5 (`512Mi`, Cloud SQL, `AGENT_ENGINE_ENDPOINT_URL`) | Managed Vertex AI Reasoning Engines + Agent Platform Agent Gateway |
-| **Egress & network governance** | Nginx `/api/` proxy with auto-refreshed OIDC `X-Serverless-Authorization` | Unified Access Policy CEL egress filter blocking unapproved public internet | Model Armor DLP extension, CORS, and SPIFFE URI validation |
+| **Runtime footprint** | Nginx 1.30 Alpine (`18.37 MB`, `< 20 MB`, `256Mi`, concurrency `250`) | Distroless Go 1.27.5 (`512Mi`, live Cloud SQL `pgvector`, Vertex AI Gemini 4, `AGENT_ENGINE_ENDPOINT_URL`) | Managed Vertex AI Reasoning Engines + Agent Platform Agent Gateway |
+| **Egress & network governance** | Nginx `/api/` proxy with OIDC `X-Serverless-Authorization` and `X-Conductor-IAP-JWT` forwarding | Unified Access Policy CEL egress filter blocking unapproved public internet | Model Armor DLP extension, CORS, and SPIFFE URI validation |
 | **Sandbox & canary isolation** | Pre-prod Terraform sandbox (`infra/terraform/demo_sandboxes/`) | Pre-prod Terraform sandbox + `--sandbox` (`SANDBOX_MODE="true"`) on `canary-25`/`canary-50` | Pre-prod Terraform sandbox + `deploy_gateway.py --validate-only` |
 | **Production rollout** | Manual approval + `25% -> 50% -> 100%` canary | Manual approval + `25% -> 50% -> 100%` canary | Autonomous promotion (`promote-staging-to-prod`) |
-| **Verification gates** | `verify_frontend.py` (6-point WASM & SPA probe) | `verify_cloudrun_v3.sh` + `evaluate_production_agent.py` + AutoCloud | `verify_agent_engine.go` + `verify_gateway.py` (21-check IAP/DLP/CORS suite) |
+| **Verification gates** | `verify_frontend.py` on `cloud-sdk:slim` (6-point IAP OIDC, WASM, & SPA probe) | `verify_cloudrun_v3.sh` + `evaluate_production_agent.py` + AutoCloud | `verify_agent_engine.go` + `verify_gateway.py` (21-check IAP/DLP/CORS suite) |
 | **Application topology & metrics** | App Hub `agent` functional type + Developer Connect Insights | App Hub `conductor-app` + DCI DORA metrics | App Hub service mapping + Agent Gateway telemetry |
 
 ---
@@ -213,9 +213,9 @@ To forbid ungrounded claims, this section flags verified components. It highligh
 
 The following pipeline components and products possess complete declarative definitions and passing automated test suites in the repository:
 
-* **Hermetic 0-CVE container builds**: `Dockerfile.frontend` (`< 20 MB`) and `Dockerfile.v3` report `0` CVEs in Artifact Analysis.
-* **Built-in Cloud Run IAP and Go BFF auth**: Frontend probes redirect (`302`) to External Custom OAuth. Live backend probes confirm ES256/RS256 IAP JWT checks, 6-origin CORS, and `*@google.com` `CanEdit` RBAC.
-* **Legacy retirement and `adk-deployer:latest` refresh**: Live `conductor-v2` and `conductor-v2-pipeline` return `NOT_FOUND`. `adk-deployer:latest` rebuilt on Go 1.27.5 (`release-ae-5d9b86ad`) with `0` Go CRITICAL CVEs.
+* **Hermetic 0-CVE container builds**: `Dockerfile.frontend` (`18.37 MB`, `< 20 MB`) and `Dockerfile.v3` (`grpc v1.83.2`) report `0` CVEs.
+* **Live IAP, Cloud SQL, and Gemini 4**: Chrome sign-in verified `/api/v1/auth/me`, `/workspaces`, `/a2ui/chat`, and `/rfi/questions` (`200`). Production logs confirm Cloud SQL `pgvector`, live Gemini 4, and `X-Conductor-IAP-JWT` checks.
+* **Legacy retirement and `adk-deployer:latest` refresh**: Live `conductor-v2` and `conductor-v2-pipeline` return `NOT_FOUND`. `adk-deployer:latest` rebuilt on Go 1.27.5 (`release-ae-2797dad8`) with `0` Go CRITICAL CVEs.
 * **Supply chain SBOM generation**: Syft SPDX 2.3 SBOM generation and Artifact Analysis upload steps pass in `test_cloudbuild_sbom_conformance.py`.
 * **Binary Authorization admission gating**: Platform policy `conductor-built-by-cloud-build` and HTTP 412 admission rejection pass 53 test cases in `test_binary_authorization_provenance.py`.
 * **Agent Gateway route rules**: Declarative route rules validate cleanly via `deploy_gateway.py --validate-only` and route to Reasoning Engines in `test_agent_gateway_integration.py`.
