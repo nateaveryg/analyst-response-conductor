@@ -27,6 +27,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	sdk "google.golang.org/genai"
+	"github.com/google/rficonductorv2/backend/internal/cache"
 	"github.com/google/rficonductorv2/backend/internal/config"
 	"github.com/google/rficonductorv2/backend/internal/db"
 	"github.com/google/rficonductorv2/backend/internal/observability"
@@ -182,13 +183,132 @@ func TestHealthAndReadinessEndpoints(t *testing.T) {
 		}
 	})
 
-	t.Run("GET /ready returns 200 ready", func(t *testing.T) {
+	t.Run("GET /ready returns 200 ready with in-memory redis status by default", func(t *testing.T) {
 		res, err := http.Get(ts.URL + "/ready")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
+		defer res.Body.Close()
 		if res.StatusCode != http.StatusOK {
 			t.Errorf("expected status 200, got %d", res.StatusCode)
+		}
+		var body map[string]interface{}
+		if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
+			t.Fatalf("failed to decode /ready body: %v", err)
+		}
+		if body["status"] != "ready" || body["database"] != "connected" {
+			t.Errorf("unexpected /ready base fields: %v", body)
+		}
+		if body["redis"] != "in-memory" || body["redis_mode"] != "in-memory" {
+			t.Errorf("expected in-memory redis status on default router, got %v", body)
+		}
+		if _, hasPing := body["redis_ping_ms"]; !hasPing {
+			t.Errorf("expected redis_ping_ms field in /ready response, got %v", body)
+		}
+	})
+
+	t.Run("GET /ready reports connected and degraded memorystore status without leaking IP or credentials", func(t *testing.T) {
+		type stubCache struct {
+			mode    string
+			pingDur time.Duration
+			pingErr error
+			delay   time.Duration
+		}
+		makeStub := func(sc stubCache) cache.Store {
+			return &readyTestCacheStore{
+				mode:    sc.mode,
+				pingDur: sc.pingDur,
+				pingErr: sc.pingErr,
+				delay:   sc.delay,
+			}
+		}
+
+		// 1. Connected Memorystore
+		connCfg := config.LoadConfig()
+		connCfg.Environment = "test"
+		connDB := &db.Database{Pool: nil}
+		connSrv := httptest.NewServer(SetupRouter(&RouterDependencies{
+			Config:     connCfg,
+			Database:   connDB,
+			Repository: db.NewRepository(connDB),
+			Cache:      makeStub(stubCache{mode: cache.ModeMemorystore, pingDur: 1420 * time.Microsecond}),
+		}))
+		defer connSrv.Close()
+
+		res, err := http.Get(connSrv.URL + "/ready")
+		if err != nil {
+			t.Fatalf("GET /ready connected failed: %v", err)
+		}
+		rawBytes, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("expected 200, got %d", res.StatusCode)
+		}
+		var body map[string]interface{}
+		_ = json.Unmarshal(rawBytes, &body)
+		if body["redis"] != "connected" || body["redis_mode"] != "memorystore" {
+			t.Errorf("expected connected/memorystore, got %v", body)
+		}
+		if pingMS, ok := body["redis_ping_ms"].(float64); !ok || pingMS <= 0 {
+			t.Errorf("expected positive redis_ping_ms, got %v", body["redis_ping_ms"])
+		}
+
+		// 2. Degraded Memorystore (unreachable) still returns HTTP 200 when DB is healthy and hides IP/password.
+		degSrv := httptest.NewServer(SetupRouter(&RouterDependencies{
+			Config:     connCfg,
+			Database:   connDB,
+			Repository: db.NewRepository(connDB),
+			Cache: makeStub(stubCache{
+				mode:    cache.ModeMemorystore,
+				pingErr: errors.New("dial tcp 10.137.125.91:6379: i/o timeout auth=supersecret"),
+			}),
+		}))
+		defer degSrv.Close()
+
+		degRes, err := http.Get(degSrv.URL + "/ready")
+		if err != nil {
+			t.Fatalf("GET /ready degraded failed: %v", err)
+		}
+		degRaw, _ := io.ReadAll(degRes.Body)
+		degRes.Body.Close()
+		if degRes.StatusCode != http.StatusOK {
+			t.Fatalf("expected 200 when DB healthy and Redis degraded, got %d", degRes.StatusCode)
+		}
+		if strings.Contains(string(degRaw), "10.137.125.91") || strings.Contains(string(degRaw), "supersecret") {
+			t.Errorf("/ready must never leak raw Redis IP or credentials: %s", string(degRaw))
+		}
+		var degBody map[string]interface{}
+		_ = json.Unmarshal(degRaw, &degBody)
+		if degBody["redis"] != "degraded" || degBody["redis_mode"] != "memorystore" {
+			t.Errorf("expected degraded/memorystore, got %v", degBody)
+		}
+
+		// 3. Stalled Memorystore Ping honors bounded 2s context timeout and degrades cleanly.
+		stallSrv := httptest.NewServer(SetupRouter(&RouterDependencies{
+			Config:     connCfg,
+			Database:   connDB,
+			Repository: db.NewRepository(connDB),
+			Cache: makeStub(stubCache{
+				mode:  cache.ModeMemorystore,
+				delay: 10 * time.Second,
+			}),
+		}))
+		defer stallSrv.Close()
+
+		start := time.Now()
+		stallRes, err := http.Get(stallSrv.URL + "/ready")
+		elapsed := time.Since(start)
+		if err != nil {
+			t.Fatalf("GET /ready stalled failed: %v", err)
+		}
+		var stallBody map[string]interface{}
+		_ = json.NewDecoder(stallRes.Body).Decode(&stallBody)
+		stallRes.Body.Close()
+		if stallRes.StatusCode != http.StatusOK || stallBody["redis"] != "degraded" {
+			t.Errorf("expected 200 degraded on stalled ping, got status=%d body=%v", stallRes.StatusCode, stallBody)
+		}
+		if elapsed > 3*time.Second {
+			t.Errorf("expected /ready to bound stalled Redis ping near 2s, took %v", elapsed)
 		}
 	})
 
@@ -2000,4 +2120,31 @@ func TestGate2Regressions_WaiverAntiForgeryModelArmorProvenanceAndReadOnlyIsolat
 		}
 	})
 }
+
+type readyTestCacheStore struct {
+	mode    string
+	pingDur time.Duration
+	pingErr error
+	delay   time.Duration
+}
+
+func (s *readyTestCacheStore) Mode() string { return s.mode }
+func (s *readyTestCacheStore) Ping(ctx context.Context) (time.Duration, error) {
+	if s.delay > 0 {
+		select {
+		case <-time.After(s.delay):
+		case <-ctx.Done():
+			return 0, ctx.Err()
+		}
+	}
+	return s.pingDur, s.pingErr
+}
+func (s *readyTestCacheStore) Get(ctx context.Context, key string) (string, bool, error) {
+	return "", false, nil
+}
+func (s *readyTestCacheStore) Set(ctx context.Context, key, value string, ttl time.Duration) error {
+	return nil
+}
+func (s *readyTestCacheStore) Delete(ctx context.Context, key string) error { return nil }
+func (s *readyTestCacheStore) Close() error                                 { return nil }
 

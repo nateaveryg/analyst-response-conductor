@@ -6,10 +6,13 @@ conditions:
   - displayName: "Cloud Run Binary Authorization Breakglass or Denial Detected"
     conditionMatchedLog:
       filter: |-
-        logName="projects/riccardo-blog-test-v1/logs/cloudaudit.googleapis.com%2Factivity"
         protoPayload.serviceName="run.googleapis.com"
-        (protoPayload.request.service.metadata.annotations."run.googleapis.com/binary-authorization-breakglass":* OR
-         protoPayload.status.code=9)
+        ((logName="projects/riccardo-blog-test-v1/logs/cloudaudit.googleapis.com%2Factivity" AND
+          (protoPayload.request.service.metadata.annotations."run.googleapis.com/binary-authorization-breakglass":* OR
+           protoPayload.status.code=9)) OR
+         (logName="projects/riccardo-blog-test-v1/logs/cloudaudit.googleapis.com%2Fsystem_event" AND
+          ((protoPayload.status.code=7 AND protoPayload.status.message:"is not authorized by policy") OR
+           protoPayload.status.message:"Binary Authorization check would have been rejected")))
 documentation:
   content: |
     ## Binary Authorization Security Alert

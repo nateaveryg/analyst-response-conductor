@@ -32,6 +32,8 @@ spec:
         run.googleapis.com/cpu-throttling: "false"
         run.googleapis.com/startup-cpu-boost: "true"
         run.googleapis.com/cloudsql-instances: riccardo-blog-test-v1:us-central1:genai-rag-db-859a1005
+        run.googleapis.com/vpc-access-connector: projects/riccardo-blog-test-v1/locations/us-central1/connectors/tiered-web-app-vpc-cx
+        run.googleapis.com/vpc-access-egress: private-ranges-only
         autoscaling.knative.dev/minScale: "1"
         autoscaling.knative.dev/maxScale: "5"
     spec:
@@ -75,6 +77,10 @@ spec:
               value: "/projects/105792947502/locations/us-central1/services/conductor-v3-frontend-dev"
             - name: CLOUD_SQL_INSTANCE_CONNECTION_NAME
               value: "riccardo-blog-test-v1:us-central1:genai-rag-db-859a1005"
+            - name: REDIS_HOST
+              value: "10.137.125.91"
+            - name: REDIS_PORT
+              value: "6379"
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:

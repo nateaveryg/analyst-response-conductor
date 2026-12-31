@@ -1,0 +1,17 @@
+name: conductor-agent-engine-ci-trigger
+description: Automated Cloud Build 2nd-generation CI trigger for Conductor Vertex AI Agent Engine & Gateway via Developer Connect
+filename: cloudbuild-agent-engine.yaml
+developerConnectEventConfig:
+  gitRepositoryLink: projects/riccardo-blog-test-v1/locations/us-east4/connections/github-testing-02/gitRepositoryLinks/nateaveryg-analyst-response-conductor
+  push:
+    branch: ^main$
+includedFiles:
+  - app/agent_engine_go/**
+  - infra/agent_engine/**
+  - infra/gateway/**
+  - cloudbuild-agent-engine.yaml
+  - clouddeploy-agent-engine.yaml
+substitutions:
+  _DELIVERY_PIPELINE_NAME: conductor-agent-engine-pipeline
+  _REGION: us-central1
+  _REPO_NAME: conductor-repo
