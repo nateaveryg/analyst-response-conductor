@@ -217,6 +217,17 @@ func (f *fakeDBTX) Exec(_ context.Context, sql string, args ...any) (pgconn.Comm
 		}
 		return pgconn.NewCommandTag("INSERT 0 0"), nil
 
+	case strings.Contains(norm, "UPDATE WORKSPACES"):
+		coEditors := args[0].(string)
+		updated := int64(0)
+		for _, ws := range f.workspaces {
+			if ws.IsDefault && !strings.Contains(ws.CoEditorsJSON, "*@google.com") {
+				ws.CoEditorsJSON = coEditors
+				updated++
+			}
+		}
+		return pgconn.NewCommandTag(fmt.Sprintf("UPDATE %d", updated)), nil
+
 	case strings.Contains(norm, "INSERT INTO PRODUCTS"):
 		p := &Product{
 			ID:                      args[0].(uuid.UUID),
@@ -812,6 +823,11 @@ func TestDatabaseEnsureSchemaAndSeeds_IdempotentAndRestartDurable(t *testing.T) 
 		"CREATE EXTENSION IF NOT EXISTS vector",
 		"CREATE TABLE IF NOT EXISTS deficit_attestation_waivers",
 		"CREATE TABLE IF NOT EXISTS cryptographic_provenance",
+		"ALTER TABLE rag_document_chunks ADD COLUMN IF NOT EXISTS chunk_type",
+		"ALTER TABLE rag_document_chunks ADD COLUMN IF NOT EXISTS source_rfi_title",
+		"ALTER TABLE rag_document_chunks ADD COLUMN IF NOT EXISTS original_question_text",
+		"ALTER TABLE rag_document_chunks ADD COLUMN IF NOT EXISTS original_answer_text",
+		"ALTER TABLE rfi_questions ADD COLUMN IF NOT EXISTS worksheet_tab",
 		"ux_rfi_questions_workspace_section ON rfi_questions (workspace_id, section_identifier) WHERE workspace_id IS NOT NULL",
 		"USING hnsw (embedding vector_cosine_ops)",
 	} {

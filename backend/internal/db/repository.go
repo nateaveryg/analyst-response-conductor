@@ -71,6 +71,14 @@ func (r *Repository) EnsureDefaultSeeds(ctx context.Context, provenanceSecret st
 		ws.ContextDataJSON, ws.CreatedAt, ws.UpdatedAt); err != nil {
 		return fmt.Errorf("failed to seed default workspace: %w", err)
 	}
+	// Ensure any legacy Default Enterprise Workspace row created prior to PR #5 grants *@google.com edit rights.
+	if _, err := q.Exec(ctx, `
+		UPDATE workspaces
+		SET co_editors_json = $1, updated_at = NOW()
+		WHERE is_default = TRUE AND co_editors_json NOT LIKE '%*@google.com%'
+	`, ws.CoEditorsJSON); err != nil {
+		return fmt.Errorf("failed to ensure default workspace co-editors: %w", err)
+	}
 
 	// 2. Google Cloud portfolio products
 	for _, p := range defaultProductSeeds() {
