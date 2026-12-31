@@ -307,6 +307,72 @@ class TestFrontendPipelineAndAutomations(unittest.TestCase):
                 f"Frontend {env_name} must point AGENT_GATEWAY_URL to conductor-v3-backend-{env_name}",
             )
 
+    def test_08_verify_frontend_iap_oidc_discovery_and_bearer_auth(self):
+        """Verifies verify_frontend.py detects Cloud Run IAP 302 redirects and sends OIDC bearer tokens."""
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("verify_frontend_iap", str(VERIFY_SCRIPT))
+        vf_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(vf_mod)
+
+        iap_location = (
+            "https://accounts.google.com/o/oauth2/v2/auth?"
+            "client_id=105792947502-example.apps.googleusercontent.com&response_type=code&scope=openid+email"
+        )
+        self.assertEqual(
+            vf_mod.extract_iap_client_id(iap_location),
+            "105792947502-example.apps.googleusercontent.com",
+        )
+        self.assertIsNone(vf_mod.extract_iap_client_id("https://evil.example.com/auth?client_id=spoof"))
+
+        expected_html = (
+            b"<html><head>"
+            b"<title>The Conductor v3 - Analyst Response Agent (ARA) - A2UI Executive Portal</title>"
+            b"</head></html>"
+        )
+        seen_auth_headers: list[str | None] = []
+
+        def fake_http_request(url, method="GET", headers=None, timeout=10, follow_redirects=True):
+            if not follow_redirects:
+                return 302, {"location": iap_location}, b""
+            seen_auth_headers.append((headers or {}).get("Authorization"))
+            if url.endswith("/health"):
+                return 200, {"content-type": "text/plain"}, b"healthy"
+            if url.endswith("/main.dart.wasm"):
+                return 200, {"content-type": "application/wasm"}, b""
+            if url.endswith("/main.dart.js"):
+                return 200, {"content-type": "application/javascript"}, b""
+            return 200, {"content-type": "text/html"}, expected_html
+
+        with (
+            patch.object(vf_mod, "http_request", side_effect=fake_http_request),
+            patch.object(
+                vf_mod,
+                "fetch_iap_id_token",
+                return_value=("mock-iap-oidc-jwt", "iamcredentials:generateIdToken"),
+            ) as mock_tok,
+        ):
+            ok = vf_mod.run_verification("dev", "stable", "https://conductor-v3-frontend-dev-4izasuhqpq-uc.a.run.app")
+
+        self.assertTrue(ok)
+        mock_tok.assert_called_once_with("105792947502-example.apps.googleusercontent.com", timeout=10)
+        self.assertEqual(len(seen_auth_headers), 6)
+        self.assertTrue(all(h == "Bearer mock-iap-oidc-jwt" for h in seen_auth_headers))
+
+        # Ensure skaffold-frontend.yaml embeds the exact current verify_frontend.py bytes
+        import base64
+        import re
+
+        skaffold_text = SKAFFOLD_FILE.read_text(encoding="utf-8")
+        m = re.search(
+            r"VERIFY_FRONTEND_B64_EOF'\s*\|\s*tr -d '\[:space:\]'\s*\|\s*base64 -d > \./infra/frontend/verify_frontend\.py\n(.*?)\n\s*VERIFY_FRONTEND_B64_EOF",
+            skaffold_text,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(m, "skaffold-frontend.yaml must embed VERIFY_FRONTEND_B64_EOF payload")
+        decoded = base64.b64decode("".join(m.group(1).split()))
+        self.assertEqual(decoded, VERIFY_SCRIPT.read_bytes(), "Embedded skaffold verify_frontend.py drifted")
+
 
 if __name__ == "__main__":
     unittest.main()
